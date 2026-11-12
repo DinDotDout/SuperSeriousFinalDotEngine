@@ -219,7 +219,7 @@ dot_model_from_gltf(DOT_AssetCache *cache, const cgltf_data *gltf_data, String8 
         cgltf_image *image = &gltf_data->images[i];
         String8 name = string8_format(s.arena, "%S:%llu", model_name, i);
         String8 full_path = string8_format(s.arena, "%S/%s", folder, image->uri);
-        DOT_PRINT("name: %S, image uri: %S", name, full_path);
+        DOT_LOG("name: %S, image uri: %S", name, full_path);
 
         DOT_PROFILE_BLOCK("Texture load"){
             RN_BindlessTexture loaded = rn_texture_load_from_path(renderer, name, full_path, 0);
@@ -955,7 +955,7 @@ dot_model_bake_texture(DOT_ModelBakeCtx *ctx, String8 path, DOT_ModelBakeTexture
             if(dot_g_bake_report_bc5_quality){
                 rn_upload_flush(renderer);
                 f64 psnr = dot_bc5_psnr(blocks, cast(u8*)data, cast(u32)width, cast(u32)height);
-                DOT_PRINT("BC5 %S: %.2f dB PSNR on mip 0", path, psnr);
+                DOT_LOG("BC5 %S: %.2f dB PSNR on mip 0", path, psnr);
             }
         }else{
             DOT_PROFILE_BLOCK("Bake BC7 record"){
@@ -1268,7 +1268,7 @@ dot_model_bake(DOT_AssetCache *cache, String8 gltf_path, String8 baked_path, boo
         DOT_WARNING("Could not write baked model %S, the model is loaded but will be baked again next run", baked_path);
         os_file_delete(tmp_path);
     }else{
-        DOT_PRINT("Baked %S: %M, %M of duplicate blocks shared instead of written", baked_path, cast(i64)header.file_size, cast(i64)ctx.blocks.deduped_bytes);
+        DOT_LOG("Baked %S: %M, %M of duplicate blocks shared instead of written", baked_path, cast(i64)header.file_size, cast(i64)ctx.blocks.deduped_bytes);
     }
     scratch_end(s);
     return(model);
@@ -1414,7 +1414,7 @@ dot_model_load_baked(DOT_AssetCache *cache, String8 baked_path)
         rn_upload_end(cache->renderer);
     }
 
-    DOT_PRINT("Loaded %S: %u/%u textures and %u/%u meshes uploaded, the rest reused from the cache",
+    DOT_LOG("Loaded %S: %u/%u textures and %u/%u meshes uploaded, the rest reused from the cache",
         baked_path, textures_uploaded, header->texture_count, meshes_uploaded, header->mesh_count);
     os_file_close(&file);
     scratch_end(s);
@@ -1521,7 +1521,7 @@ dot_model_load(DOT_AssetCache *cache, String8 gltf_path)
             model = dot_model_load_baked(cache, baked_path);
         }
     }else{
-        DOT_PRINT("Baking %S into %S", gltf_path, baked_path);
+        DOT_LOG("Baking %S into %S", gltf_path, baked_path);
         DOT_PROFILE_BLOCK("Model bake"){
             model = dot_model_bake(cache, gltf_path, baked_path, rb_device_info().texture_compression_bc);
         }

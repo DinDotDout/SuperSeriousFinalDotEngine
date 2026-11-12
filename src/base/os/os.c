@@ -7,10 +7,52 @@ enum
     OS_PATH_MAX                 = 4096,
 };
 
+typedef struct OS_StacktraceEntry
+{
+    char func[OS_STACKTRACE_NAME_SIZE];
+    char file[OS_STACKTRACE_NAME_SIZE];
+    u32  line;
+}OS_StacktraceEntry;
+
+// Inlined calls first, the last entry is the function the frame address belongs to
+typedef struct OS_StacktraceFrame
+{
+    char               module[OS_STACKTRACE_NAME_SIZE];
+    OS_StacktraceEntry entries[OS_STACKTRACE_MAX_INLINED];
+    u32                entry_count;
+}OS_StacktraceFrame;
+
+#define OS_HAS_SYMBOLIZER (DOT_OS_LINUX || DOT_OS_WINDOWS)
+
+// Each backend implements:
+//   os_stacktrace_capture_     frames starting at the caller of os_print_stacktrace (both are no_inline)
+//   os_symbolizer_resolve_     fill one OS_StacktraceFrame through the two helpers below
+// and when OS_HAS_SYMBOLIZER, its own OS_Symbolizer plus:
+//   os_symbolizer_begin_       per call setup
+//   os_symbolizer_end_         per call teardown
+internal void os_stacktrace_frame_module_set_(OS_StacktraceFrame *frame, String8 module);
+internal void os_stacktrace_frame_entry_push_(OS_StacktraceFrame *frame, String8 func, String8 file, u32 line);
+
+////////////////////////////////////////////////////////////////
+//
+// Backends
+//
+#if DOT_OS_POSIX
+#   include "base/os/os_posix.c"
+#endif
+
+#if DOT_OS_LINUX
+#   include "base/os/os_linux.c"
+#elif DOT_OS_MAC
+#   include "base/os/os_mac.c"
+#elif DOT_OS_WINDOWS
+#   include "base/os/os_windows.c"
+#endif
+
 ////////////////////////////////////////////////////////////////
 //
 // Setup
-//
+
 internal void
 os_set_working_directory_to_project_root(void)
 {
@@ -41,7 +83,34 @@ os_init(void)
 ////////////////////////////////////////////////////////////////
 //
 // Stacktrace
-//
+
+internal void
+os_stacktrace_name_copy_(char *dst, String8 src)
+{
+    i64 size = DOT_MIN(src.size, OS_STACKTRACE_NAME_SIZE - 1);
+    MEMORY_COPY(dst, src.str, size);
+    dst[size] = 0;
+}
+
+internal void
+os_stacktrace_frame_module_set_(OS_StacktraceFrame *frame, String8 module)
+{
+    os_stacktrace_name_copy_(frame->module, module);
+}
+
+internal void
+os_stacktrace_frame_entry_push_(OS_StacktraceFrame *frame, String8 func, String8 file, u32 line)
+{
+    if(frame->entry_count >= OS_STACKTRACE_MAX_INLINED){
+        return;
+    }
+    OS_StacktraceEntry *entry = &frame->entries[frame->entry_count];
+    os_stacktrace_name_copy_(entry->func, func);
+    os_stacktrace_name_copy_(entry->file, file);
+    entry->line = line;
+    frame->entry_count += 1;
+}
+
 internal void
 os_stacktrace_printf_(char const *fmt, ...)
 {
@@ -66,10 +135,56 @@ os_stacktrace_line_print_(u32 index, u64 address, String8 module, String8 func, 
     }
 }
 
+no_inline internal void
+os_print_stacktrace(void)
+{
+#if DOT_DEBUG
+    void *frames[OS_STACKTRACE_MAX_FRAMES];
+    u32 frame_count = os_stacktrace_capture_(frames, OS_STACKTRACE_MAX_FRAMES);
+
+#if OS_HAS_SYMBOLIZER
+    OS_Symbolizer symbolizer = {0};
+    os_symbolizer_begin_(&symbolizer);
+#endif
+
+    fprintf(stderr, "Callstack:\n");
+    local_persist thread_local OS_StacktraceFrame frame;
+    u32 line_index = 0;
+    for EACH_INDEX(frame_index, frame_count){
+        u64 address = cast(u64)frames[frame_index];
+        frame.module[0]   = 0;
+        frame.entry_count = 0;
+#if OS_HAS_SYMBOLIZER
+        os_symbolizer_resolve_(&symbolizer, address, &frame);
+#else
+        os_symbolizer_resolve_(address, &frame);
+#endif
+
+        String8 module = frame.module[0] ? string8_skip_last_slash(string8_from_cstring(frame.module)) : str_comp("???");
+        if(frame.entry_count == 0){
+            line_index += 1;
+            os_stacktrace_line_print_(line_index, address, module, str_comp("???"), (String8){0}, 0, false);
+            continue;
+        }
+        for EACH_INDEX(entry_index, frame.entry_count){
+            OS_StacktraceEntry *entry = &frame.entries[entry_index];
+            String8 func = entry->func[0] ? string8_from_cstring(entry->func) : str_comp("???");
+            String8 file = string8_skip_last_slash(string8_from_cstring(entry->file));
+            line_index += 1;
+            os_stacktrace_line_print_(line_index, address, module, func, file, entry->line, entry_index + 1 < frame.entry_count);
+        }
+    }
+
+#if OS_HAS_SYMBOLIZER
+    os_symbolizer_end_(&symbolizer);
+#endif
+#endif // DOT_DEBUG
+}
+
 ////////////////////////////////////////////////////////////////
 //
 // Files
-//
+
 internal bool
 os_file_exists(String8 path)
 {
@@ -129,7 +244,7 @@ os_write_entire_file(String8 path, void const *data, u64 size)
 ////////////////////////////////////////////////////////////////
 //
 // Time
-//
+
 internal u64
 os_cpu_timer_read(void)
 {
@@ -161,7 +276,7 @@ os_cpu_timer_estimate_freq(void)
 ////////////////////////////////////////////////////////////////
 //
 // Windowing
-//
+
 internal bool
 os_window_system_is_native(OS_WindowSystemKind kind)
 {
@@ -187,18 +302,3 @@ os_window_system_name(OS_WindowSystemKind kind)
     }
     return(str_comp("Unknown"));
 }
-
-////////////////////////////////////////////////////////////////
-//
-// Backends
-//
-#if DOT_OS_POSIX
-#   include "base/os/os_posix.c"
-#endif
-#if DOT_OS_LINUX
-#   include "base/os/os_linux.c"
-#elif DOT_OS_MAC
-#   include "base/os/os_mac.c"
-#elif DOT_OS_WINDOWS
-#   include "base/os/os_windows.c"
-#endif

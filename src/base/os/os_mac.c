@@ -41,19 +41,16 @@ os_commit_large(void *ptr, u64 size)
 // Stacktrace
 //
 internal void
-os_print_stacktrace(void)
+os_symbolizer_resolve_(u64 address, OS_StacktraceFrame *frame)
 {
-#if DOT_DEBUG
-    void *ips[OS_STACKTRACE_MAX_FRAMES];
-    int ips_count = backtrace(ips, OS_STACKTRACE_MAX_FRAMES);
-
-    fprintf(stderr, "Callstack:\n");
-    for(int frame = 1; frame < ips_count; frame += 1){
-        Dl_info info = {0};
-        dladdr(ips[frame], &info);
-        String8 module = info.dli_fname ? string8_skip_last_slash(string8_from_cstring(cast(char*)info.dli_fname)) : str_comp("???");
-        String8 func   = info.dli_sname ? string8_from_cstring(cast(char*)info.dli_sname) : str_comp("???");
-        os_stacktrace_line_print_(cast(u32)frame, (u64)ips[frame], module, func, (String8){0}, 0, false);
+    Dl_info info = {0};
+    if(!dladdr(cast(void*)address, &info)){
+        return;
     }
-#endif // !DOT_DEBUG
+    if(info.dli_fname){
+        os_stacktrace_frame_module_set_(frame, string8_from_cstring(cast(char*)info.dli_fname));
+    }
+    if(info.dli_sname){
+        os_stacktrace_frame_entry_push_(frame, string8_from_cstring(cast(char*)info.dli_sname), (String8){0}, 0);
+    }
 }

@@ -7,7 +7,8 @@ typedef i32 ProgramEntryFlag;
 
 enum{ PROGRAM_ENTRY_MAX_FLAGS = 32, };
 
-typedef struct ProgramEntryFlagCtx{
+typedef struct ProgramEntryFlagCtx
+{
     String8 flag;
     String8 flag_desc;
     void (*set_int)(i32 value);
@@ -18,14 +19,14 @@ typedef struct ProgramEntryFlagCtx{
 }ProgramEntryFlagCtx;
 
 internal void
-program_entry_show_help(String8 program_name, i32 flags_count, ProgramEntryFlagCtx *flags) {
-    printf("Usage: %s [flags]\n\n", program_name.cstr);
-    printf("Flags:\n");
+program_entry_show_help(String8 program_name, i32 flags_count, ProgramEntryFlagCtx *flags)
+{
+    dot_print("Usage: %S [flags]\n\nFlags:\n", program_name);
     for (i32 i = 0; i < flags_count; i++){
         ProgramEntryFlagCtx *flag = &flags[i];
-        printf("  %-20s %s\n", flag->flag.cstr, flag->flag_desc.cstr);
+        dot_print("  %-20S %S\n", flag->flag, flag->flag_desc);
     }
-    printf("  %-20s Show this help\n", "--help");
+    dot_print("  %-20s Show this help\n", "-help");
 }
 
 internal b32

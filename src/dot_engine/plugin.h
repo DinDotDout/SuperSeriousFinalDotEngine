@@ -32,16 +32,18 @@ SECTION_DECLARE(const Plugin, PluginsSection);
         __VA_ARGS__ \
     }
 
+internal inline
 void plugins_init(void) {
     for EACH_SECTION_ITEM(PluginsSection, const Plugin, p){
-        DOT_PRINT_FL(p->file, p->line, "PLUGIN: %s->Init()", p->name);
+        DOT_LOG_FL(p->file, p->line, "PLUGIN: %s->Init()", p->name);
         p->init();
     }
 }
 
-internal inline void plugins_shutdown(){
+internal inline
+void plugins_shutdown(){
     for EACH_SECTION_ITEM(PluginsSection, const Plugin, p){
-        DOT_PRINT_FL(p->file, p->line, "PLUGIN: %s->End()", p->name);
+        DOT_LOG_FL(p->file, p->line, "PLUGIN: %s->End()", p->name);
         p->end();
     }
 }

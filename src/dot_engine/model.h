@@ -141,14 +141,14 @@ dot_cgltf_alloc(void *user, cgltf_size size)
 {
     Arena *arena = (Arena*)user;
     void *result = PUSH_SIZE(arena, size);
-    DOT_PRINT("allocating %u onto %p", size, result);
+    DOT_LOG("allocating %u onto %p", size, result);
     return result;
 }
 
 internal inline void
 dot_cgltf_free(void *user, void* ptr)
 {
-    DOT_PRINT("freeing memory %p", ptr);
+    DOT_LOG("freeing memory %p", ptr);
     DOT_UNUSED(user, ptr);
 }
 

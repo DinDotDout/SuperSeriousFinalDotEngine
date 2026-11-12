@@ -31,10 +31,10 @@ enum
     OS_FileAccessFlag_Truncate  = (1 << 3), // drop the existing contents
 };
 
-// Opaque storage for an fd / HANDLE, implemented in os_posix.c / os_windows.c. Zero when not open
+// fd / HANDLE, implemented in os_posix.c / os_windows.c. Zero when not open
 typedef struct OS_File
 {
-    u64 h[1];
+    u64 handle;
 }OS_File;
 
 typedef struct OS_FileProperties

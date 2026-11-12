@@ -16,7 +16,7 @@ arena_create_(ArenaInitParams *params)
 internal Arena*
 arena_create_from_memory(ArenaInitParams *params)
 {
-    DOT_PRINT_FL(params->reserve_file, params->reserve_line, "Allocating arena from buffer with %M", params->reserve_size);
+    DOT_LOG_FL(params->reserve_file, params->reserve_line, "Allocating arena from buffer with %M", params->reserve_size);
     uptr base = cast(uptr)params->buffer;
     uptr align = ALIGN_POW2(base, ARENA_HEADER_ALIGN);
     iptr diff = align - base;
@@ -58,7 +58,7 @@ arena_create_from_memory(ArenaInitParams *params)
 internal Arena*
 arena_create_from_arena(ArenaInitParams *params)
 {
-    DOT_PRINT_FL(params->reserve_file, params->reserve_line, "Allocating arena from parent:");
+    DOT_LOG_FL(params->reserve_file, params->reserve_line, "Allocating arena from parent:");
     arena_print_debug(params->parent);
     if(DOT_BITS_MATCH(params->parent->flags, ArenaFlags_Sparse)){
         // Sub-arenas carved from a sparse parent commit their own memory
@@ -79,8 +79,8 @@ internal Arena*
 arena_create_from_os(ArenaInitParams *params)
 {
     DOT_ASSERT_FL(params->reserve_size > 0, params->reserve_file, params->reserve_line, "No reserve_size provided");
-    DOT_PRINT_FL(params->reserve_file, params->reserve_line, "Allocating arena from os");
-    DOT_PRINT_FL(params->reserve_file, params->reserve_line, "Arena \"%s\": requested %M", params->name, params->reserve_size);
+    DOT_LOG_FL(params->reserve_file, params->reserve_line, "Allocating arena from os");
+    DOT_LOG_FL(params->reserve_file, params->reserve_line, "Arena \"%s\": requested %M", params->name, params->reserve_size);
 
     u64 page_size = params->large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
 
@@ -156,7 +156,7 @@ arena_destroy(ArenaOpParams *op)
         );
         return;
     }
-    DOT_PRINT("Arena \"%s\": freed %M", arena->name, arena->reserved);
+    DOT_LOG("Arena \"%s\": freed %M", arena->name, arena->reserved);
     os_release(base, reserved);
 }
 
@@ -272,7 +272,7 @@ internal void
 arena_print_debug(Arena* arena)
 {
     if(!arena){
-        DOT_PRINT("Arena: <null>\n");
+        DOT_LOG("Arena: <null>\n");
     }
 
     b32 large_pages = DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages);
@@ -281,13 +281,13 @@ arena_print_debug(Arena* arena)
     b32 sparse = DOT_BITS_MATCH(arena->flags, ArenaFlags_Sparse);
     const u64 committed_pages = arena->committed / page_size;
     const u64 reserved_pages  = arena->reserved / page_size;
-    DOT_PRINT("Arena '%s'", arena->name ? arena->name : "<unnamed>");
-    DOT_PRINT("  Base:              %p", arena->base);
-    DOT_PRINT("  Used:              %M", arena->used);
-    DOT_PRINT("  Committed:         %M (%" PRIu64 " pages)%s", arena->committed, committed_pages, sparse ? " [sparse: not actually backed]" : "");
-    DOT_PRINT("  Reserved:          %M (%" PRIu64 " pages)", arena->reserved,  reserved_pages);
-    DOT_PRINT("  Page size:         %M (%s)", page_size, large_pages ? "large pages" : "regular pages");
-    DOT_PRINT("  Commit expand:     %M\n", arena->commit_expand_size);
+    DOT_LOG("Arena '%s'", arena->name ? arena->name : "<unnamed>");
+    DOT_LOG("  Base:              %p", arena->base);
+    DOT_LOG("  Used:              %M", arena->used);
+    DOT_LOG("  Committed:         %M (%" PRIu64 " pages)%s", arena->committed, committed_pages, sparse ? " [sparse: not actually backed]" : "");
+    DOT_LOG("  Reserved:          %M (%" PRIu64 " pages)", arena->reserved,  reserved_pages);
+    DOT_LOG("  Page size:         %M (%s)", page_size, large_pages ? "large pages" : "regular pages");
+    DOT_LOG("  Commit expand:     %M\n", arena->commit_expand_size);
 }
 
 internal TempArena
@@ -488,7 +488,7 @@ test_padding_behavior_fn(void)
 //         } else {
 //             // flush no‑fault run before printing the fault
 //             if (nofault_count > 0) {
-//                 DOT_PRINT(
+//                 DOT_LOG(
 //                     "No‑fault run: %lu DOT_KB (%lu pages) from page %lu to %lu",
 //                     nofault_count * (OS_REGULAR_PAGE_SIZE / 1024),
 //                     nofault_count,
@@ -498,7 +498,7 @@ test_padding_behavior_fn(void)
 //                 nofault_count = 0;
 //             }
 //
-//             DOT_PRINT(
+//             DOT_LOG(
 //                 "FAULT: %ld minor faults at page %lu (offset %M)\n",
 //                 delta,
 //                 i,
@@ -509,7 +509,7 @@ test_padding_behavior_fn(void)
 //
 //     // flush trailing no‑fault run
 //     if (nofault_count > 0) {
-//         DOT_PRINT(
+//         DOT_LOG(
 //             "No‑fault run: %lu DOT_KB (%lu pages) from page %lu to %lu\n",
 //             nofault_count * (OS_REGULAR_PAGE_SIZE / 1024),
 //             nofault_count,

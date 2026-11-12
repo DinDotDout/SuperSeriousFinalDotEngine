@@ -18,6 +18,17 @@ print_log_level_kind(DOT_LogLevelKind debug_kind){
 enum { DOT_MAX_LOG_LEVEL_LENGTH = 2048 };
 
 internal void
+dot_print(const char *fmt, ...)
+{
+    local_persist thread_local char buf[DOT_MAX_LOG_LEVEL_LENGTH];
+    va_list args;
+    va_start(args, fmt);
+    dot_vsnprintf(buf, sizeof(buf), fmt, args);
+    va_end(args);
+    fputs(buf, stdout);
+}
+
+internal void
 dot_print_debug_(DOT_LogLevelKind log_level, const char *file, u32 line, const char *fmt, ...)
 {
     if(log_level < g_log_level) return;

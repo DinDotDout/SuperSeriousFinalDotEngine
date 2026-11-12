@@ -262,7 +262,7 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
 /// RB_VK_CHECK
 
 #ifdef NDEBUG
-#   define RB_VK_CHECK(x) x
+#   define RB_VK_CHECK(x) (void)(x)
 #else
 #   define RB_VK_CHECK(x) \
         do{ \
@@ -351,7 +351,7 @@ rb_vk_all_layers(const RB_VK_VulkanConfig *vk_config)
                 b32 valid_spec = !(layer_spec < VK_HEADER_VERSION_COMPLETE);
                 if(valid_spec){
                     found = true;
-                    DOT_PRINT("Found Layer %S", layer_name);
+                    DOT_LOG("Found Layer %S", layer_name);
                     break;
                 }else{
                     DOT_WARNING("Layer %S targets Vulkan %u.%u.%u but our headers are %u.%u.%u; " "it cannot forward the extensions we use",
@@ -390,7 +390,7 @@ rb_vk_instance_all_required_extensions(const RB_VK_VulkanConfig* vk_config)
         for(u64 j = 0; j < extension_count; ++j){
             char* name = available_extensions[j].extensionName;
             if(string8_equal(instance_extension_name, string8_from_cstring(name))){
-                DOT_PRINT("Found instance extension \"%S\"", instance_extension_name);
+                DOT_LOG("Found instance extension \"%S\"", instance_extension_name);
                 found = true;
                 break;
             }
@@ -425,7 +425,7 @@ rb_vk_physical_device_all_required_extensions(
         }
         feature_enabled[i] = cast(b8) found;
         if(!found && feature->optional){
-            DOT_PRINT("    Optional extension %S not found", feature->extension);
+            DOT_LOG("    Optional extension %S not found", feature->extension);
         }else if(!found){
             all_found = false;
             DOT_WARNING("    Requested extension %S not found", feature->extension);
@@ -535,7 +535,7 @@ rb_vk_pick_best_device(const RB_VK_VulkanConfig *vk_config, VkInstance instance,
 
     VkPhysicalDevice* devices = PUSH_ARRAY(s.arena, VkPhysicalDevice, device_count);
     vkEnumeratePhysicalDevices(instance, &device_count, devices);
-    DOT_PRINT("device count %i", device_count);
+    DOT_LOG("device count %i", device_count);
 
     RB_VK_Device best_device = {0};
     VkPhysicalDeviceProperties best_properties = {0};
@@ -546,20 +546,20 @@ rb_vk_pick_best_device(const RB_VK_VulkanConfig *vk_config, VkInstance instance,
         VkPhysicalDevice dev = devices[i];
         VkPhysicalDeviceProperties device_properties;
         vkGetPhysicalDeviceProperties(dev, &device_properties);
-        DOT_PRINT("Checking device %u/%u \"%s\"", i + 1, device_count, device_properties.deviceName);
+        DOT_LOG("Checking device %u/%u \"%s\"", i + 1, device_count, device_properties.deviceName);
         // We to first ensure we have what we want before even rating the device
         b8 feature_enabled[RB_VK_DeviceFeature_COUNT];
         if(!rb_vk_physical_device_all_required_extensions(vk_config, dev, feature_enabled)){
-            DOT_PRINT("  Skipping device \"%s\": missing required extensions", device_properties.deviceName);
+            DOT_LOG("  Skipping device \"%s\": missing required extensions", device_properties.deviceName);
             continue;
         }
         b32 descriptor_heap = feature_enabled[RB_VK_DeviceFeature_DescriptorHeap] && feature_enabled[RB_VK_DeviceFeature_ShaderUntypedPointers];
         if(!descriptor_heap && !feature_enabled[RB_VK_DeviceFeature_MutableDescriptorType]){
-            DOT_PRINT("  Skipping device \"%s\": needs descriptor heaps or mutable descriptor types for bindless", device_properties.deviceName);
+            DOT_LOG("  Skipping device \"%s\": needs descriptor heaps or mutable descriptor types for bindless", device_properties.deviceName);
             continue;
         }
         if(!rb_vk_physical_device_swapchain_support(dev, surface, NULL)){
-            DOT_PRINT("  Skipping device \"%s\": no swapchain support", device_properties.deviceName);
+            DOT_LOG("  Skipping device \"%s\": no swapchain support", device_properties.deviceName);
             continue;
         }
 
@@ -597,7 +597,7 @@ rb_vk_pick_best_device(const RB_VK_VulkanConfig *vk_config, VkInstance instance,
             }
         }
         if(graphics_idx == U32_MAX || present_idx == U32_MAX){
-            DOT_PRINT("  Skipping device \"%s\": no graphics/present queue family", device_properties.deviceName);
+            DOT_LOG("  Skipping device \"%s\": no graphics/present queue family", device_properties.deviceName);
             continue;
         }
 
@@ -611,7 +611,7 @@ rb_vk_pick_best_device(const RB_VK_VulkanConfig *vk_config, VkInstance instance,
         if(device_features.geometryShader){
             score += 10;
         }
-        DOT_PRINT("  Device \"%s\" suitable; graphics family: %d; present family: %i; score: %i", device_properties.deviceName, graphics_idx, present_idx, score);
+        DOT_LOG("  Device \"%s\" suitable; graphics family: %d; present family: %i; score: %i", device_properties.deviceName, graphics_idx, present_idx, score);
         if(score > best_score){
             best_properties = device_properties;
             best_device.is_integrated_gpu = is_integrated_gpu;
@@ -626,7 +626,7 @@ rb_vk_pick_best_device(const RB_VK_VulkanConfig *vk_config, VkInstance instance,
         DOT_ERROR("No suitable GPU found");
     }
 
-    DOT_PRINT("Selected device \"%s\" graphics family: %d; present family: %i; score: %i",
+    DOT_LOG("Selected device \"%s\" graphics family: %d; present family: %i; score: %i",
         best_properties.deviceName, best_device.graphics_queue_idx, best_device.present_queue_idx,
         best_score);
 
@@ -2100,7 +2100,7 @@ rb_vk_init(Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc)
         device->device_properties = PUSH_STRUCT(arena, VkPhysicalDeviceProperties);
 
         vkGetPhysicalDeviceProperties(device->vk_gpu, device->device_properties);
-        DOT_PRINT("Vulkan version: %u.%u.%u",
+        DOT_LOG("Vulkan version: %u.%u.%u",
                   VK_VERSION_MAJOR(device->device_properties->apiVersion),
                   VK_VERSION_MINOR(device->device_properties->apiVersion),
                   VK_VERSION_PATCH(device->device_properties->apiVersion));
@@ -2336,7 +2336,7 @@ rb_vk_render_view_create(RB_Texture texture_h, RB_RenderViewDesc desc)
     view_info.subresourceRange.baseArrayLayer = desc.slice;
     view_info.subresourceRange.layerCount     = 1;
     RB_VK_CHECK(vkCreateImageView(rb_vk_g_ctx->device.vk_device, &view_info, NULL, &view->vk_image_view));
-    rb_vk_resource_set_name(VK_OBJECT_TYPE_IMAGE_VIEW, cast(u64)view->vk_image_view, string8_from_cstring(texture->debug_name.buff));
+    rb_vk_resource_set_name(VK_OBJECT_TYPE_IMAGE_VIEW, cast(u64)view->vk_image_view, DOT_DebugNameGet(texture->debug_name));
     RB_RenderView h = RB_HANDLE_PACK(RB_RenderView, view);
     return(h);
 }

@@ -2,10 +2,15 @@
 
 typedef struct OS_Symbolizer
 {
-    pid_t pid;
-    FILE *to_child;
-    FILE *from_child;
+    pid_t    pid;
+    FILE    *to_child;
+    FILE    *from_child;
+    bool     alive;
+    bool     have_exe_path;
+    sigset_t old_set;
 }OS_Symbolizer;
+
+global thread_local char os_linux_exe_path[OS_PATH_MAX];
 
 ////////////////////////////////////////////////////////////////
 //
@@ -65,18 +70,54 @@ os_symbolizer_line_trim_(char *line)
     return(result);
 }
 
-internal OS_Symbolizer
-os_symbolizer_spawn_(void)
+internal void
+os_symbolizer_location_split_(String8 location, String8 *file, u32 *line)
 {
-    OS_Symbolizer result = { .pid = -1 };
+    *file = location;
+    *line = 0;
+    if(string8_starts_with(location, str_comp("??"))){
+        *file = (String8){0};
+        return;
+    }
+    u64 column_colon = location.size;
+    while(column_colon > 0 && location.str[column_colon - 1] != ':'){
+        column_colon -= 1;
+    }
+    if(column_colon == 0){
+        return;
+    }
+    column_colon -= 1;
+    u64 line_colon = column_colon;
+    while(line_colon > 0 && location.str[line_colon - 1] != ':'){
+        line_colon -= 1;
+    }
+    if(line_colon == 0){
+        return;
+    }
+    line_colon -= 1;
+    u32 value = 0;
+    for(u64 i = line_colon + 1; i < column_colon; i += 1){
+        u8 c = location.str[i];
+        if(c < '0' || c > '9'){
+            return;
+        }
+        value = value * 10 + cast(u32)(c - '0');
+    }
+    *file = string8(location.str, line_colon);
+    *line = value;
+}
+
+internal void
+os_symbolizer_spawn_(OS_Symbolizer *symbolizer)
+{
     int in_pipe[2], out_pipe[2];
     if(pipe(in_pipe) != 0){
-        return(result);
+        return;
     }
     if(pipe(out_pipe) != 0){
         close(in_pipe[0]);
         close(in_pipe[1]);
-        return(result);
+        return;
     }
 
     pid_t pid = fork();
@@ -92,17 +133,73 @@ os_symbolizer_spawn_(void)
     if(pid < 0){
         close(in_pipe[1]);
         close(out_pipe[0]);
-        return(result);
+        return;
     }
 
-    result.pid        = pid;
-    result.to_child   = fdopen(in_pipe[1], "w");
-    result.from_child = fdopen(out_pipe[0], "r");
-    return(result);
+    symbolizer->pid        = pid;
+    symbolizer->to_child   = fdopen(in_pipe[1], "w");
+    symbolizer->from_child = fdopen(out_pipe[0], "r");
 }
 
 internal void
-os_symbolizer_kill_(OS_Symbolizer *symbolizer)
+os_symbolizer_begin_(OS_Symbolizer *symbolizer)
+{
+    sigset_t pipe_set;
+    sigemptyset(&pipe_set);
+    sigaddset(&pipe_set, SIGPIPE);
+    pthread_sigmask(SIG_BLOCK, &pipe_set, &symbolizer->old_set);
+
+    os_symbolizer_spawn_(symbolizer);
+    symbolizer->alive         = symbolizer->to_child && symbolizer->from_child;
+    symbolizer->have_exe_path = os_executable_path(os_linux_exe_path, sizeof(os_linux_exe_path)).size > 0;
+}
+
+internal void
+os_symbolizer_resolve_(OS_Symbolizer *symbolizer, u64 address, OS_StacktraceFrame *frame)
+{
+    Dl_info info = {0};
+    struct link_map *map = NULL;
+    if(!dladdr1(cast(void*)address, &info, cast(void**)&map, RTLD_DL_LINKMAP) || !info.dli_fname){
+        return;
+    }
+    char const *module_path = (symbolizer->have_exe_path && map && map->l_name[0] == 0) ? os_linux_exe_path : info.dli_fname;
+    os_stacktrace_frame_module_set_(frame, string8_from_cstring(cast(char*)module_path));
+
+    if(symbolizer->alive && map){
+        u64 module_address = address - 1 - cast(u64)map->l_addr;
+        symbolizer->alive = fprintf(symbolizer->to_child, "\"%s\" 0x%" PRIx64 "\n", module_path, module_address) > 0 && fflush(symbolizer->to_child) == 0;
+        char func_line[OS_STACKTRACE_LINE_SIZE];
+        char file_line[OS_STACKTRACE_LINE_SIZE];
+        while(symbolizer->alive){
+            if(!fgets(func_line, sizeof(func_line), symbolizer->from_child)){
+                symbolizer->alive = false;
+                break;
+            }
+            if(func_line[0] == '\n'){
+                break;
+            }
+            if(!fgets(file_line, sizeof(file_line), symbolizer->from_child)){
+                symbolizer->alive = false;
+                break;
+            }
+            String8 func = os_symbolizer_line_trim_(func_line);
+            if(string8_starts_with(func, str_comp("??"))){
+                func = (String8){0};
+            }
+            String8 file = {0};
+            u32     line = 0;
+            os_symbolizer_location_split_(os_symbolizer_line_trim_(file_line), &file, &line);
+            os_stacktrace_frame_entry_push_(frame, func, file, line);
+        }
+    }
+
+    if(frame->entry_count == 0 && info.dli_sname){
+        os_stacktrace_frame_entry_push_(frame, string8_from_cstring(cast(char*)info.dli_sname), (String8){0}, 0);
+    }
+}
+
+internal void
+os_symbolizer_end_(OS_Symbolizer *symbolizer)
 {
     if(symbolizer->to_child){
         fclose(symbolizer->to_child);
@@ -114,89 +211,11 @@ os_symbolizer_kill_(OS_Symbolizer *symbolizer)
         int status;
         waitpid(symbolizer->pid, &status, 0);
     }
-    MEMORY_ZERO_STRUCT(symbolizer);
-}
-
-internal void
-os_print_stacktrace(void)
-{
-#if DOT_DEBUG
-    void *ips[OS_STACKTRACE_MAX_FRAMES];
-    int ips_count = backtrace(ips, OS_STACKTRACE_MAX_FRAMES);
-
-    sigset_t pipe_set, old_set;
-    sigemptyset(&pipe_set);
-    sigaddset(&pipe_set, SIGPIPE);
-    pthread_sigmask(SIG_BLOCK, &pipe_set, &old_set);
-
-    OS_Symbolizer symbolizer = os_symbolizer_spawn_();
-    bool symbolizer_alive = symbolizer.to_child && symbolizer.from_child;
-
-    local_persist thread_local char exe_path[OS_PATH_MAX];
-    bool have_exe_path = os_executable_path(exe_path, sizeof(exe_path)).size > 0;
-
-    fprintf(stderr, "Callstack:\n");
-    u32 line_index = 0;
-    for(int frame = 1; frame < ips_count; frame += 1){
-        u64 address = (u64)ips[frame];
-        Dl_info info = {0};
-        struct link_map *map = NULL;
-        dladdr1(ips[frame], &info, (void**)&map, RTLD_DL_LINKMAP);
-        String8 module = info.dli_fname ? string8_skip_last_slash(string8_from_cstring(cast(char*)info.dli_fname)) : str_comp("???");
-
-        local_persist thread_local char funcs[OS_STACKTRACE_MAX_INLINED][OS_STACKTRACE_LINE_SIZE];
-        local_persist thread_local char files[OS_STACKTRACE_MAX_INLINED][OS_STACKTRACE_LINE_SIZE];
-        u32 entry_count = 0;
-        if(symbolizer_alive && info.dli_fname && map){
-            char const *module_path = (have_exe_path && map->l_name[0] == 0) ? exe_path : info.dli_fname;
-            u64 module_address = address - 1 - (u64)map->l_addr;
-            symbolizer_alive = fprintf(symbolizer.to_child, "\"%s\" 0x%" PRIx64 "\n", module_path, module_address) > 0 && fflush(symbolizer.to_child) == 0;
-            while(symbolizer_alive){
-                u32 slot = DOT_MIN(entry_count, OS_STACKTRACE_MAX_INLINED - 1);
-                char *func_line = funcs[slot];
-                char *file_line = files[slot];
-                if(!fgets(func_line, OS_STACKTRACE_LINE_SIZE, symbolizer.from_child)){
-                    symbolizer_alive = false;
-                    break;
-                }
-                if(func_line[0] == '\n'){
-                    break;
-                }
-                if(!fgets(file_line, OS_STACKTRACE_LINE_SIZE, symbolizer.from_child)){
-                    symbolizer_alive = false;
-                    break;
-                }
-                if(entry_count < OS_STACKTRACE_MAX_INLINED){
-                    entry_count += 1;
-                }
-            }
-        }
-
-        if(entry_count == 0){
-            line_index += 1;
-            String8 func = info.dli_sname ? string8_from_cstring(cast(char*)info.dli_sname) : str_comp("???");
-            os_stacktrace_line_print_(line_index, address, module, func, (String8){0}, 0, false);
-            continue;
-        }
-
-        for EACH_INDEX(entry, entry_count){
-            String8 func = os_symbolizer_line_trim_(funcs[entry]);
-            String8 file = string8_skip_last_slash(os_symbolizer_line_trim_(files[entry]));
-            if(string8_starts_with(func, str_comp("??"))){
-                func = str_comp("???");
-            }
-            if(string8_starts_with(file, str_comp("??"))){
-                file = (String8){0};
-            }
-            line_index += 1;
-            os_stacktrace_line_print_(line_index, address, module, func, file, 0, entry + 1 < entry_count);
-        }
-    }
-
-    os_symbolizer_kill_(&symbolizer);
 
     struct timespec no_wait = {0};
+    sigset_t pipe_set;
+    sigemptyset(&pipe_set);
+    sigaddset(&pipe_set, SIGPIPE);
     while(sigtimedwait(&pipe_set, NULL, &no_wait) > 0){}
-    pthread_sigmask(SIG_SETMASK, &old_set, NULL);
-#endif // !DOT_DEBUG
+    pthread_sigmask(SIG_SETMASK, &symbolizer->old_set, NULL);
 }

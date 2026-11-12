@@ -66,7 +66,7 @@ void dot_settings_register_all(Arena *arena)
         setting_scope->scope_name = setting_it->scope_name;
         SLL_STACK_PUSH(setting_scope->setting, setting_it);
         String8 setting_value = rfl_string8_from_any(s.arena, rfl_any_from_type(setting_it->type_def, setting_it->data));
-        DOT_PRINT("Setting scope: %S name: %S val: %S", setting_scope->scope_name, setting_it->setting_name, setting_value);
+        DOT_LOG("Setting scope: %S name: %S val: %S", setting_scope->scope_name, setting_it->setting_name, setting_value);
     }
     scratch_end(s);
 }
@@ -88,7 +88,7 @@ internal void
 dot_settings_apply_config(Arena *arena, String8 path)
 {
     if(!os_file_exists(path)){
-        DOT_PRINT("No config at %S, using defaults", path);
+        DOT_LOG("No config at %S, using defaults", path);
         return;
     }
     String8 content = os_read_entire_file(arena, path);

@@ -8,6 +8,11 @@ typedef struct OS_StacktraceSymbol
     char        name[OS_STACKTRACE_NAME_SIZE];
 }OS_StacktraceSymbol;
 
+typedef struct OS_Symbolizer
+{
+    HANDLE process;
+}OS_Symbolizer;
+
 global SRWLOCK  os_stacktrace_lock = SRWLOCK_INIT;
 global bool     os_stacktrace_symbols_initialized;
 
@@ -56,8 +61,28 @@ os_working_directory_set(String8 path)
 //
 // Stacktrace
 //
+no_inline internal u32
+os_stacktrace_capture_(void **frames, u32 capacity)
+{
+    return(CaptureStackBackTrace(2, capacity, frames, NULL));
+}
+
 internal void
-os_stacktrace_entry_print_(HANDLE process, u32 index, u64 address, u64 lookup, String8 module, u32 inline_context, bool inlined)
+os_symbolizer_begin_(OS_Symbolizer *symbolizer)
+{
+    AcquireSRWLockExclusive(&os_stacktrace_lock);
+    symbolizer->process = GetCurrentProcess();
+    if(!os_stacktrace_symbols_initialized){
+        SymSetOptions(SymGetOptions() | SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+        SymInitialize(symbolizer->process, NULL, TRUE);
+        os_stacktrace_symbols_initialized = true;
+    }else{
+        SymRefreshModuleList(symbolizer->process);
+    }
+}
+
+internal void
+os_symbolizer_entry_push_(OS_Symbolizer *symbolizer, OS_StacktraceFrame *frame, u64 lookup, u32 inline_context, bool inlined)
 {
     OS_StacktraceSymbol symbol = {0};
     symbol.info.SizeOfStruct = sizeof(SYMBOL_INFO);
@@ -71,60 +96,46 @@ os_stacktrace_entry_print_(HANDLE process, u32 index, u64 address, u64 lookup, S
     bool have_symbol = false;
     bool have_line   = false;
     if(inlined){
-        have_symbol = SymFromInlineContext(process, lookup, inline_context, &symbol_displacement, &symbol.info);
-        have_line   = SymGetLineFromInlineContext(process, lookup, inline_context, 0, &line_displacement, &line_info);
+        have_symbol = SymFromInlineContext(symbolizer->process, lookup, inline_context, &symbol_displacement, &symbol.info);
+        have_line   = SymGetLineFromInlineContext(symbolizer->process, lookup, inline_context, 0, &line_displacement, &line_info);
     }else{
-        have_symbol = SymFromAddr(process, lookup, &symbol_displacement, &symbol.info);
-        have_line   = SymGetLineFromAddr64(process, lookup, &line_displacement, &line_info);
+        have_symbol = SymFromAddr(symbolizer->process, lookup, &symbol_displacement, &symbol.info);
+        have_line   = SymGetLineFromAddr64(symbolizer->process, lookup, &line_displacement, &line_info);
     }
 
-    String8 func = have_symbol ? string8(cast(u8*)symbol.info.Name, symbol.info.NameLen) : str_comp("???");
-    String8 file = have_line ? string8_skip_last_slash(string8_from_cstring(line_info.FileName)) : (String8){0};
+    String8 func = have_symbol ? string8(cast(u8*)symbol.info.Name, symbol.info.NameLen) : (String8){0};
+    String8 file = have_line ? string8_from_cstring(line_info.FileName) : (String8){0};
     u32     line = have_line ? cast(u32)line_info.LineNumber : 0;
-    os_stacktrace_line_print_(index, address, module, func, file, line, inlined);
+    os_stacktrace_frame_entry_push_(frame, func, file, line);
 }
 
 internal void
-os_print_stacktrace(void)
+os_symbolizer_resolve_(OS_Symbolizer *symbolizer, u64 address, OS_StacktraceFrame *frame)
 {
-    void *frames[OS_STACKTRACE_MAX_FRAMES];
-    u16 frame_count = CaptureStackBackTrace(1, OS_STACKTRACE_MAX_FRAMES, frames, NULL);
+    u64 lookup = address - 1;
 
-    AcquireSRWLockExclusive(&os_stacktrace_lock);
-    HANDLE process = GetCurrentProcess();
-    if(!os_stacktrace_symbols_initialized){
-        SymSetOptions(SymGetOptions() | SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
-        SymInitialize(process, NULL, TRUE);
-        os_stacktrace_symbols_initialized = true;
-    }else{
-        SymRefreshModuleList(process);
+    char module_path[MAX_PATH] = {0};
+    HMODULE module_handle = NULL;
+    if(GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, cast(LPCSTR)address, &module_handle)){
+        GetModuleFileNameA(module_handle, module_path, MAX_PATH);
+        os_stacktrace_frame_module_set_(frame, string8_from_cstring(module_path));
     }
 
-    fprintf(stderr, "Callstack:\n");
-    u32 line_index = 0;
-    for(u16 frame = 0; frame < frame_count; frame += 1){
-        u64 address = cast(u64)frames[frame];
-        u64 lookup  = address - 1;
-
-        char module_path[MAX_PATH] = {0};
-        HMODULE module_handle = NULL;
-        if(GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, cast(LPCSTR)frames[frame], &module_handle)){
-            GetModuleFileNameA(module_handle, module_path, MAX_PATH);
+    u32   inline_count   = SymAddrIncludeInlineTrace(symbolizer->process, lookup);
+    DWORD inline_context = 0;
+    DWORD frame_index    = 0;
+    if(inline_count > 0 && SymQueryInlineTrace(symbolizer->process, lookup, 0, lookup, lookup, &inline_context, &frame_index)){
+        for(u32 inline_index = 0; inline_index < inline_count; inline_index += 1){
+            os_symbolizer_entry_push_(symbolizer, frame, lookup, inline_context + inline_index, true);
         }
-        String8 module = module_path[0] ? string8_skip_last_slash(string8_from_cstring(module_path)) : str_comp("???");
-
-        u32   inline_count   = SymAddrIncludeInlineTrace(process, lookup);
-        DWORD inline_context = 0;
-        DWORD frame_index    = 0;
-        if(inline_count > 0 && SymQueryInlineTrace(process, lookup, 0, lookup, lookup, &inline_context, &frame_index)){
-            for(u32 inline_index = 0; inline_index < inline_count; inline_index += 1){
-                line_index += 1;
-                os_stacktrace_entry_print_(process, line_index, address, lookup, module, inline_context + inline_index, true);
-            }
-        }
-        line_index += 1;
-        os_stacktrace_entry_print_(process, line_index, address, lookup, module, 0, false);
     }
+    os_symbolizer_entry_push_(symbolizer, frame, lookup, 0, false);
+}
+
+internal void
+os_symbolizer_end_(OS_Symbolizer *symbolizer)
+{
+    DOT_UNUSED(symbolizer);
     ReleaseSRWLockExclusive(&os_stacktrace_lock);
 }
 
@@ -202,7 +213,7 @@ os_file_open(String8 path, OS_FileAccessFlags flags)
         DOT_WARNING("Could not open file %S (error=%lu)", path, GetLastError());
         return(result);
     }
-    result.h[0] = cast(u64)handle;
+    result.handle = cast(u64)handle;
     return(result);
 }
 
@@ -210,7 +221,7 @@ internal void
 os_file_close(OS_File *file)
 {
     if(os_file_is_open(file)){
-        CloseHandle(cast(HANDLE)file->h[0]);
+        CloseHandle(cast(HANDLE)file->handle);
     }
     MEMORY_ZERO_STRUCT(file);
 }
@@ -218,7 +229,7 @@ os_file_close(OS_File *file)
 internal bool
 os_file_is_open(OS_File *file)
 {
-    return(file->h[0] != 0);
+    return(file->handle != 0);
 }
 
 internal u64
@@ -226,7 +237,7 @@ os_file_size(OS_File *file)
 {
     DOT_ASSERT(os_file_is_open(file));
     LARGE_INTEGER size = {0};
-    if(!GetFileSizeEx(cast(HANDLE)file->h[0], &size)){
+    if(!GetFileSizeEx(cast(HANDLE)file->handle, &size)){
         return(0);
     }
     return(cast(u64)size.QuadPart);
@@ -236,7 +247,7 @@ internal bool
 os_file_read_at(OS_File *file, u64 offset, void *dst, u64 size)
 {
     DOT_ASSERT(os_file_is_open(file));
-    HANDLE handle = cast(HANDLE)file->h[0];
+    HANDLE handle = cast(HANDLE)file->handle;
     u8 *cursor = dst;
     u64 remaining = size;
     while(remaining > 0){
@@ -259,7 +270,7 @@ internal bool
 os_file_write_at(OS_File *file, u64 offset, void const *src, u64 size)
 {
     DOT_ASSERT(os_file_is_open(file));
-    HANDLE handle = cast(HANDLE)file->h[0];
+    HANDLE handle = cast(HANDLE)file->handle;
     u8 const *cursor = src;
     u64 remaining = size;
     while(remaining > 0){

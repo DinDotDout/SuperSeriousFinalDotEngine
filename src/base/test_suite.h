@@ -1,6 +1,10 @@
 #ifndef BASE_TESTS_H
 #define BASE_TESTS_H
 
+#ifndef DOT_TESTS
+#   define DOT_TESTS DOT_DEBUG
+#endif
+
 enum{ DOT_TEST_SUITE_MAX = 512 };
 
 typedef struct DOT_TestResults{
@@ -26,7 +30,7 @@ global ARRAY(DOT_Test, DOT_TEST_SUITE_MAX) g_dot_test_suites;
         status = str_comp("Passed"); \
         test.passed++; \
     } \
-    DOT_PRINT("\tUNIT TEST '%s' %S: %s %i %s", name, status, __FILE__, __LINE__, #expr); \
+    dot_print("\tUNIT TEST '%s' %S: %s %i %s\n", name, status, __FILE__, __LINE__, #expr); \
 } while(0)
 
 #define DOT_MERGE_TEST_RESULTS(into, from) do{ \
@@ -35,6 +39,7 @@ global ARRAY(DOT_Test, DOT_TEST_SUITE_MAX) g_dot_test_suites;
     (into).passed      += _temp.passed; \
 }while(0)
 
+#if DOT_TESTS
 #define DOT_TEST_SUITE(fn) \
     internal inline DOT_TestResults fn(void); \
     static const DOT_Test DOT_CONCAT(__DOT_Test_, fn) = { \
@@ -48,6 +53,10 @@ global ARRAY(DOT_Test, DOT_TEST_SUITE_MAX) g_dot_test_suites;
         dot_test_suite_register(&DOT_CONCAT(__DOT_Test_, fn)); \
     } \
     internal inline DOT_TestResults fn()
+#else
+#define DOT_TEST_SUITE(fn) \
+    internal inline DOT_TestResults fn(void)
+#endif // !DOT_TESTS
 
 internal inline void    dot_test_suite_register(const DOT_Test *test);
 internal inline b8      dot_test_suites_print();

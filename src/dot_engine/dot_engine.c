@@ -22,13 +22,14 @@ dot_engine_set_mode(DOT_EngineModeKind mode)
 }
 
 internal read_only ProgramEntryFlagCtx flag_table[] = {
-    { .flag = str_lit("-tests-run"),  .flag_desc = str_lit("Run test suite"),               .set_int = dot_engine_set_mode, .int_value = DOT_EngineRunModeKind_TestsRun  },
-    { .flag = str_lit("-tests-list"), .flag_desc = str_lit("Show test suite"),              .set_int = dot_engine_set_mode, .int_value = DOT_EngineRunModeKind_TestsList },
-    { .flag = str_lit("-log_warn"),   .flag_desc = str_lit("Only log warnings and errors"), .set_int = dot_set_log_level,   .int_value = DOT_LogLevelKind_Warning        },
-    { .flag = str_lit("-log_error"),  .flag_desc = str_lit("Only log errors"),              .set_int = dot_set_log_level,   .int_value = DOT_LogLevelKind_Error          },
+    { .flag = str_lit("-tests-run"),  .flag_desc = str_lit("Run test suite"),                                    .set_int = dot_engine_set_mode,   .int_value = DOT_EngineRunModeKind_TestsRun  },
+    { .flag = str_lit("-tests-list"), .flag_desc = str_lit("Show test suite"),                                   .set_int = dot_engine_set_mode,   .int_value = DOT_EngineRunModeKind_TestsList },
+    { .flag = str_lit("-exit-at"),    .flag_desc = str_lit("Shut down once the named point is hit (<name>)"),    .set_string = dot_exit_point_set_target                                         },
+    { .flag = str_lit("-log_warn"),   .flag_desc = str_lit("Only log warnings and errors"),                      .set_int = dot_set_log_level,     .int_value = DOT_LogLevelKind_Warning        },
+    { .flag = str_lit("-log_error"),  .flag_desc = str_lit("Only log errors"),                                   .set_int = dot_set_log_level,     .int_value = DOT_LogLevelKind_Error          },
 #if DOT_OS_LINUX
-    { .flag = str_lit("-x11"),        .flag_desc = str_lit("Use X11 instead of Wayland"),   .set_int = dot_window_set_system, .int_value = DOT_WindowSystemKind_X11      },
-    { .flag = str_lit("-wayland"),    .flag_desc = str_lit("Use Wayland (default, falls back to X11)"), .set_int = dot_window_set_system, .int_value = DOT_WindowSystemKind_Wayland },
+    { .flag = str_lit("-x11"),        .flag_desc = str_lit("Use X11 instead of Wayland"),                        .set_int = dot_window_set_system, .int_value = DOT_WindowSystemKind_X11      },
+    { .flag = str_lit("-wayland"),    .flag_desc = str_lit("Use Wayland (default, falls back to X11)"),          .set_int = dot_window_set_system, .int_value = DOT_WindowSystemKind_Wayland  },
 #endif
 };
 
@@ -100,7 +101,7 @@ dot_engine_init(DOT_Engine *engine, b32 headless)
 #if DOT_OS_LINUX
         if(rn_renderdoc_attached()){
             if(dot_g_window_system == DOT_WindowSystemKind_Default){
-                DOT_PRINT("RenderDoc detected, using X11 since it can't capture Wayland");
+                DOT_LOG("RenderDoc detected, using X11 since it can't capture Wayland");
                 dot_window_set_system(DOT_WindowSystemKind_X11);
             }else if(dot_g_window_system == DOT_WindowSystemKind_Wayland){
                 DOT_WARNING("RenderDoc detected but -wayland was requested; RenderDoc can't capture Wayland");
@@ -142,7 +143,7 @@ dot_engine_run(DOT_Engine *engine)
     u32 fps_frame_count     = 0;
     f64 fps                 = 0.0;
     f64 frame_ms            = 0.0;
-    while(!dot_window_should_close(&engine->window)){
+    while(!dot_window_should_close(&engine->window) && !dot_exit_requested()){
         DOT_PROFILE_BLOCK("Poll events"){ dot_window_poll_events(&engine->window); }
         {
             RGFW_window *win = engine->window.window;

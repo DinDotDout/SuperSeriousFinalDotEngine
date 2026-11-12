@@ -158,7 +158,7 @@ rn_shader_compile_from_path(RB_ShaderStageKind stage, RN_ShaderCompileOptions co
         String8 ext = string8_file_extension(input_path);
         stage = rn_shader_stage_kind_from_ext(ext);
     }
-    DOT_PRINT("Compiling %S -> %S", input_path, output_path);
+    DOT_LOG("Compiling %S -> %S", input_path, output_path);
 
     SlangCompileRequest *request = rn_g_slang.spCreateCompileRequest(rn_g_slang.session);
     int target = rn_g_slang.spAddCodeGenTarget(request, SLANG_SPIRV);
@@ -189,7 +189,7 @@ rn_shader_compile_from_path(RB_ShaderStageKind stage, RN_ShaderCompileOptions co
 
     char const *diagnostics = rn_g_slang.spGetDiagnosticOutput(request);
     if(diagnostics && diagnostics[0]){
-        DOT_PRINT("%s", diagnostics);
+        DOT_LOG("%s", diagnostics);
     }
     if(result){
         size_t size = 0;

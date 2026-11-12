@@ -51,6 +51,24 @@ os_working_directory_set(String8 path)
 
 ////////////////////////////////////////////////////////////////
 //
+// Stacktrace
+//
+no_inline internal u32
+os_stacktrace_capture_(void **frames, u32 capacity)
+{
+    void *all[OS_STACKTRACE_MAX_FRAMES + 2];
+    u32 max_count = DOT_MIN(capacity, cast(u32)OS_STACKTRACE_MAX_FRAMES) + 2;
+    int count = backtrace(all, cast(int)max_count);
+    u32 result = 0;
+    for(int i = 2; i < count; i += 1){
+        frames[result] = all[i];
+        result += 1;
+    }
+    return(result);
+}
+
+////////////////////////////////////////////////////////////////
+//
 // Memory
 //
 internal void*
@@ -115,7 +133,7 @@ os_file_open(String8 path, OS_FileAccessFlags flags)
         }
         fd = moved_fd;
     }
-    result.h[0] = cast(u64)fd;
+    result.handle = cast(u64)fd;
     return(result);
 }
 
@@ -123,7 +141,7 @@ internal void
 os_file_close(OS_File *file)
 {
     if(os_file_is_open(file)){
-        close(cast(int)file->h[0]);
+        close(cast(int)file->handle);
     }
     MEMORY_ZERO_STRUCT(file);
 }
@@ -131,7 +149,7 @@ os_file_close(OS_File *file)
 internal bool
 os_file_is_open(OS_File *file)
 {
-    return(file->h[0] != 0);
+    return(file->handle != 0);
 }
 
 internal u64
@@ -139,7 +157,7 @@ os_file_size(OS_File *file)
 {
     DOT_ASSERT(os_file_is_open(file));
     struct stat st;
-    if(fstat(cast(int)file->h[0], &st) != 0){
+    if(fstat(cast(int)file->handle, &st) != 0){
         return(0);
     }
     return(cast(u64)st.st_size);
@@ -149,7 +167,7 @@ internal bool
 os_file_read_at(OS_File *file, u64 offset, void *dst, u64 size)
 {
     DOT_ASSERT(os_file_is_open(file));
-    int fd = cast(int)file->h[0];
+    int fd = cast(int)file->handle;
     u8 *cursor = dst;
     u64 remaining = size;
     while(remaining > 0){
@@ -171,7 +189,7 @@ internal bool
 os_file_write_at(OS_File *file, u64 offset, void const *src, u64 size)
 {
     DOT_ASSERT(os_file_is_open(file));
-    int fd = cast(int)file->h[0];
+    int fd = cast(int)file->handle;
     u8 const *cursor = src;
     u64 remaining = size;
     while(remaining > 0){

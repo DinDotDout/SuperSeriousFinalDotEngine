@@ -32,6 +32,7 @@
 #include "dot_engine/ui_input.h"
 
 #include "dot_engine/setting.h"
+#include "dot_engine/exit_point.h"
 #include "dot_engine/plugin.h"
 #include "dot_engine/profiler.h"
 #include "renderer/renderer_include.h"
@@ -40,6 +41,7 @@
 #include "dot_engine/model.h"
 #include "dot_engine/game.h"
 
+#include "dot_engine/exit_point.c"
 #include "dot_engine/window.c"
 #include "dot_engine/ui_input.c"
 #include "dot_engine/reflect_ui.c"

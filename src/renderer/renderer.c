@@ -89,7 +89,7 @@ rn_init(Arena *arena, RN_RenderCtx *renderer, OS_NativeWindow native_window)
     rb_begin(cast(RB_DeviceKind) rn_g_device_kind, renderer->permanent_arena, native_window, &device_desc);
 
     RB_DeviceInfo device_info = rb_device_info();
-    DOT_PRINT("Render device: %S (%s)", device_info.name,device_info.has_integrated_gpu ? "integrated" : "discrete");
+    DOT_LOG("Render device: %S (%s)", device_info.name,device_info.has_integrated_gpu ? "integrated" : "discrete");
     renderer->swapchain_format = device_info.swapchain_format;
     renderer->depth_format     = device_info.depth_format;
     renderer->descriptor_heap  = device_info.descriptor_heap;
@@ -525,7 +525,7 @@ rn_stbi_realloc(void *user, void *ptr, size_t old_size, size_t new_size)
 RN_BindlessTexture
 rn_texture_load_from_path(RN_RenderCtx *renderer, String8 name, String8 path, u8 mip_levels)
 {
-    DOT_PRINT("Creating texture with name %S, from path %S: ", name, path);
+    DOT_LOG("Creating texture with name %S, from path %S: ", name, path);
     TempArena temp = temp_arena_start(renderer->transient_arena);
     String8 file_data = {0};
     DOT_PROFILE_BLOCK("Texture read"){ file_data = os_read_entire_file(temp.arena, path); }
@@ -843,7 +843,7 @@ rn_shader_spirv_get_or_compile(RN_RenderCtx *renderer, RB_ShaderStageKind stage_
     b32 need_recompile = os_file_is_newer(path, compiled_path);
     b32 compilation_success = false;
     if(need_recompile){
-        DOT_PRINT("Recompiling %S %S", path, entry);
+        DOT_LOG("Recompiling %S %S", path, entry);
         DOT_PROFILE_BLOCK("Shader compile"){ compilation_success = rn_shader_compile_from_path(stage_kind, &options, path, entry, compiled_path); }
         if(!compilation_success){
             DOT_WARNING("Failed to compile shader %S %S", path, entry);

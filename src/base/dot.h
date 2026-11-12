@@ -41,9 +41,11 @@
 // Keep this around for when using sorting functions
 #if DOT_COMPILER_MSVC
 #   define force_inline         __forceinline
+#   define no_inline            __declspec(noinline)
 #   define COMPILER_RESET(ptr)  __assume(ptr)
 #elif DOT_COMPILER_GCC || DOT_COMPILER_CLANG
 #   define force_inline         inline __attribute__((always_inline))
+#   define no_inline            __attribute__((noinline))
 #   define COMPILER_RESET(ptr)
 #endif
 
@@ -455,6 +457,7 @@ internal void dot_set_log_level(DOT_LogLevelKind log_level);
 // This causes -Wformat to tigger due to custom format specifiers %S %M %m :(
 // DOT_PRINTF_LIKE(4,5)
 internal void dot_print_debug_(DOT_LogLevelKind log_level, const char *file, u32 line,  /* DOT_PRINTF_STRING */ const char *fmt, ...);
+internal void dot_print(const char *fmt, ...);
 
 #define DOT_ERROR_FL(f, l, fmt, ...) \
 do{ \
@@ -468,7 +471,7 @@ do{ \
 #define DOT_TODO(msg)   DOT_ERROR("TODO: " msg)
 
 #if DOT_DEBUG
-#   define DOT_PRINT_FL(f, l, ...)      dot_print_debug_(DOT_LogLevelKind_Debug, (f), (l), __VA_ARGS__)
+#   define DOT_LOG_FL(f, l, ...)      dot_print_debug_(DOT_LogLevelKind_Debug, (f), (l), __VA_ARGS__)
 #   define DOT_WARNING_FL(f, l, ...)    dot_print_debug_(DOT_LogLevelKind_Warning, (f), (l), __VA_ARGS__)
 #   define DOT_ASSERT_FL(cond, f, l, fmt, ...) \
     do { \
@@ -479,17 +482,17 @@ do{ \
         } \
     } while(0)
 
-#   define DOT_PRINT(...)           DOT_PRINT_FL(__FILE__, __LINE__,  __VA_ARGS__)
+#   define DOT_LOG(...)           DOT_LOG_FL(__FILE__, __LINE__,  __VA_ARGS__)
 #   define DOT_WARNING(...)         DOT_WARNING_FL(__FILE__, __LINE__,  __VA_ARGS__)
 #   define DOT_ASSERT(cond, ...)    DOT_ASSERT_FL(cond, __FILE__, __LINE__, "" __VA_ARGS__)
 #else
-#   define DOT_PRINT_FL(f, l, ...)          do{DOT_UNUSED(f,l)}while(0)
-#   define DOT_WARNING_FL(f, l, ...)        do{DOT_UNUSED(f,l)}while(0)
-#   define DOT_ASSERT_FL(cond, f, l, ...)   do{DOT_UNUSED(f,l)}while(0)
+#   define DOT_LOG_FL(f, l, ...)          do{ DOT_UNUSED(f, l); }while(0)
+#   define DOT_WARNING_FL(f, l, ...)        do{ DOT_UNUSED(f, l); }while(0)
+#   define DOT_ASSERT_FL(cond, f, l, ...)   do{ DOT_UNUSED(cond, f, l); }while(0)
 
-#   define DOT_PRINT(...)                   ((void)0)
-#   define DOT_WARNING(...)                 ((void)0)
-#   define DOT_ASSERT(...)                  ((void)0)
+#   define DOT_LOG(...)                   do{ DOT_UNUSED(__VA_ARGS__); }while(0)
+#   define DOT_WARNING(...)                 do{ DOT_UNUSED(__VA_ARGS__); }while(0)
+#   define DOT_ASSERT(cond, ...)            do{ DOT_UNUSED(cond); }while(0)
 #endif // !DOT_DEBUG
 
 ////////////////////////////////////////////////////////////////
