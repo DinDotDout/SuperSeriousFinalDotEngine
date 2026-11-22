@@ -236,7 +236,7 @@ arena_free()
 internal String8
 arena_to_string(Arena *arena)
 {
-    String8 str = str_comp("");
+    String8 str = str8("");
     if(!arena){
         str = string8_format(arena, "Arena: <null>\n");
         return str;

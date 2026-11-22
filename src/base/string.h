@@ -30,8 +30,8 @@ typedef struct String8List
     u64 total_size;
 }String8List;
 
-#define str_comp(s)  string8((u8*)("" s ""), sizeof(s) - 1)
-#define str_lit(s)  {.str = (u8*)("" s ""), .size = sizeof(s) - 1}
+#define str8(s)     string8((u8*)("" s ""), sizeof(s) - 1)
+#define str8_lit(s) {.str = (u8*)("" s ""), .size = sizeof(s) - 1}
 
 #define str_fmt "%.*s"
 #define str_arg(sv) (int)(sv).size, (sv).str
@@ -39,7 +39,7 @@ typedef struct String8List
 #define MEMORY_COPY_STRING8(dst, s) MEM_COPY(dst, (s).str, (s).size)
 
 #define CHAR_WHITESPACES "\t\n\v\f\r "
-read_only internal String8 g_string_whitespaces = str_lit(CHAR_WHITESPACES);
+read_only internal String8 g_string_whitespaces = str8_lit(CHAR_WHITESPACES);
 DOT_STATIC_ASSERT('\r' - '\t' == 4);
 DOT_STATIC_ASSERT('\r' - '\n' == 3);
 DOT_STATIC_ASSERT('\r' - '\v' == 2);

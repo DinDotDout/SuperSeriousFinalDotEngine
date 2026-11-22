@@ -117,23 +117,23 @@ global read_only VkMutableDescriptorTypeListEXT rb_vk_g_texture_descriptor_type_
 };
 
 global read_only String8 rb_vk_g_instance_extensions[] = {
-    str_lit(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME),
-    str_lit(VK_KHR_SURFACE_EXTENSION_NAME),
-    str_lit(VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME),
+    str8_lit(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME),
+    str8_lit(VK_KHR_SURFACE_EXTENSION_NAME),
+    str8_lit(VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME),
 #if RB_VK_DEBUG_UTILS_ENABLE
-    str_lit(VK_EXT_DEBUG_UTILS_EXTENSION_NAME),
+    str8_lit(VK_EXT_DEBUG_UTILS_EXTENSION_NAME),
 #endif
 };
 
 global read_only String8 rb_vk_g_validation_layers[] = {
-    str_lit("VK_LAYER_KHRONOS_validation"),
+    str8_lit("VK_LAYER_KHRONOS_validation"),
 };
 
 read_only global RB_VK_VulkanConfig rb_vk_g_config = {
     .instance = {
-        .application_name    = str_lit("dot_engine"),
+        .application_name    = str8_lit("dot_engine"),
         .application_version = VK_MAKE_VERSION(1,0,0),
-        .engine_name         = str_lit("dot_engine"),
+        .engine_name         = str8_lit("dot_engine"),
         .engine_version      = VK_MAKE_VERSION(1,0,0),
         .api_version         = VK_API_VERSION_1_4,
 
@@ -182,17 +182,17 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
                 },
             },
             [RB_VK_DeviceFeature_Swapchain] = {
-                .extension = str_lit(VK_KHR_SWAPCHAIN_EXTENSION_NAME),
+                .extension = str8_lit(VK_KHR_SWAPCHAIN_EXTENSION_NAME),
             },
             [RB_VK_DeviceFeature_SwapchainMaintenance1] = {
-                .extension = str_lit(VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME),
+                .extension = str8_lit(VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME),
                 .features = &(VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR){
                     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR,
                     .swapchainMaintenance1 = VK_TRUE,
                 },
             },
             [RB_VK_DeviceFeature_DeviceAddressCommands] = {
-                .extension = str_lit(VK_KHR_DEVICE_ADDRESS_COMMANDS_EXTENSION_NAME),
+                .extension = str8_lit(VK_KHR_DEVICE_ADDRESS_COMMANDS_EXTENSION_NAME),
                 .optional = true,
                 .features = &(VkPhysicalDeviceDeviceAddressCommandsFeaturesKHR){
                     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEVICE_ADDRESS_COMMANDS_FEATURES_KHR,
@@ -200,7 +200,7 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
                 },
             },
             [RB_VK_DeviceFeature_DescriptorHeap] = {
-                .extension = str_lit(VK_EXT_DESCRIPTOR_HEAP_EXTENSION_NAME),
+                .extension = str8_lit(VK_EXT_DESCRIPTOR_HEAP_EXTENSION_NAME),
                 .optional = true,
                 .features = &(VkPhysicalDeviceDescriptorHeapFeaturesEXT){
                     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_HEAP_FEATURES_EXT,
@@ -208,7 +208,7 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
                 },
             },
             [RB_VK_DeviceFeature_ShaderUntypedPointers] = {
-                .extension = str_lit(VK_KHR_SHADER_UNTYPED_POINTERS_EXTENSION_NAME),
+                .extension = str8_lit(VK_KHR_SHADER_UNTYPED_POINTERS_EXTENSION_NAME),
                 .optional = true,
                 .features = &(VkPhysicalDeviceShaderUntypedPointersFeaturesKHR){
                     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_UNTYPED_POINTERS_FEATURES_KHR,
@@ -216,7 +216,7 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
                 },
             },
             [RB_VK_DeviceFeature_MutableDescriptorType] = {
-                .extension = str_lit(VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME),
+                .extension = str8_lit(VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME),
                 .optional = true,
                 .features = &(VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT){
                     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT,
@@ -224,17 +224,17 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
                 },
             },
             [RB_VK_DeviceFeature_ShaderDrawParameters] = {
-                .extension = str_lit(VK_KHR_SHADER_DRAW_PARAMETERS_EXTENSION_NAME),
+                .extension = str8_lit(VK_KHR_SHADER_DRAW_PARAMETERS_EXTENSION_NAME),
             },
             [RB_VK_DeviceFeature_ExtendedDynamicState] = {
-                .extension = str_lit(VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME),
+                .extension = str8_lit(VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME),
                 .features = &(VkPhysicalDeviceExtendedDynamicStateFeaturesEXT){
                     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT,
                     .extendedDynamicState = VK_TRUE,
                 },
             },
             [RB_VK_DeviceFeature_MeshShader] = {
-                .extension = str_lit(VK_EXT_MESH_SHADER_EXTENSION_NAME),
+                .extension = str8_lit(VK_EXT_MESH_SHADER_EXTENSION_NAME),
                 .optional = true,
                 .features = &(VkPhysicalDeviceMeshShaderFeaturesEXT){
                     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT,
@@ -243,7 +243,7 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
                 },
             },
             [RB_VK_DeviceFeature_UnifiedImageLayouts] = {
-                .extension = str_lit(VK_KHR_UNIFIED_IMAGE_LAYOUTS_EXTENSION_NAME),
+                .extension = str8_lit(VK_KHR_UNIFIED_IMAGE_LAYOUTS_EXTENSION_NAME),
                 .optional = true,
                 .features = &(VkPhysicalDeviceUnifiedImageLayoutsFeaturesKHR){
                     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_UNIFIED_IMAGE_LAYOUTS_FEATURES_KHR,
@@ -251,7 +251,7 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
                 },
             },
             [RB_VK_DeviceFeature_MemoryBudget] = {
-                .extension = str_lit(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME),
+                .extension = str8_lit(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME),
                 .optional = true,
             },
         },
@@ -275,58 +275,58 @@ internal inline String8
 rb_vk_string8_from_vk_result(VkResult input_value)
 {
     switch(input_value){
-    case VK_SUCCESS                                             : return str_comp("VK_SUCCESS");
-    case VK_NOT_READY                                           : return str_comp("VK_NOT_READY");
-    case VK_TIMEOUT                                             : return str_comp("VK_TIMEOUT");
-    case VK_EVENT_SET                                           : return str_comp("VK_EVENT_SET");
-    case VK_EVENT_RESET                                         : return str_comp("VK_EVENT_RESET");
-    case VK_INCOMPLETE                                          : return str_comp("VK_INCOMPLETE");
-    case VK_ERROR_OUT_OF_HOST_MEMORY                            : return str_comp("VK_ERROR_OUT_OF_HOST_MEMORY");
-    case VK_ERROR_OUT_OF_DEVICE_MEMORY                          : return str_comp("VK_ERROR_OUT_OF_DEVICE_MEMORY");
-    case VK_ERROR_INITIALIZATION_FAILED                         : return str_comp("VK_ERROR_INITIALIZATION_FAILED");
-    case VK_ERROR_DEVICE_LOST                                   : return str_comp("VK_ERROR_DEVICE_LOST");
-    case VK_ERROR_MEMORY_MAP_FAILED                             : return str_comp("VK_ERROR_MEMORY_MAP_FAILED");
-    case VK_ERROR_LAYER_NOT_PRESENT                             : return str_comp("VK_ERROR_LAYER_NOT_PRESENT");
-    case VK_ERROR_EXTENSION_NOT_PRESENT                         : return str_comp("VK_ERROR_EXTENSION_NOT_PRESENT");
-    case VK_ERROR_FEATURE_NOT_PRESENT                           : return str_comp("VK_ERROR_FEATURE_NOT_PRESENT");
-    case VK_ERROR_INCOMPATIBLE_DRIVER                           : return str_comp("VK_ERROR_INCOMPATIBLE_DRIVER");
-    case VK_ERROR_TOO_MANY_OBJECTS                              : return str_comp("VK_ERROR_TOO_MANY_OBJECTS");
-    case VK_ERROR_FORMAT_NOT_SUPPORTED                          : return str_comp("VK_ERROR_FORMAT_NOT_SUPPORTED");
-    case VK_ERROR_FRAGMENTED_POOL                               : return str_comp("VK_ERROR_FRAGMENTED_POOL");
-    case VK_ERROR_UNKNOWN                                       : return str_comp("VK_ERROR_UNKNOWN");
-    case VK_ERROR_VALIDATION_FAILED                             : return str_comp("VK_ERROR_VALIDATION_FAILED");
-    case VK_ERROR_OUT_OF_POOL_MEMORY                            : return str_comp("VK_ERROR_OUT_OF_POOL_MEMORY");
-    case VK_ERROR_INVALID_EXTERNAL_HANDLE                       : return str_comp("VK_ERROR_INVALID_EXTERNAL_HANDLE");
-    case VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS                : return str_comp("VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS");
-    case VK_ERROR_FRAGMENTATION                                 : return str_comp("VK_ERROR_FRAGMENTATION");
-    case VK_PIPELINE_COMPILE_REQUIRED                           : return str_comp("VK_PIPELINE_COMPILE_REQUIRED");
-    case VK_ERROR_NOT_PERMITTED                                 : return str_comp("VK_ERROR_NOT_PERMITTED");
-    case VK_ERROR_SURFACE_LOST_KHR                              : return str_comp("VK_ERROR_SURFACE_LOST_KHR");
-    case VK_ERROR_NATIVE_WINDOW_IN_USE_KHR                      : return str_comp("VK_ERROR_NATIVE_WINDOW_IN_USE_KHR");
-    case VK_SUBOPTIMAL_KHR                                      : return str_comp("VK_SUBOPTIMAL_KHR");
-    case VK_ERROR_OUT_OF_DATE_KHR                               : return str_comp("VK_ERROR_OUT_OF_DATE_KHR");
-    case VK_ERROR_INCOMPATIBLE_DISPLAY_KHR                      : return str_comp("VK_ERROR_INCOMPATIBLE_DISPLAY_KHR");
-    case VK_ERROR_INVALID_SHADER_NV                             : return str_comp("VK_ERROR_INVALID_SHADER_NV");
-    case VK_ERROR_IMAGE_USAGE_NOT_SUPPORTED_KHR                 : return str_comp("VK_ERROR_IMAGE_USAGE_NOT_SUPPORTED_KHR");
-    case VK_ERROR_VIDEO_PICTURE_LAYOUT_NOT_SUPPORTED_KHR        : return str_comp("VK_ERROR_VIDEO_PICTURE_LAYOUT_NOT_SUPPORTED_KHR");
-    case VK_ERROR_VIDEO_PROFILE_OPERATION_NOT_SUPPORTED_KHR     : return str_comp("VK_ERROR_VIDEO_PROFILE_OPERATION_NOT_SUPPORTED_KHR");
-    case VK_ERROR_VIDEO_PROFILE_FORMAT_NOT_SUPPORTED_KHR        : return str_comp("VK_ERROR_VIDEO_PROFILE_FORMAT_NOT_SUPPORTED_KHR");
-    case VK_ERROR_VIDEO_PROFILE_CODEC_NOT_SUPPORTED_KHR         : return str_comp("VK_ERROR_VIDEO_PROFILE_CODEC_NOT_SUPPORTED_KHR");
-    case VK_ERROR_VIDEO_STD_VERSION_NOT_SUPPORTED_KHR           : return str_comp("VK_ERROR_VIDEO_STD_VERSION_NOT_SUPPORTED_KHR");
-    case VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT  : return str_comp("VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT");
-    case VK_ERROR_PRESENT_TIMING_QUEUE_FULL_EXT                 : return str_comp("VK_ERROR_PRESENT_TIMING_QUEUE_FULL_EXT");
-    case VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT           : return str_comp("VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT");
-    case VK_THREAD_IDLE_KHR                                     : return str_comp("VK_THREAD_IDLE_KHR");
-    case VK_THREAD_DONE_KHR                                     : return str_comp("VK_THREAD_DONE_KHR");
-    case VK_OPERATION_DEFERRED_KHR                              : return str_comp("VK_OPERATION_DEFERRED_KHR");
-    case VK_OPERATION_NOT_DEFERRED_KHR                          : return str_comp("VK_OPERATION_NOT_DEFERRED_KHR");
-    case VK_ERROR_INVALID_VIDEO_STD_PARAMETERS_KHR              : return str_comp("VK_ERROR_INVALID_VIDEO_STD_PARAMETERS_KHR");
-    case VK_ERROR_COMPRESSION_EXHAUSTED_EXT                     : return str_comp("VK_ERROR_COMPRESSION_EXHAUSTED_EXT");
-    case VK_INCOMPATIBLE_SHADER_BINARY_EXT                      : return str_comp("VK_INCOMPATIBLE_SHADER_BINARY_EXT");
-    case VK_PIPELINE_BINARY_MISSING_KHR                         : return str_comp("VK_PIPELINE_BINARY_MISSING_KHR");
-    case VK_ERROR_NOT_ENOUGH_SPACE_KHR                          : return str_comp("VK_ERROR_NOT_ENOUGH_SPACE_KHR");
+    case VK_SUCCESS                                             : return str8("VK_SUCCESS");
+    case VK_NOT_READY                                           : return str8("VK_NOT_READY");
+    case VK_TIMEOUT                                             : return str8("VK_TIMEOUT");
+    case VK_EVENT_SET                                           : return str8("VK_EVENT_SET");
+    case VK_EVENT_RESET                                         : return str8("VK_EVENT_RESET");
+    case VK_INCOMPLETE                                          : return str8("VK_INCOMPLETE");
+    case VK_ERROR_OUT_OF_HOST_MEMORY                            : return str8("VK_ERROR_OUT_OF_HOST_MEMORY");
+    case VK_ERROR_OUT_OF_DEVICE_MEMORY                          : return str8("VK_ERROR_OUT_OF_DEVICE_MEMORY");
+    case VK_ERROR_INITIALIZATION_FAILED                         : return str8("VK_ERROR_INITIALIZATION_FAILED");
+    case VK_ERROR_DEVICE_LOST                                   : return str8("VK_ERROR_DEVICE_LOST");
+    case VK_ERROR_MEMORY_MAP_FAILED                             : return str8("VK_ERROR_MEMORY_MAP_FAILED");
+    case VK_ERROR_LAYER_NOT_PRESENT                             : return str8("VK_ERROR_LAYER_NOT_PRESENT");
+    case VK_ERROR_EXTENSION_NOT_PRESENT                         : return str8("VK_ERROR_EXTENSION_NOT_PRESENT");
+    case VK_ERROR_FEATURE_NOT_PRESENT                           : return str8("VK_ERROR_FEATURE_NOT_PRESENT");
+    case VK_ERROR_INCOMPATIBLE_DRIVER                           : return str8("VK_ERROR_INCOMPATIBLE_DRIVER");
+    case VK_ERROR_TOO_MANY_OBJECTS                              : return str8("VK_ERROR_TOO_MANY_OBJECTS");
+    case VK_ERROR_FORMAT_NOT_SUPPORTED                          : return str8("VK_ERROR_FORMAT_NOT_SUPPORTED");
+    case VK_ERROR_FRAGMENTED_POOL                               : return str8("VK_ERROR_FRAGMENTED_POOL");
+    case VK_ERROR_UNKNOWN                                       : return str8("VK_ERROR_UNKNOWN");
+    case VK_ERROR_VALIDATION_FAILED                             : return str8("VK_ERROR_VALIDATION_FAILED");
+    case VK_ERROR_OUT_OF_POOL_MEMORY                            : return str8("VK_ERROR_OUT_OF_POOL_MEMORY");
+    case VK_ERROR_INVALID_EXTERNAL_HANDLE                       : return str8("VK_ERROR_INVALID_EXTERNAL_HANDLE");
+    case VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS                : return str8("VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS");
+    case VK_ERROR_FRAGMENTATION                                 : return str8("VK_ERROR_FRAGMENTATION");
+    case VK_PIPELINE_COMPILE_REQUIRED                           : return str8("VK_PIPELINE_COMPILE_REQUIRED");
+    case VK_ERROR_NOT_PERMITTED                                 : return str8("VK_ERROR_NOT_PERMITTED");
+    case VK_ERROR_SURFACE_LOST_KHR                              : return str8("VK_ERROR_SURFACE_LOST_KHR");
+    case VK_ERROR_NATIVE_WINDOW_IN_USE_KHR                      : return str8("VK_ERROR_NATIVE_WINDOW_IN_USE_KHR");
+    case VK_SUBOPTIMAL_KHR                                      : return str8("VK_SUBOPTIMAL_KHR");
+    case VK_ERROR_OUT_OF_DATE_KHR                               : return str8("VK_ERROR_OUT_OF_DATE_KHR");
+    case VK_ERROR_INCOMPATIBLE_DISPLAY_KHR                      : return str8("VK_ERROR_INCOMPATIBLE_DISPLAY_KHR");
+    case VK_ERROR_INVALID_SHADER_NV                             : return str8("VK_ERROR_INVALID_SHADER_NV");
+    case VK_ERROR_IMAGE_USAGE_NOT_SUPPORTED_KHR                 : return str8("VK_ERROR_IMAGE_USAGE_NOT_SUPPORTED_KHR");
+    case VK_ERROR_VIDEO_PICTURE_LAYOUT_NOT_SUPPORTED_KHR        : return str8("VK_ERROR_VIDEO_PICTURE_LAYOUT_NOT_SUPPORTED_KHR");
+    case VK_ERROR_VIDEO_PROFILE_OPERATION_NOT_SUPPORTED_KHR     : return str8("VK_ERROR_VIDEO_PROFILE_OPERATION_NOT_SUPPORTED_KHR");
+    case VK_ERROR_VIDEO_PROFILE_FORMAT_NOT_SUPPORTED_KHR        : return str8("VK_ERROR_VIDEO_PROFILE_FORMAT_NOT_SUPPORTED_KHR");
+    case VK_ERROR_VIDEO_PROFILE_CODEC_NOT_SUPPORTED_KHR         : return str8("VK_ERROR_VIDEO_PROFILE_CODEC_NOT_SUPPORTED_KHR");
+    case VK_ERROR_VIDEO_STD_VERSION_NOT_SUPPORTED_KHR           : return str8("VK_ERROR_VIDEO_STD_VERSION_NOT_SUPPORTED_KHR");
+    case VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT  : return str8("VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT");
+    case VK_ERROR_PRESENT_TIMING_QUEUE_FULL_EXT                 : return str8("VK_ERROR_PRESENT_TIMING_QUEUE_FULL_EXT");
+    case VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT           : return str8("VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT");
+    case VK_THREAD_IDLE_KHR                                     : return str8("VK_THREAD_IDLE_KHR");
+    case VK_THREAD_DONE_KHR                                     : return str8("VK_THREAD_DONE_KHR");
+    case VK_OPERATION_DEFERRED_KHR                              : return str8("VK_OPERATION_DEFERRED_KHR");
+    case VK_OPERATION_NOT_DEFERRED_KHR                          : return str8("VK_OPERATION_NOT_DEFERRED_KHR");
+    case VK_ERROR_INVALID_VIDEO_STD_PARAMETERS_KHR              : return str8("VK_ERROR_INVALID_VIDEO_STD_PARAMETERS_KHR");
+    case VK_ERROR_COMPRESSION_EXHAUSTED_EXT                     : return str8("VK_ERROR_COMPRESSION_EXHAUSTED_EXT");
+    case VK_INCOMPATIBLE_SHADER_BINARY_EXT                      : return str8("VK_INCOMPATIBLE_SHADER_BINARY_EXT");
+    case VK_PIPELINE_BINARY_MISSING_KHR                         : return str8("VK_PIPELINE_BINARY_MISSING_KHR");
+    case VK_ERROR_NOT_ENOUGH_SPACE_KHR                          : return str8("VK_ERROR_NOT_ENOUGH_SPACE_KHR");
     case VK_RESULT_MAX_ENUM                                     :
-    default                                                     : return str_comp("Unhandled VkResult");
+    default                                                     : return str8("Unhandled VkResult");
     }
 }
 

@@ -25,7 +25,7 @@ DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_present_mode, RB_PresentModeKind_Mailb
 DOT_BOOT_SETTING(u32,"ShaderCache", rn_g_shader_cache_bucket_count, 64);
 DOT_SETTING(u32,"Shader", rn_g_shader_optimization_level, RN_ShaderOptimizationLevel_None);
 DOT_SETTING(u32,"Shader", rn_g_shader_debug_info_level, RN_ShaderDebugInfoLevel_Standard);
-DOT_SETTING(u32,"Shader", rn_g_shader_floating_point_mode, RN_ShaderFloatingPointMode_Default);
+DOT_SETTING(u32,"Shader", rn_g_shader_floating_point_mode, RN_ShaderFloatingPointModeKind_Default);
 DOT_SETTING(b32,"Shader", rn_g_shader_warnings_as_errors, false);
 
 internal u32     rn_frame_slot(RN_RenderCtx *renderer);
@@ -41,9 +41,9 @@ internal b32
 rn_renderdoc_attached(void)
 {
 #if DOT_OS_WINDOWS
-    return os_library_is_loaded(str_comp("renderdoc.dll"));
+    return os_library_is_loaded(str8("renderdoc.dll"));
 #else
-    return os_library_is_loaded(str_comp("librenderdoc.so"));
+    return os_library_is_loaded(str8("librenderdoc.so"));
 #endif
 }
 
@@ -62,6 +62,7 @@ rn_init(Arena *arena, RN_RenderCtx *renderer, OS_NativeWindow native_window)
 
     TREE_INIT(renderer->permanent_arena, RN_ResourceCleanupCtx, &renderer->cleanup_tree, rn_g_cleanup_resource_pool_max);
     hm_init_string8(renderer->permanent_arena, &renderer->shader_cache, rn_g_shader_cache_bucket_count);
+    os_directory_create_if_not_exists(str8(DOT_COMPILED_SHADER_PATH));
 
     renderer->frame_data_count = rn_g_frame_overlap;
     renderer->frame_datas    = PUSH_ARRAY(renderer->permanent_arena, RN_FrameData, renderer->frame_data_count);
@@ -130,11 +131,11 @@ rn_init(Arena *arena, RN_RenderCtx *renderer, OS_NativeWindow native_window)
         .raster_state.topology  = RB_PrimitiveTopologyKind_TriangleList,
         .raster_state.cull_mode = RB_CullModeKind_None,
         .color_targets          = { {.format = renderer->swapchain_format} },
-        .debug_name             = str_comp("Tonemap"),
+        .debug_name             = str8("Tonemap"),
     };
     renderer->tonemap_pipeline = rn_pipeline_create(renderer,
-        str_comp(RN_SHADER_PATH"fullscreen.vert"),
-        str_comp(RN_SHADER_PATH"tonemap.frag"),
+        str8(RN_SHADER_PATH"fullscreen.vert"),
+        str8(RN_SHADER_PATH"tonemap.frag"),
         &tonemap_raster);
 }
 
@@ -236,7 +237,7 @@ rn_frame_targets_resize(RN_RenderCtx *renderer)
     desc.depth          = 1;
     desc.array_layers   = 1;
     desc.mip_levels     = 1;
-    desc.debug_name     = str_comp("Depth");
+    desc.debug_name     = str8("Depth");
 
     renderer->depth_texture       = rb_texture_create(renderer->current_cmd, &desc, (RB_TextureHeap){0}, 0);
     renderer->depth_view          = rb_render_view_create(renderer->depth_texture, (RB_RenderViewDesc){0});
@@ -244,7 +245,7 @@ rn_frame_targets_resize(RN_RenderCtx *renderer)
 
     desc.format_kind         = renderer->hdr_format;
     desc.texture_usage_flags = RB_TextureUsageBit_RenderTarget;
-    desc.debug_name          = str_comp("HDR");
+    desc.debug_name          = str8("HDR");
 
     renderer->hdr_texture       = rb_texture_create(renderer->current_cmd, &desc, (RB_TextureHeap){0}, 0);
     renderer->hdr_view          = rb_render_view_create(renderer->hdr_texture, (RB_RenderViewDesc){0});
@@ -832,13 +833,14 @@ rn_shader_spirv_get_or_compile(RN_RenderCtx *renderer, RB_ShaderStageKind stage_
     RN_ShaderCompileOptions options = {
         .optimization   = cast(RN_ShaderOptimizationLevel)rn_g_shader_optimization_level,
         .debug_info     = cast(RN_ShaderDebugInfoLevel)rn_g_shader_debug_info_level,
-        .floating_point = cast(RN_ShaderFloatingPointMode)rn_g_shader_floating_point_mode,
-        .flags          = rn_g_shader_warnings_as_errors ? RN_ShaderCompileFlag_WarningsAsErrors : 0,
+        .floating_point_kind = cast(RN_ShaderFloatingPointModeKind)rn_g_shader_floating_point_mode,
+        .compile_flags          = rn_g_shader_warnings_as_errors ? RN_ShaderCompileBit_WarningsAsErrors : 0,
     };
     if(!renderer->descriptor_heap){
-        options.flags |= RN_ShaderCompileFlag_MutableDescriptorSet;
+        options.compile_flags |= RN_ShaderCompileBit_MutableDescriptorSet;
     }
-    String8 compiled_path = rn_shader_cache_get_compiled_path(renderer->permanent_arena, path, entry, &options);
+    u64 shader_hash = rn_shader_cache_hash(stage_kind, path, entry, &options);
+    String8 compiled_path = rn_shader_cache_path_from_hash(renderer->permanent_arena, shader_hash);
 
     b32 need_recompile = os_file_is_newer(path, compiled_path);
     b32 compilation_success = false;
@@ -850,8 +852,7 @@ rn_shader_spirv_get_or_compile(RN_RenderCtx *renderer, RB_ShaderStageKind stage_
         }
     }
 
-    String8 cache_key = entry.size ? string8_format(renderer->permanent_arena, "%S:%S", path, entry) : path;
-    RN_ShaderCachedData *shader_stage = hm_get_or_create(renderer->permanent_arena, &renderer->shader_cache, cache_key);
+    RN_ShaderCachedData *shader_stage = hm_get_or_create(renderer->permanent_arena, &renderer->shader_cache, compiled_path);
 
     b32 just_created = !rn_shader_module_is_initialized(shader_stage);
     b32 should_update_shader = (need_recompile && compilation_success) || just_created;

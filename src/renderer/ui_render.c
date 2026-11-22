@@ -20,7 +20,7 @@ ui_render_init(UI_Render *ui, RN_RenderCtx *renderer, struct nk_context *ctx)
     atlas_desc.depth          = 1;
     atlas_desc.array_layers   = 1;
     atlas_desc.mip_levels     = 1;
-    atlas_desc.debug_name     = str_comp("Nuklear font");
+    atlas_desc.debug_name     = str8("Nuklear font");
 
     ui->font_texture = rn_texture_create_bindless(renderer, &atlas_desc, cast(void*)atlas_data);
 
@@ -44,10 +44,10 @@ ui_render_init(UI_Render *ui, RN_RenderCtx *renderer, struct nk_context *ctx)
                 .blend_op  = RB_BlendOpKind_Add,
             },
         } },
-        .debug_name = str_comp("Nuklear"),
+        .debug_name = str8("Nuklear"),
     };
 
-    ui->pipeline = rn_pipeline_create(renderer, str_comp(UI_RENDER_SHADER_PATH"nk_ui.vert"), str_comp(UI_RENDER_SHADER_PATH"nk_ui.frag"), &raster);
+    ui->pipeline = rn_pipeline_create(renderer, str8(UI_RENDER_SHADER_PATH"nk_ui.vert"), str8(UI_RENDER_SHADER_PATH"nk_ui.frag"), &raster);
 
     nk_font_atlas_end(&ui->font_atlas, nk_handle_id(cast(int)ui->font_texture.bindless_slot), &ui->tex_null);
     nk_style_set_font(ctx, &font->handle);

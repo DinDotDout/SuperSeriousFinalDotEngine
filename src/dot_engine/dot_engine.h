@@ -47,7 +47,7 @@
 #include "dot_engine/reflect_ui.c"
 #include "dot_engine/model.c"
 #include "dot_engine/game.c"
-#include "game/my_game.c"
+#include "game/game_include.h"
 
 typedef struct DOT_Engine
 {
@@ -57,7 +57,8 @@ typedef struct DOT_Engine
     struct nk_context ui_ctx;
     UI_Input ui_input;
     UI_Render *ui_render;
-    DOT_Game *game;
+    DOT_AssetCache asset_cache;
+    DOT_AppState app;
     b32 ui_mode; // F1 toggle; holding Alt also frees the mouse for the UI
     // DOT_AssetDB *asset_db;
     Arena *permanent_arena;

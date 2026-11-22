@@ -156,11 +156,6 @@ typedef struct DOT_ModelBakeCtx
 }DOT_ModelBakeCtx;
 
 ////////////////////////////////////////////////////////////////
-/// DOT_MODEL_GLOBALS
-
-global DOT_AssetCache g_asset_cache = {0};
-
-////////////////////////////////////////////////////////////////
 /// DOT_MODEL_PRIVATE_DECLARATIONS
 
 internal DOT_Model dot_model_from_tables(DOT_AssetCache *cache, DOT_ModelFileTables *tables);
@@ -231,7 +226,7 @@ dot_model_from_gltf(DOT_AssetCache *cache, const cgltf_data *gltf_data, String8 
     u32 *sampler_slots = PUSH_ARRAY(s.arena, u32, gltf_data->samplers_count);
     for(u64 i = 0; i < gltf_data->samplers_count; ++i){
         cgltf_sampler *sampler = &gltf_data->samplers[i];
-        String8 name = sampler->name ? string8_from_cstring(sampler->name) : str_comp("Default");
+        String8 name = sampler->name ? string8_from_cstring(sampler->name) : str8("Default");
 
         RB_SamplerDesc desc = {
             .debug_name = name,
@@ -579,13 +574,13 @@ dot_model_bake_mesh(DOT_ModelBakeCtx *ctx, cgltf_primitive *primitive, DOT_Model
 internal bool
 dot_texture_bake_pipelines_init(RN_RenderCtx *renderer, DOT_TextureBakePipelines *pipelines)
 {
-    String8 bc7_path = str_comp(RN_SHADER_PATH "bc7_encode.comp");
-    pipelines->bc7_try_mode_456 = rn_compute_pipeline_create(renderer, bc7_path, str_comp("TryMode456CS"));
-    pipelines->bc7_try_mode_137 = rn_compute_pipeline_create(renderer, bc7_path, str_comp("TryMode137CS"));
-    pipelines->bc7_try_mode_02  = rn_compute_pipeline_create(renderer, bc7_path, str_comp("TryMode02CS"));
-    pipelines->bc7_encode_block = rn_compute_pipeline_create(renderer, bc7_path, str_comp("EncodeBlockCS"));
-    pipelines->bc5_encode       = rn_compute_pipeline_create(renderer, str_comp(RN_SHADER_PATH "bc5_encode.comp"), (String8){0});
-    pipelines->mip_downsample   = rn_compute_pipeline_create(renderer, str_comp(RN_SHADER_PATH "mip_downsample.comp"), (String8){0});
+    String8 bc7_path = str8(RN_SHADER_PATH "bc7_encode.comp");
+    pipelines->bc7_try_mode_456 = rn_compute_pipeline_create(renderer, bc7_path, str8("TryMode456CS"));
+    pipelines->bc7_try_mode_137 = rn_compute_pipeline_create(renderer, bc7_path, str8("TryMode137CS"));
+    pipelines->bc7_try_mode_02  = rn_compute_pipeline_create(renderer, bc7_path, str8("TryMode02CS"));
+    pipelines->bc7_encode_block = rn_compute_pipeline_create(renderer, bc7_path, str8("EncodeBlockCS"));
+    pipelines->bc5_encode       = rn_compute_pipeline_create(renderer, str8(RN_SHADER_PATH "bc5_encode.comp"), (String8){0});
+    pipelines->mip_downsample   = rn_compute_pipeline_create(renderer, str8(RN_SHADER_PATH "mip_downsample.comp"), (String8){0});
     pipelines->ready = RB_HANDLE_VALID(pipelines->bc7_try_mode_456) && RB_HANDLE_VALID(pipelines->bc7_try_mode_137)
                     && RB_HANDLE_VALID(pipelines->bc7_try_mode_02)  && RB_HANDLE_VALID(pipelines->bc7_encode_block)
                     && RB_HANDLE_VALID(pipelines->bc5_encode)       && RB_HANDLE_VALID(pipelines->mip_downsample);
@@ -1285,8 +1280,8 @@ dot_asset_cache_init(Arena *arena, RN_RenderCtx *renderer, DOT_AssetCache *cache
     cache->renderer = renderer;
     hm_init(arena, &cache->textures, 256, hm_hasheq_bytes);
     hm_init(arena, &cache->meshes,   256, hm_hasheq_bytes);
-    os_directory_create_if_not_exists(str_comp("build"));
-    os_directory_create_if_not_exists(str_comp(DOT_MODEL_CACHE_PATH));
+    os_directory_create_if_not_exists(str8("build"));
+    os_directory_create_if_not_exists(str8(DOT_MODEL_CACHE_PATH));
     cache->initialized = true;
 }
 
@@ -1454,7 +1449,7 @@ dot_model_from_tables(DOT_AssetCache *cache, DOT_ModelFileTables *tables)
     for(u32 i = 0; i < header->sampler_count; ++i){
         DOT_ModelFileSampler *entry = &tables->samplers[i];
         RB_SamplerDesc desc = {
-            .debug_name     = str_comp("Baked"),
+            .debug_name     = str8("Baked"),
             .min_filter     = cast(RB_SamplerFilterKind)entry->min_filter,
             .mag_filter     = cast(RB_SamplerFilterKind)entry->mag_filter,
             .mipmap_filter  = cast(RB_SamplerMipmapFilterKind)entry->mipmap_filter,

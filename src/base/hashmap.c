@@ -36,6 +36,12 @@ hash_xxh3_u64(void const *data, u64 size)
     return(XXH3_64bits(data, size));
 }
 
+internal u64
+hash_xxh3_u64_seed(void const *data, u64 size, u64 seed)
+{
+    return(XXH3_64bits_withSeed(data, size, seed));
+}
+
 internal Hash128
 hash_xxh3_128(void const *data, u64 size, u64 seed)
 {
@@ -162,16 +168,16 @@ DOT_TEST_SUITE(hm_tests)
     HashMap(String8, u32) names = {0};
     names.default_value = 7;
     hm_init_string8(arena, &names, 4);
-    *hm_get_or_create(arena, &names, str_comp("alpha")) = 1;
-    *hm_get_or_create(arena, &names, str_comp("alpha")) = 1;
-    // *hm_get_or_create(arena, &names, str_comp("alpha")) = 1;
-    *hm_get_or_create(arena, &names, str_comp("beta"))  = 2;
-    String8 alpha_copy = string8_copy(arena, str_comp("alpha"));
+    *hm_get_or_create(arena, &names, str8("alpha")) = 1;
+    *hm_get_or_create(arena, &names, str8("alpha")) = 1;
+    // *hm_get_or_create(arena, &names, str8("alpha")) = 1;
+    *hm_get_or_create(arena, &names, str8("beta"))  = 2;
+    String8 alpha_copy = string8_copy(arena, str8("alpha"));
     DOT_TEST_CHECK(test, "String8 keys compare by content", *hm_get(&names, alpha_copy) == 1);
-    DOT_TEST_CHECK(test, "Missing key returns NULL", hm_get(&names, str_comp("gamma")) == NULL);
-    DOT_TEST_CHECK(test, "New values start as default_value", *hm_get_or_create(arena, &names, str_comp("gamma")) == 7);
+    DOT_TEST_CHECK(test, "Missing key returns NULL", hm_get(&names, str8("gamma")) == NULL);
+    DOT_TEST_CHECK(test, "New values start as default_value", *hm_get_or_create(arena, &names, str8("gamma")) == 7);
     DOT_TEST_CHECK(test, "Count", hm_count(&names) == 3);
-    DOT_TEST_CHECK(test, "Two lookups in one expression", *hm_get(&names, str_comp("alpha")) + *hm_get(&names, str_comp("beta")) == 3);
+    DOT_TEST_CHECK(test, "Two lookups in one expression", *hm_get(&names, str8("alpha")) + *hm_get(&names, str8("beta")) == 3);
 
     HashMap(u64, f32) by_id = {0};
     hm_init(arena, &by_id, 2, NULL);

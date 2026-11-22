@@ -125,7 +125,7 @@ os_stacktrace_printf_(char const *fmt, ...)
 internal void
 os_stacktrace_line_print_(u32 index, u64 address, String8 module, String8 func, String8 file, u32 line, bool inlined)
 {
-    String8 inlined_str = inlined ? str_comp(" (inlined)") : (String8){0};
+    String8 inlined_str = inlined ? str8(" (inlined)") : (String8){0};
     if(file.size > 0 && line > 0){
         os_stacktrace_printf_("%3u. [0x%016" PRIx64 "] %S, %S %S:%u%S\n", index, address, module, func, file, line, inlined_str);
     }else if(file.size > 0){
@@ -160,15 +160,15 @@ os_print_stacktrace(void)
         os_symbolizer_resolve_(address, &frame);
 #endif
 
-        String8 module = frame.module[0] ? string8_skip_last_slash(string8_from_cstring(frame.module)) : str_comp("???");
+        String8 module = frame.module[0] ? string8_skip_last_slash(string8_from_cstring(frame.module)) : str8("???");
         if(frame.entry_count == 0){
             line_index += 1;
-            os_stacktrace_line_print_(line_index, address, module, str_comp("???"), (String8){0}, 0, false);
+            os_stacktrace_line_print_(line_index, address, module, str8("???"), (String8){0}, 0, false);
             continue;
         }
         for EACH_INDEX(entry_index, frame.entry_count){
             OS_StacktraceEntry *entry = &frame.entries[entry_index];
-            String8 func = entry->func[0] ? string8_from_cstring(entry->func) : str_comp("???");
+            String8 func = entry->func[0] ? string8_from_cstring(entry->func) : str8("???");
             String8 file = string8_skip_last_slash(string8_from_cstring(entry->file));
             line_index += 1;
             os_stacktrace_line_print_(line_index, address, module, func, file, entry->line, entry_index + 1 < frame.entry_count);
@@ -294,11 +294,11 @@ internal String8
 os_window_system_name(OS_WindowSystemKind kind)
 {
     switch(kind){
-    case OS_WindowSystemKind_None:      return(str_comp("None"));
-    case OS_WindowSystemKind_Win32:     return(str_comp("Win32"));
-    case OS_WindowSystemKind_Xlib:      return(str_comp("Xlib"));
-    case OS_WindowSystemKind_Wayland:   return(str_comp("Wayland"));
+    case OS_WindowSystemKind_None:      return(str8("None"));
+    case OS_WindowSystemKind_Win32:     return(str8("Win32"));
+    case OS_WindowSystemKind_Xlib:      return(str8("Xlib"));
+    case OS_WindowSystemKind_Wayland:   return(str8("Wayland"));
     case OS_WindowSystemKind_Count:     break;
     }
-    return(str_comp("Unknown"));
+    return(str8("Unknown"));
 }

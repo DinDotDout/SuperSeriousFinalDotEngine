@@ -25,9 +25,9 @@ global ARRAY(DOT_Test, DOT_TEST_SUITE_MAX) g_dot_test_suites;
 
 #define DOT_TEST_CHECK(test, name, expr) do { \
     test.total_tests++; \
-    String8 status = str_lit("Failed"); \
+    String8 status = str8_lit("Failed"); \
     if (expr) { \
-        status = str_comp("Passed"); \
+        status = str8("Passed"); \
         test.passed++; \
     } \
     dot_print("\tUNIT TEST '%s' %S: %s %i %s\n", name, status, __FILE__, __LINE__, #expr); \

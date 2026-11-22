@@ -204,7 +204,7 @@ rfl_ui_label_from_string8(Arena *arena, String8 name)
 internal void
 rfl_ui_field(struct nk_context *ctx, RFL_Any parent, RFL_Field *field)
 {
-    if(rfl_tag_find(field->tags, field->tag_count, str_comp("skip"))){
+    if(rfl_tag_find(field->tags, field->tag_count, str8("skip"))){
         return;
     }
     Scratch s = scratch_begin(0,0);

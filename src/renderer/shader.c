@@ -1,13 +1,27 @@
 global RN_Slang rn_g_slang;
 
+internal u64
+rn_shader_cache_hash(RB_ShaderStageKind stage_kind, String8 path, String8 entry_point, RN_ShaderCompileOptions const *options)
+{
+    RN_ShaderCacheKey key = {
+        .stage_kind          = cast(u32)stage_kind,
+        .optimization        = cast(u32)options->optimization,
+        .debug_info          = cast(u32)options->debug_info,
+        .floating_point_kind = cast(u32)options->floating_point_kind,
+        .compile_flags       = options->compile_flags,
+        .path_size           = cast(u32)path.size,
+        .entry_size          = cast(u32)entry_point.size,
+    };
+    u64 hash = hash_xxh3_u64(&key, sizeof(key));
+    hash = hash_xxh3_u64_seed(path.str, cast(u64)path.size, hash);
+    hash = hash_xxh3_u64_seed(entry_point.str, cast(u64)entry_point.size, hash);
+    return(hash);
+}
+
 internal String8
-rn_shader_cache_get_compiled_path(Arena *arena, String8 path, String8 entry, RN_ShaderCompileOptions const *options){
-    u64 options_hash = hash_fnv1a_u64(cast(void*)options, sizeof(*options));
-    u64 shader_hash = u64_hash_from_string8(path, options_hash);
-    if(entry.size){
-        shader_hash = u64_hash_from_string8(entry, shader_hash);
-    }
-    return string8_format(arena, DOT_COMPILED_SHADER_PATH"%u.spv", shader_hash);
+rn_shader_cache_path_from_hash(Arena *arena, u64 hash)
+{
+    return(string8_format(arena, DOT_COMPILED_SHADER_PATH"%016"PRIx64".spv", hash));
 }
 
 internal b32
@@ -34,23 +48,23 @@ rn_shader_stage_kind_from_ext(String8 ext)
 
     u64 h = hash_fnv1a_u64(ext.str, cast(u64)ext.size);
 
-    if(h == STATIC_FNV1A(RN_EXT_VERT)){       match = str_comp(RN_EXT_VERT);  shader_kind = RB_ShaderStageKind_Vertex; }
-    else if(h == STATIC_FNV1A(RN_EXT_FRAG)){  match = str_comp(RN_EXT_FRAG);  shader_kind = RB_ShaderStageKind_Fragment; }
-    else if(h == STATIC_FNV1A(RN_EXT_COMP)){  match = str_comp(RN_EXT_COMP);  shader_kind = RB_ShaderStageKind_Compute; }
+    if(h == STATIC_FNV1A(RN_EXT_VERT)){       match = str8(RN_EXT_VERT);  shader_kind = RB_ShaderStageKind_Vertex; }
+    else if(h == STATIC_FNV1A(RN_EXT_FRAG)){  match = str8(RN_EXT_FRAG);  shader_kind = RB_ShaderStageKind_Fragment; }
+    else if(h == STATIC_FNV1A(RN_EXT_COMP)){  match = str8(RN_EXT_COMP);  shader_kind = RB_ShaderStageKind_Compute; }
 
-    else if(h == STATIC_FNV1A(RN_EXT_RGEN)){  match = str_comp(RN_EXT_RGEN);  shader_kind = RB_ShaderStageKind_RayGen; }
-    else if(h == STATIC_FNV1A(RN_EXT_RAHIT)){ match = str_comp(RN_EXT_RAHIT); shader_kind = RB_ShaderStageKind_RayHitAny; }
-    else if(h == STATIC_FNV1A(RN_EXT_RCHIT)){ match = str_comp(RN_EXT_RCHIT); shader_kind = RB_ShaderStageKind_RayHitClosest; }
-    else if(h == STATIC_FNV1A(RN_EXT_RMISS)){ match = str_comp(RN_EXT_RMISS); shader_kind = RB_ShaderStageKind_RayHitMiss; }
-    else if(h == STATIC_FNV1A(RN_EXT_RINT)){  match = str_comp(RN_EXT_RINT);  shader_kind = RB_ShaderStageKind_RayHitIntersection; }
-    else if(h == STATIC_FNV1A(RN_EXT_CALL)){  match = str_comp(RN_EXT_CALL);  shader_kind = RB_ShaderStageKind_Callable; }
+    else if(h == STATIC_FNV1A(RN_EXT_RGEN)){  match = str8(RN_EXT_RGEN);  shader_kind = RB_ShaderStageKind_RayGen; }
+    else if(h == STATIC_FNV1A(RN_EXT_RAHIT)){ match = str8(RN_EXT_RAHIT); shader_kind = RB_ShaderStageKind_RayHitAny; }
+    else if(h == STATIC_FNV1A(RN_EXT_RCHIT)){ match = str8(RN_EXT_RCHIT); shader_kind = RB_ShaderStageKind_RayHitClosest; }
+    else if(h == STATIC_FNV1A(RN_EXT_RMISS)){ match = str8(RN_EXT_RMISS); shader_kind = RB_ShaderStageKind_RayHitMiss; }
+    else if(h == STATIC_FNV1A(RN_EXT_RINT)){  match = str8(RN_EXT_RINT);  shader_kind = RB_ShaderStageKind_RayHitIntersection; }
+    else if(h == STATIC_FNV1A(RN_EXT_CALL)){  match = str8(RN_EXT_CALL);  shader_kind = RB_ShaderStageKind_Callable; }
 
-    else if(h == STATIC_FNV1A(RN_EXT_MESH)){  match = str_comp(RN_EXT_MESH);  shader_kind = RB_ShaderStageKind_Mesh; }
-    else if(h == STATIC_FNV1A(RN_EXT_TASK)){  match = str_comp(RN_EXT_TASK);  shader_kind = RB_ShaderStageKind_Task; }
+    else if(h == STATIC_FNV1A(RN_EXT_MESH)){  match = str8(RN_EXT_MESH);  shader_kind = RB_ShaderStageKind_Mesh; }
+    else if(h == STATIC_FNV1A(RN_EXT_TASK)){  match = str8(RN_EXT_TASK);  shader_kind = RB_ShaderStageKind_Task; }
 
-    else if(h == STATIC_FNV1A(RN_EXT_TESC)){  match = str_comp(RN_EXT_TESC);  shader_kind = RB_ShaderStageKind_TesselationControl; }
-    else if(h == STATIC_FNV1A(RN_EXT_TESE)){  match = str_comp(RN_EXT_TESE);  shader_kind = RB_ShaderStageKind_TesselationEvaluation; }
-    else if(h == STATIC_FNV1A(RN_EXT_GEOM)){  match = str_comp(RN_EXT_GEOM);  shader_kind = RB_ShaderStageKind_Geometry; }
+    else if(h == STATIC_FNV1A(RN_EXT_TESC)){  match = str8(RN_EXT_TESC);  shader_kind = RB_ShaderStageKind_TesselationControl; }
+    else if(h == STATIC_FNV1A(RN_EXT_TESE)){  match = str8(RN_EXT_TESE);  shader_kind = RB_ShaderStageKind_TesselationEvaluation; }
+    else if(h == STATIC_FNV1A(RN_EXT_GEOM)){  match = str8(RN_EXT_GEOM);  shader_kind = RB_ShaderStageKind_Geometry; }
 
     if(RB_ShaderStageKind_None == shader_kind){
         DOT_WARNING("Ambiguous file extension name '%S', returning RB_ShaderStageKind_Fragment! Try specifying RB_ShaderStageKind", ext);
@@ -102,10 +116,10 @@ global read_only SlangDebugInfoLevel rn_slang_debug_info_level_table[RN_ShaderDe
     [RN_ShaderDebugInfoLevel_Maximal]  = SLANG_DEBUG_INFO_LEVEL_MAXIMAL,
 };
 
-global read_only SlangFloatingPointMode rn_slang_floating_point_mode_table[RN_ShaderFloatingPointMode_Count] = {
-    [RN_ShaderFloatingPointMode_Default] = SLANG_FLOATING_POINT_MODE_DEFAULT,
-    [RN_ShaderFloatingPointMode_Fast]    = SLANG_FLOATING_POINT_MODE_FAST,
-    [RN_ShaderFloatingPointMode_Precise] = SLANG_FLOATING_POINT_MODE_PRECISE,
+global read_only SlangFloatingPointMode rn_slang_floating_point_mode_table[RN_ShaderFloatingPointModeKind_Count] = {
+    [RN_ShaderFloatingPointModeKind_Default] = SLANG_FLOATING_POINT_MODE_DEFAULT,
+    [RN_ShaderFloatingPointModeKind_Fast]    = SLANG_FLOATING_POINT_MODE_FAST,
+    [RN_ShaderFloatingPointModeKind_Precise] = SLANG_FLOATING_POINT_MODE_PRECISE,
 };
 
 internal b32
@@ -114,12 +128,12 @@ rn_slang_load(void)
     if(rn_g_slang.session){
         return true;
     }
-    rn_g_slang.library = os_library_open(str_comp(DOT_SLANG_LIBRARY_PATH));
+    rn_g_slang.library = os_library_open(str8(DOT_SLANG_LIBRARY_PATH));
     if(!rn_g_slang.library){
         return false;
     }
 #define X(ret, name, params) \
-    rn_g_slang.name = cast(ret (*) params)os_library_symbol(rn_g_slang.library, str_comp(#name)); \
+    rn_g_slang.name = cast(ret (*) params)os_library_symbol(rn_g_slang.library, str8(#name)); \
     if(!rn_g_slang.name){ \
         DOT_WARNING("Missing Slang symbol %s", #name); \
         return false; \
@@ -144,12 +158,11 @@ rn_slang_target_force_c_layout_set(SlangCompileRequest *request, int target_inde
 }
 
 internal b32
-rn_shader_compile_from_path(RB_ShaderStageKind stage, RN_ShaderCompileOptions const *options, String8 input_path, String8 entry, String8 output_path)
+rn_shader_compile_from_path(RB_ShaderStageKind stage, RN_ShaderCompileOptions const *options, String8 input_path, String8 entry_point, String8 output_path)
 {
     DOT_ASSERT(options->optimization < RN_ShaderOptimizationLevel_Count);
     DOT_ASSERT(options->debug_info < RN_ShaderDebugInfoLevel_Count);
-    DOT_ASSERT(options->floating_point < RN_ShaderFloatingPointMode_Count);
-    os_directory_create_if_not_exists(str_comp(DOT_COMPILED_SHADER_PATH));
+    DOT_ASSERT(options->floating_point_kind < RN_ShaderFloatingPointModeKind_Count);
     if(!rn_slang_load()){
         return false;
     }
@@ -162,7 +175,7 @@ rn_shader_compile_from_path(RB_ShaderStageKind stage, RN_ShaderCompileOptions co
 
     SlangCompileRequest *request = rn_g_slang.spCreateCompileRequest(rn_g_slang.session);
     int target = rn_g_slang.spAddCodeGenTarget(request, SLANG_SPIRV);
-    if(options->flags & RN_ShaderCompileFlag_MutableDescriptorSet){
+    if(options->compile_flags & RN_ShaderCompileBit_MutableDescriptorSet){
         char const *bindless_args[] = { "-bindless-space-index", DOT_STR(RN_BINDLESS_TEXTURE_SET) };
         if(rn_g_slang.spProcessCommandLineArguments(request, bindless_args, DOT_ARRAY_COUNT(bindless_args)) < 0){
             DOT_WARNING("Slang rejected -bindless-space-index %s", DOT_STR(RN_BINDLESS_TEXTURE_SET));
@@ -172,18 +185,18 @@ rn_shader_compile_from_path(RB_ShaderStageKind stage, RN_ShaderCompileOptions co
         rn_g_slang.spAddTargetCapability(request, target, rn_g_slang.descriptor_heap_capability);
     }
     rn_slang_target_force_c_layout_set(request, target, true);
-    rn_g_slang.spSetTargetFloatingPointMode(request, target, rn_slang_floating_point_mode_table[options->floating_point]);
+    rn_g_slang.spSetTargetFloatingPointMode(request, target, rn_slang_floating_point_mode_table[options->floating_point_kind]);
     rn_g_slang.spSetOptimizationLevel(request, rn_slang_optimization_level_table[options->optimization]);
     rn_g_slang.spSetDebugInfoLevel(request, rn_slang_debug_info_level_table[options->debug_info]);
     rn_g_slang.spSetMatrixLayoutMode(request, SLANG_MATRIX_LAYOUT_COLUMN_MAJOR);
     rn_g_slang.spAddSearchPath(request, DOT_SHADER_INCLUDE_PATH);
-    if(options->flags & RN_ShaderCompileFlag_WarningsAsErrors){
+    if(options->compile_flags & RN_ShaderCompileBit_WarningsAsErrors){
         rn_g_slang.spSetDiagnosticFlags(request, SLANG_DIAGNOSTIC_FLAG_TREAT_WARNINGS_AS_ERRORS);
     }
 
     int translation_unit = rn_g_slang.spAddTranslationUnit(request, SLANG_SOURCE_LANGUAGE_SLANG, 0);
     rn_g_slang.spAddTranslationUnitSourceFile(request, translation_unit, input_path.cstr);
-    rn_g_slang.spAddEntryPoint(request, translation_unit, entry.size ? entry.cstr : "main", rn_slang_stage_from_shader_stage_kind(stage));
+    rn_g_slang.spAddEntryPoint(request, translation_unit, entry_point.size ? entry_point.cstr : "main", rn_slang_stage_from_shader_stage_kind(stage));
 
     b32 result = rn_g_slang.spCompile(request) >= 0;
 

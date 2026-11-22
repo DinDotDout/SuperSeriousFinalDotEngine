@@ -75,7 +75,7 @@ os_symbolizer_location_split_(String8 location, String8 *file, u32 *line)
 {
     *file = location;
     *line = 0;
-    if(string8_starts_with(location, str_comp("??"))){
+    if(string8_starts_with(location, str8("??"))){
         *file = (String8){0};
         return;
     }
@@ -183,7 +183,7 @@ os_symbolizer_resolve_(OS_Symbolizer *symbolizer, u64 address, OS_StacktraceFram
                 break;
             }
             String8 func = os_symbolizer_line_trim_(func_line);
-            if(string8_starts_with(func, str_comp("??"))){
+            if(string8_starts_with(func, str8("??"))){
                 func = (String8){0};
             }
             String8 file = {0};

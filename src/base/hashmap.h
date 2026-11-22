@@ -102,6 +102,7 @@ internal u64     hash_fnv1a_u64(void *data, u64 size);
 internal u64     hash_djb2_u64(void *data, u64 size);
 internal u64     hash_mix_u64(u64 x);
 internal u64     hash_xxh3_u64(void const *data, u64 size);
+internal u64     hash_xxh3_u64_seed(void const *data, u64 size, u64 seed);
 internal Hash128 hash_xxh3_128(void const *data, u64 size, u64 seed);
 
 #ifndef HASH_MAP_DEFAULT_HASH

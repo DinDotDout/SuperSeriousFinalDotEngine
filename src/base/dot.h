@@ -181,7 +181,7 @@
 
 // (jd) NOTE: Should probably use something for code gen but whatever
 #define DOT_X_ENUM_ARG(prefix, v)           prefix##_##v,
-#define DOT_X_ENUM_STR(prefix, v)           str_lit(#v),
+#define DOT_X_ENUM_STR(prefix, v)           str8_lit(#v),
 #define DOT_X_ENUM_VAL_FROM_STR(prefix, v)  if(string8_equal(string8_from_##prefix[prefix##_##v], str)) { return prefix##_##v; }
 #define DOT_ENUM_REFLECT(enum_name, x_list) \
     typedef enum enum_name{x_list(DOT_X_ENUM_ARG) }enum_name; \

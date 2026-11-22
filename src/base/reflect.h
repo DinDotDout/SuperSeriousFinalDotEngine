@@ -127,8 +127,8 @@ SECTION_DECLARE(RFL_TagDef, ReflectTagSection);
 #define RFL_DEFINE_TYPE(T, k, body_text, base_type) \
     SECTION_ITEM(ReflectSection) static RFL_Type rfl_g_type_##T = { \
         .kind  = (k), \
-        .name  = str_lit(#T), \
-        .body  = str_lit(body_text), \
+        .name  = str8_lit(#T), \
+        .body  = str8_lit(body_text), \
         .file  = __FILE__, \
         .line  = __LINE__, \
         .size  = sizeof(T), \
@@ -160,7 +160,7 @@ SECTION_DECLARE(RFL_TagDef, ReflectTagSection);
 
 #define ReflectConst(c) \
     SECTION_ITEM(ReflectConstSection) static RFL_ConstDef rfl_g_const_##c = { \
-        .name  = str_lit(#c), \
+        .name  = str8_lit(#c), \
         .value = cast(i64)(c), \
         .file  = __FILE__, \
         .line  = __LINE__, \
@@ -168,7 +168,7 @@ SECTION_DECLARE(RFL_TagDef, ReflectTagSection);
 
 #define ReflectTag(tag_name, ArgsT) \
     SECTION_ITEM(ReflectTagSection) static RFL_TagDef rfl_g_tag_##tag_name = { \
-        .name      = str_lit(#tag_name), \
+        .name      = str8_lit(#tag_name), \
         .args_type = rfl_type_def(ArgsT), \
         .file      = __FILE__, \
         .line      = __LINE__, \

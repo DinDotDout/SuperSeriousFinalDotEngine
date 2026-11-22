@@ -169,27 +169,27 @@ typedef enum RN_ShaderDebugInfoLevel
     RN_ShaderDebugInfoLevel_Count,
 }RN_ShaderDebugInfoLevel;
 
-typedef enum RN_ShaderFloatingPointMode
+typedef enum RN_ShaderFloatingPointModeKind
 {
-    RN_ShaderFloatingPointMode_Default,
-    RN_ShaderFloatingPointMode_Fast,
-    RN_ShaderFloatingPointMode_Precise,
-    RN_ShaderFloatingPointMode_Count,
-}RN_ShaderFloatingPointMode;
+    RN_ShaderFloatingPointModeKind_Default,
+    RN_ShaderFloatingPointModeKind_Fast,
+    RN_ShaderFloatingPointModeKind_Precise,
+    RN_ShaderFloatingPointModeKind_Count,
+}RN_ShaderFloatingPointModeKind;
 
 typedef u32 RN_ShaderCompileFlags;
 enum
 {
-    RN_ShaderCompileFlag_WarningsAsErrors     = 1 << 0,
-    RN_ShaderCompileFlag_MutableDescriptorSet = 1 << 1,
+    RN_ShaderCompileBit_WarningsAsErrors     = 1 << 0,
+    RN_ShaderCompileBit_MutableDescriptorSet = 1 << 1,
 };
 
 typedef struct RN_ShaderCompileOptions
 {
     RN_ShaderOptimizationLevel optimization;
     RN_ShaderDebugInfoLevel    debug_info;
-    RN_ShaderFloatingPointMode floating_point;
-    RN_ShaderCompileFlags      flags;
+    RN_ShaderFloatingPointModeKind floating_point_kind;
+    RN_ShaderCompileFlags      compile_flags;
 }RN_ShaderCompileOptions;
 
 typedef struct RN_Slang
@@ -208,11 +208,24 @@ typedef struct RN_ShaderCachedData{
     String8 byte_code;
 }RN_ShaderCachedData;
 
+// Hashed before the path and entry bytes. All u32 so there is no padding
+typedef struct RN_ShaderCacheKey
+{
+    u32 stage_kind;
+    u32 optimization;
+    u32 debug_info;
+    u32 floating_point_kind;
+    u32 compile_flags;
+    u32 path_size;
+    u32 entry_size;
+}RN_ShaderCacheKey;
+
 // NOTE: Slang is loaded at runtime from the vendored library through its C API.
 // I don't want to have to deal with glslang either and have multiple shader compilation
 // backends
-internal b32        rn_shader_compile_from_path(RB_ShaderStageKind stage, RN_ShaderCompileOptions const *options, String8 input_path, String8 entry, String8 output_path);
-internal String8    rn_shader_cache_get_compiled_path(Arena *arena, String8 path, String8 entry, RN_ShaderCompileOptions const *options);
+internal b32        rn_shader_compile_from_path(RB_ShaderStageKind stage, RN_ShaderCompileOptions const *options, String8 input_path, String8 entry_point, String8 output_path);
+internal u64        rn_shader_cache_hash(RB_ShaderStageKind stage_kind, String8 path, String8 entry_point, RN_ShaderCompileOptions const *options);
+internal String8    rn_shader_cache_path_from_hash(Arena *arena, u64 hash);
 internal b32        rn_shader_module_is_initialized(RN_ShaderCachedData *shader_module);
 
 #endif // !DOT_SHADER_H

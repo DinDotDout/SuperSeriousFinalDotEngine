@@ -41,8 +41,8 @@ SECTION_DECLARE(DOT_Setting, SettingsSection);
 #define DOT_SETTING_(is_boot, T, scope, var, ...) \
     T var = __VA_ARGS__; \
     SECTION_ITEM(SettingsSection) static DOT_Setting DOT_CONCAT(__DOT_Setting_, var) = { \
-        .scope_name   = str_lit(scope), \
-        .setting_name = str_lit(#var), \
+        .scope_name   = str8_lit(scope), \
+        .setting_name = str8_lit(#var), \
         .type_def     = rfl_type_def(T), \
         .data         = &(var), \
         .boot         = (is_boot), \

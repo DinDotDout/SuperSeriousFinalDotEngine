@@ -1,57 +1,52 @@
 #ifndef DOT_GAME_H
 #define DOT_GAME_H
 
-#define DOT_GAME_PATH "src/game/"
+#define DOT_GAME_PATH        "src/game/"
 #define DOT_GAME_SHADER_PATH DOT_GAME_PATH"shaders/"
-#define DOT_GAME_ASSET_PATH DOT_ENGINE_ASSET_PATH
+#define DOT_GAME_ASSET_PATH  DOT_ENGINE_ASSET_PATH
 
-// typedef struct DOT_GameAPI {
-//     void (*run)(DOT_Game *game);
-//     void (*init)(DOT_Game *game);
-//     void (*shutdown)(DOT_Game *game);
-// } DOT_GameAPI;
+////////////////////////////////////////////////////////////////
+/// DOT_GAME_TYPES
 
-// global DOT_GameAPI g_game_api;
+// Defined by the game, allocated by the engine from game_desc
+typedef struct DOT_GameState DOT_GameState;
 
-typedef struct DOT_GameConfig{
-    usize permanent_memory_size;
-    usize transient_memory_size;
-}DOT_GameConfig;
+typedef struct DOT_GameDesc
+{
+    u64 state_size;
+    u64 state_align;
+}DOT_GameDesc;
 
-typedef struct DOT_Game{
-    RN_RenderCtx *renderer;
-    DOT_Window   *window;
+typedef struct DOT_AppState
+{
+    RN_RenderCtx   *renderer;
+    DOT_Window     *window;
+    DOT_AssetCache *asset_cache;
 
     Arena *permanent_arena;
     Arena *transient_arena;
-}DOT_Game;
 
-#ifdef DOT_HOT_RELOAD
-typedef struct DOT_GameVtable DOT_GameVtable;
+    f32 dt;
 
-void reload_game_dll(String8 dll_path) {
-    unload_library(game_lib);
-    game_lib = load_library(dll_path);
+    DOT_GameState *game;
+}DOT_AppState;
 
-    g_game_api.run      = get_symbol(game_lib, "dot_game_run");
-    g_game_api.init     = get_symbol(game_lib, "dot_game_init");
-    g_game_api.shutdown = get_symbol(game_lib, "dot_game_shutdown");
-}
+////////////////////////////////////////////////////////////////
+/// DOT_GAME_CONTRACT
 
-struct DOT_GameVtable{
-    b32(*Game_Init)(DOT_Game* game, DOT_GameVtable *vtable);
-    void(*Game_Shutdown)(void);
-};
+// Implemented by the game
+internal DOT_GameDesc game_desc(void);
+internal b32          game_init(DOT_AppState *app);
+internal void         game_frame(DOT_AppState *app);
+internal void         game_ui(DOT_AppState *app, struct nk_context *ctx);
+internal void         game_shutdown(DOT_AppState *app);
 
-DOT_GameVtable game_vtable;
-#endif
+////////////////////////////////////////////////////////////////
+/// DOT_GAME_FUNCTIONS
 
-b32 dot_game_init(DOT_Game *game, RN_RenderCtx *renderer, DOT_Window *window,
-    u8 permanent_memory[], usize permanent_memory_size,
-    u8 transient_memory[], usize transient_memory_size);
+internal void dot_game_init(DOT_AppState *app, Arena *arena, RN_RenderCtx *renderer, DOT_Window *window, DOT_AssetCache *asset_cache);
+internal void dot_game_frame(DOT_AppState *app, f32 dt);
+internal void dot_game_ui(DOT_AppState *app, struct nk_context *nk);
+internal void dot_game_shutdown(DOT_AppState *app);
 
-void dot_game_shutdown(DOT_Game *game);
-void dot_game_run(DOT_Game *game);
-
-void dot_game_draw(DOT_Game *game, RN_RenderCtx *renderer);
 #endif // !DOT_GAME_H
