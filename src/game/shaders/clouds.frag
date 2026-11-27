@@ -250,6 +250,8 @@ get_ray_start_end(DOT_CloudsRoot *r, float3 ro, float3 rd)
 float4
 main(VSOutput input) : SV_Target
 {
+    // float3 color = float3(0,0,0);
+    // return float4(color, 1);
     DOT_CloudsRoot *r = (DOT_CloudsRoot*)g_root.addr;
 
     Texture2D depth_texture    = ResourceDescriptorHeap[r->depth_slot];

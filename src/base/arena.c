@@ -1,7 +1,7 @@
 internal Arena*
 arena_create_(ArenaInitParams *params)
 {
-    DOT_ASSERT_FL(params->reserve_size > ARENA_HEADER_SIZE_B, params->reserve_file, params->reserve_line, "Arena metadata cannot fit in reserved space");
+    DOT_ASSERT_LOCATION(params->reserve_size > ARENA_HEADER_SIZE_B, SourceLocationGet(params->location), "Arena metadata cannot fit in reserved space");
     Arena *arena;
     if(params->buffer){
         arena = arena_create_from_memory(params);
@@ -16,7 +16,7 @@ arena_create_(ArenaInitParams *params)
 internal Arena*
 arena_create_from_memory(ArenaInitParams *params)
 {
-    DOT_LOG_FL(params->reserve_file, params->reserve_line, "Allocating arena from buffer with %M", params->reserve_size);
+    DOT_LOG_LOCATION(SourceLocationGet(params->location), "Allocating arena from buffer with %M", params->reserve_size);
     uptr base = cast(uptr)params->buffer;
     uptr align = ALIGN_POW2(base, ARENA_HEADER_ALIGN);
     iptr diff = align - base;
@@ -31,10 +31,10 @@ arena_create_from_memory(ArenaInitParams *params)
     // arena would, instead of assuming the memory is already backed.
     b32 sparse_backing = params->parent && DOT_BITS_MATCH(params->parent->flags, ArenaFlags_Sparse);
     u64 committed = usable_reserved; // NOTE: default assumes caller-owned memory is already backed
+    u64 page_size = params->large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
+    u64 commit_size = ALIGN_POW2(DOT_MAX(params->commit_size, page_size), page_size);
     if(sparse_backing){
-        u64 page_size = params->large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
-        u64 initial_commit = ALIGN_POW2(DOT_MAX(params->commit_size, page_size), page_size);
-        initial_commit = DOT_MIN(initial_commit, usable_reserved);
+        u64 initial_commit = DOT_MIN(commit_size, usable_reserved);
         if(params->large_pages){
             os_commit_large(cast(void*)align, initial_commit);
         }else{
@@ -47,7 +47,7 @@ arena_create_from_memory(ArenaInitParams *params)
     arena->base               = cast(u8*)align,
     arena->reserved           = usable_reserved,
     arena->committed          = committed,
-    arena->commit_expand_size = params->commit_expand_size,
+    arena->commit_size        = commit_size,
     arena->flags              = params->large_pages ? ArenaFlags_LargePages : 0,
     arena->name               = params->name,
 
@@ -58,7 +58,7 @@ arena_create_from_memory(ArenaInitParams *params)
 internal Arena*
 arena_create_from_arena(ArenaInitParams *params)
 {
-    DOT_LOG_FL(params->reserve_file, params->reserve_line, "Allocating arena from parent:");
+    DOT_LOG_LOCATION(SourceLocationGet(params->location), "Allocating arena from parent:");
     arena_print_debug(params->parent);
     if(DOT_BITS_MATCH(params->parent->flags, ArenaFlags_Sparse)){
         // Sub-arenas carved from a sparse parent commit their own memory
@@ -78,14 +78,14 @@ arena_create_from_arena(ArenaInitParams *params)
 internal Arena*
 arena_create_from_os(ArenaInitParams *params)
 {
-    DOT_ASSERT_FL(params->reserve_size > 0, params->reserve_file, params->reserve_line, "No reserve_size provided");
-    DOT_LOG_FL(params->reserve_file, params->reserve_line, "Allocating arena from os");
-    DOT_LOG_FL(params->reserve_file, params->reserve_line, "Arena \"%s\": requested %M", params->name, params->reserve_size);
+    DOT_ASSERT_LOCATION(params->reserve_size > 0, SourceLocationGet(params->location), "No reserve_size provided");
+    DOT_LOG_LOCATION(SourceLocationGet(params->location), "Allocating arena from os");
+    DOT_LOG_LOCATION(SourceLocationGet(params->location), "Arena \"%S\": requested %M", params->name, params->reserve_size);
 
     u64 page_size = params->large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
 
-    u64 reserved           = ALIGN_POW2(params->reserve_size, page_size);
-    u64 commit_expand_size = ALIGN_POW2(DOT_MAX(params->commit_expand_size, page_size), page_size);
+    u64 reserved    = ALIGN_POW2(params->reserve_size, page_size);
+    u64 commit_size = ALIGN_POW2(DOT_MAX(params->commit_size, page_size), page_size);
 
     void *memory = os_reserve(reserved);
 
@@ -93,8 +93,7 @@ arena_create_from_os(ArenaInitParams *params)
     if(params->sparse){
         initial_commit = ALIGN_POW2(ARENA_HEADER_SIZE_B, page_size);
     }else{
-        initial_commit = ALIGN_POW2(DOT_MAX(params->commit_size, page_size), page_size);
-        initial_commit = DOT_MIN(initial_commit, reserved);
+        initial_commit = DOT_MIN(commit_size, reserved);
     }
 
     if(params->large_pages){
@@ -107,7 +106,7 @@ arena_create_from_os(ArenaInitParams *params)
         .base               = memory,
         .reserved           = reserved,
         .committed          = params->sparse ? reserved : initial_commit, // Force max commited to prevent this allocating space
-        .commit_expand_size = commit_expand_size,
+        .commit_size        = commit_size,
         .flags              = ArenaFlags_OwnsMemory
                              | (params->large_pages ? ArenaFlags_LargePages : 0)
                              | (params->sparse ? ArenaFlags_Sparse : 0),
@@ -147,20 +146,20 @@ arena_destroy(ArenaOpParams *op)
     void *base      = arena->base;
     arena->used                 = 0;
     arena->reserved             = 0;
-    arena->commit_expand_size   = 0;
+    arena->commit_size          = 0;
     if(!DOT_BITS_MATCH(arena->flags, ArenaFlags_OwnsMemory)){
-        DOT_WARNING_FL(op->file, op->line,
+        DOT_WARNING_LOCATION(SourceLocationGet(op->location),
             "Trying to free sub-arena '%s' with parent '%s'!\nThis "
             "arena does not own the memory!",
             arena->name
         );
         return;
     }
-    DOT_LOG("Arena \"%s\": freed %M", arena->name, arena->reserved);
+    DOT_LOG("Arena \"%S\": freed %M", arena->name, arena->reserved);
     os_release(base, reserved);
 }
 
-internal u8*
+internal void *
 arena_push(ArenaOpParams *op, u64 alloc_size, u64 alignment, b32 should_zero)
 {
     Arena *arena = op->arena;
@@ -175,7 +174,7 @@ arena_push(ArenaOpParams *op, u64 alloc_size, u64 alignment, b32 should_zero)
     uptr current_address =  arena_base + arena->used;
     uptr aligned_address = ALIGN_POW2(current_address, alignment);
     u8 *mem_offset = cast(u8*) aligned_address;
-    DOT_ASSERT_FL((aligned_address % alignment) == 0, op->file, op->line, "Unaligned address");
+    DOT_ASSERT_LOCATION((aligned_address % alignment) == 0, SourceLocationGet(op->location), "Unaligned address");
     usize required_padded = aligned_address - current_address + alloc_size;
     arena->used += required_padded;
 
@@ -185,7 +184,7 @@ arena_push(ArenaOpParams *op, u64 alloc_size, u64 alignment, b32 should_zero)
     if(DOT_UNLIKELY(arena->used > arena->reserved)){
         arena_print_debug(arena);
         arena->used -= required_padded;
-        DOT_ERROR_FL(op->file, op->line, "Arena '%s' exceeded reserved capacity (used=%M, reserved=%M)", arena->name, arena->used, arena->reserved);
+        DOT_ERROR_LOCATION(SourceLocationGet(op->location), "Arena '%S' exceeded reserved capacity (used=%M, reserved=%M)", arena->name, arena->used, arena->reserved);
     }
 
     b32 need_more_pages = arena->used > arena->committed;
@@ -196,12 +195,12 @@ arena_push(ArenaOpParams *op, u64 alloc_size, u64 alignment, b32 should_zero)
         b32 large_pages = DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages);
         u64 page_size = large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
         usize need_aligned = ALIGN_POW2(needed_memory, page_size);
-        usize commit_size  = DOT_MAX(arena->commit_expand_size, need_aligned);
+        usize commit_size  = DOT_MAX(arena->commit_size, need_aligned);
         usize arena_leftover_memory = arena->reserved - arena->committed;
         if(commit_size > arena_leftover_memory) commit_size = need_aligned;
         if(DOT_UNLIKELY(commit_size > arena_leftover_memory)){
             arena_print_debug(arena);
-            DOT_ERROR_FL(op->file, op->line, "Can't commit more memory total = %M, needed = %M; leftover = %M", arena->reserved, commit_size, arena_leftover_memory);
+            DOT_ERROR_LOCATION(SourceLocationGet(op->location), "Can't commit more memory total = %M, needed = %M; leftover = %M", arena->reserved, commit_size, arena_leftover_memory);
         }
         uptr commit_pos = arena_base + arena->committed;
         if(large_pages){
@@ -220,10 +219,10 @@ arena_push(ArenaOpParams *op, u64 alloc_size, u64 alignment, b32 should_zero)
     return mem_offset;
 }
 
-internal u8 *
+internal void *
 arena_push_copy(ArenaOpParams *op, void const *data, u64 size, u64 alignment)
 {
-    u8 *result = arena_push(op, size, alignment, false);
+    void *result = arena_push(op, size, alignment, false);
     MEMORY_COPY_NO_ALIAS(result, data, size);
     return result;
 }
@@ -250,20 +249,20 @@ arena_to_string(Arena *arena)
     const u64 reserved_pages  = arena->reserved / page_size;
     str = string8_format(arena,
         "Arena '%s'\n "
-        "  Arena parent: '%s'\n"
+        "  Arena parent: '%S'\n"
         "  Base:              %p\n"
         "  Used:              %M\n"
         "  Committed:         %M (%llu pages)%s\n"
         "  Reserved:          %M (%llu pages)\n"
         "  Page size:         %M (%s)\n"
-        "  Commit expand:     %M\n",
-        arena->name ? arena->name : "<unnamed>",
+        "  Commit size:       %M\n",
+        arena->name.size > 0 ? arena->name : str8("<unnamed>"),
         arena->base,
         arena->used,
         arena->committed, committed_pages, sparse ? " [sparse: not actually backed]" : "",
         reserved_pages, arena->reserved,
         page_size, large_pages ? "large pages" : "regular pages",
-        arena->commit_expand_size
+        arena->commit_size
     );
     return str;
 }
@@ -273,6 +272,7 @@ arena_print_debug(Arena* arena)
 {
     if(!arena){
         DOT_LOG("Arena: <null>\n");
+        return;
     }
 
     b32 large_pages = DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages);
@@ -281,13 +281,13 @@ arena_print_debug(Arena* arena)
     b32 sparse = DOT_BITS_MATCH(arena->flags, ArenaFlags_Sparse);
     const u64 committed_pages = arena->committed / page_size;
     const u64 reserved_pages  = arena->reserved / page_size;
-    DOT_LOG("Arena '%s'", arena->name ? arena->name : "<unnamed>");
+    DOT_LOG("Arena '%S'", arena->name.size > 0 ? arena->name : str8("<unnamed>"));
     DOT_LOG("  Base:              %p", arena->base);
     DOT_LOG("  Used:              %M", arena->used);
     DOT_LOG("  Committed:         %M (%" PRIu64 " pages)%s", arena->committed, committed_pages, sparse ? " [sparse: not actually backed]" : "");
     DOT_LOG("  Reserved:          %M (%" PRIu64 " pages)", arena->reserved,  reserved_pages);
     DOT_LOG("  Page size:         %M (%s)", page_size, large_pages ? "large pages" : "regular pages");
-    DOT_LOG("  Commit expand:     %M\n", arena->commit_expand_size);
+    DOT_LOG("  Commit size:       %M\n", arena->commit_size);
 }
 
 internal TempArena
@@ -459,7 +459,6 @@ test_padding_behavior_fn(void)
 //     Arena *arena = ARENA_CREATE(
 //         .reserve_size = DOT_MB(300),
 //         .commit_size = DOT_MB(200),
-//         // .commit_expand_size = DOT_MB(100),
 //         // .large_pages = true,
 //     );
 //

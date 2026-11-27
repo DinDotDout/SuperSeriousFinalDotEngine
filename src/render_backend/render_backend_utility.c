@@ -1,4 +1,4 @@
-// Atomic 16-byte bump shared by both arenas; returns the offset, or U64_MAX when exhausted.
+// Atomic 16-byte bump, returns the offset or -1 when exhausted
 internal i64
 rb_gpu_bump_atomic_(i64 *used, i64 capacity, i64 size)
 {
@@ -7,33 +7,31 @@ rb_gpu_bump_atomic_(i64 *used, i64 capacity, i64 size)
     return(end <= capacity ? end - reserved : -1);
 }
 
-internal RB_CpuGpuArena
-rb_cpu_gpu_arena_create(RB_MemoryKind kind, i64 size)
+internal RB_GpuArena
+rb_gpu_arena_create(RB_MemoryKind kind, i64 size)
 {
     DOT_ASSERT(size > 0, "Size must be bigger than 0");
-    DOT_ASSERT(kind == RB_MemoryKind_CpuToGpu || kind == RB_MemoryKind_Staging || kind == RB_MemoryKind_Readback, "CPU visible arena needs a host visible memory kind (%d)", kind);
-    RB_CpuGpuArena arena = {0};
+    DOT_ASSERT(kind == RB_MemoryKind_GpuOnly || kind == RB_MemoryKind_CpuToGpu || kind == RB_MemoryKind_Staging || kind == RB_MemoryKind_Readback,
+        "Gpu arena needs a buffer memory kind (%d)", kind);
+    RB_GpuArena arena = {0};
+    arena.kind     = kind;
     arena.size     = size;
     arena.heap     = rb_gpu_heap_create(kind, size);
     arena.gpu_base = rb_gpu_heap_address(arena.heap);
-    arena.cpu_base = cast(u8*)rb_gpu_heap_cpu_address(arena.heap);
+    if(kind != RB_MemoryKind_GpuOnly){
+        arena.cpu_base = cast(u8*)rb_gpu_heap_cpu_address(arena.heap);
+    }
     return(arena);
 }
 
-internal bool
-rb_cpu_gpu_arena_fits(RB_CpuGpuArena *arena, i64 size)
-{
-    return(arena->used + ALIGN_POW2(size, cast(i64)RB_GPU_ARENA_ALIGN) <= arena->size);
-}
-
 internal RB_CpuGpuSpan
-rb_cpu_gpu_arena_reserve_atomic(RB_CpuGpuArena *arena, i64 size)
+rb_gpu_arena_reserve_atomic(RB_GpuArena *arena, i64 size)
 {
     DOT_ASSERT(size > 0);
     RB_CpuGpuSpan span = {0};
     i64 offset = rb_gpu_bump_atomic_(&arena->used, arena->size, size);
     if(offset >= 0){
-        span.cpu      = arena->cpu_base + offset;
+        span.cpu      = arena->cpu_base ? arena->cpu_base + offset : NULL;
         span.gpu.gpu  = arena->gpu_base + cast(u64)offset;
         span.gpu.size = size;
     }
@@ -41,51 +39,27 @@ rb_cpu_gpu_arena_reserve_atomic(RB_CpuGpuArena *arena, i64 size)
 }
 
 internal RB_GpuRange
-rb_cpu_gpu_arena_push_atomic_(RB_CpuGpuArena *arena, void *data, i64 size)
+rb_gpu_arena_push_copy_atomic_(RB_GpuArena *arena, void *data, i64 size)
 {
     DOT_ASSERT(data);
-    RB_CpuGpuSpan span = rb_cpu_gpu_arena_reserve_atomic(arena, size);
-    if(span.cpu){
+    DOT_ASSERT(arena->cpu_base, "Copy push into a GpuOnly arena");
+    RB_CpuGpuSpan span = rb_gpu_arena_reserve_atomic(arena, size);
+    if(span.gpu.gpu){
         MEMORY_COPY(span.cpu, data, cast(u64)size);
     }
     return(span.gpu);
 }
 
+internal bool
+rb_gpu_arena_fits(RB_GpuArena *arena, i64 size)
+{
+    return(arena->used + ALIGN_POW2(size, cast(i64)RB_GPU_ARENA_ALIGN) <= arena->size);
+}
+
 internal void
-rb_cpu_gpu_arena_reset(RB_CpuGpuArena *arena)
+rb_gpu_arena_reset(RB_GpuArena *arena)
 {
     arena->used = 0;
-}
-
-internal void
-rb_cpu_gpu_arena_destroy(RB_CpuGpuArena *arena)
-{
-    rb_gpu_heap_destroy(arena->heap);
-    MEMORY_ZERO_STRUCT(arena);
-}
-
-internal RB_GpuArena
-rb_gpu_arena_create(i64 size)
-{
-    DOT_ASSERT(size > 0);
-    RB_GpuArena arena = {0};
-    arena.size     = size;
-    arena.heap     = rb_gpu_heap_create(RB_MemoryKind_GpuOnly, size);
-    arena.gpu_base = rb_gpu_heap_address(arena.heap);
-    return(arena);
-}
-
-internal RB_GpuRange
-rb_gpu_arena_alloc_atomic(RB_GpuArena *arena, i64 size)
-{
-    DOT_ASSERT(size > 0);
-    RB_GpuRange range = {0};
-    i64 offset = rb_gpu_bump_atomic_(&arena->used, arena->size, size);
-    if(offset >= 0){
-        range.gpu  = arena->gpu_base + cast(u64)offset;
-        range.size = size;
-    }
-    return(range);
 }
 
 internal void
@@ -105,7 +79,7 @@ rb_texture_heap_arena_create(i64 size)
 }
 
 internal i64
-rb_texture_heap_arena_place(RB_TextureHeapArena *arena, RB_SizeAlign size_align)
+rb_texture_heap_arena_place(RB_TextureHeapArena *arena, SizeAlign size_align)
 {
     i64 offset = ALIGN_POW2(arena->used, size_align.align);
     DOT_ASSERT(offset + size_align.size <= arena->size, "Texture heap exhausted");
@@ -216,4 +190,17 @@ internal void
 rb_delete_queue_drain(RB_DeleteQueue *q)
 {
     rb_delete_queue_collect_(q, U64_MAX);
+}
+
+internal bool
+rb_sampler_desc_match(RB_SamplerDesc const *a, RB_SamplerDesc const *b)
+{
+    bool result = a->min_filter     == b->min_filter
+               && a->mag_filter     == b->mag_filter
+               && a->mipmap_filter  == b->mipmap_filter
+               && a->address_mode_u == b->address_mode_u
+               && a->address_mode_v == b->address_mode_v
+               && a->address_mode_w == b->address_mode_w
+               && a->max_anisotropy == b->max_anisotropy;
+    return(result);
 }

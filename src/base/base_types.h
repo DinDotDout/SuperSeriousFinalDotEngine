@@ -32,5 +32,12 @@ typedef double f64;
 
 typedef struct String8 String8;
 typedef struct Arena Arena;
+typedef struct SourceLocation SourceLocation;
+
+typedef struct SizeAlign
+{
+    i64 size;
+    i64 align;
+}SizeAlign;
 
 #endif // !BASE_TYPES_H

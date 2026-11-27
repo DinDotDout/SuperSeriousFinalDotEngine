@@ -22,15 +22,17 @@ DOT_DIAGNOSTIC_PUSH
 #endif
 
 #include "base/os/os.h"
+#include "base/string.h"
+#include "base/debug.h"
 #include "base/containters.h"
 #include "base/test_suite.h"
 #include "base/arena.h"
-#include "base/debug_alloc.h"
-#include "base/string.h"
 #include "base/hashmap.h"
 #include "base/math.h"
 #include "base/reflect.h"
 #include "base/thread_ctx.h"
+#include "base/hot_reload.h"
+#include "base/exit_point.h"
 #include "base/templates/sort_include.h"
 
 DOT_DIAGNOSTIC_PUSH
@@ -51,12 +53,16 @@ DOT_DIAGNOSTIC_POP
 #include "base/containters.c"
 #include "base/test_suite.c"
 #include "base/arena.c"
-#include "base/debug_alloc.c"
+#include "base/debug.c"
 #include "base/string.c"
 #include "base/hashmap.c"
 #include "base/reflect.c"
 #include "base/thread_ctx.c"
-#include "base/program_entry_point.c"
+#include "base/hot_reload.c"
+#include "base/exit_point.c"
+#if !DOT_HOT_RELOAD_MODULE
+#   include "base/program_entry_point.c"
+#endif
 DOT_DIAGNOSTIC_POP
 
 #endif // !BASE_INC_H

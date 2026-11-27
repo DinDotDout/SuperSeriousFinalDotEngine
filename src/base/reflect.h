@@ -7,8 +7,7 @@ typedef struct alignas(16) RFL_TagDef
 {
     String8   name;
     RFL_Type *args_type;
-    char     *file;
-    u32       line;
+    SourceLocationField(location)
 }RFL_TagDef;
 
 typedef struct RFL_Tag
@@ -78,8 +77,7 @@ struct alignas(16) RFL_Type
     RFL_Tag          *tags;
 
     String8           body;
-    u32               line;
-    char             *file;
+    SourceLocationField(location)
     RFL_ResolveState  resolve_state;
     RFL_Type         *canonical;
 };
@@ -94,8 +92,7 @@ typedef struct alignas(16) RFL_ConstDef
 {
     String8  name;
     i64      value;
-    char    *file;
-    u32      line;
+    SourceLocationField(location)
 }RFL_ConstDef;
 
 typedef struct RFL_Const
@@ -114,9 +111,9 @@ typedef struct RFL_Registry
     HashMap(String8, RFL_TagDef*) tag_defs;
 }RFL_Registry;
 
-SECTION_DECLARE(RFL_Type, ReflectSection);
-SECTION_DECLARE(RFL_ConstDef, ReflectConstSection);
-SECTION_DECLARE(RFL_TagDef, ReflectTagSection);
+LINKER_SECTION_DECLARE(RFL_Type);
+LINKER_SECTION_DECLARE(RFL_ConstDef);
+LINKER_SECTION_DECLARE(RFL_TagDef);
 
 ////////////////////////////////
 // Internals of the declaration macros below. Not meant to be used directly.
@@ -125,15 +122,14 @@ SECTION_DECLARE(RFL_TagDef, ReflectTagSection);
 #define RFL_ENUM_MARKER(T) enum { T##_enum_is_not_reflected_use_Reflect = 0 }
 
 #define RFL_DEFINE_TYPE(T, k, body_text, base_type) \
-    SECTION_ITEM(ReflectSection) static RFL_Type rfl_g_type_##T = { \
+    LINKER_SECTION_ITEM(RFL_Type) rfl_g_type_##T = { \
         .kind  = (k), \
         .name  = str8_lit(#T), \
         .body  = str8_lit(body_text), \
-        .file  = __FILE__, \
-        .line  = __LINE__, \
         .size  = sizeof(T), \
         .align = DOT_ALIGNOF(T), \
         .base  = (base_type), \
+        SourceLocationInit(location) \
     }
 
 ////////////////////////////////
@@ -159,23 +155,21 @@ SECTION_DECLARE(RFL_TagDef, ReflectTagSection);
     RFL_DEFINE_TYPE(T, RFL_TypeKind_Struct, #__VA_ARGS__, 0)
 
 #define ReflectConst(c) \
-    SECTION_ITEM(ReflectConstSection) static RFL_ConstDef rfl_g_const_##c = { \
+    LINKER_SECTION_ITEM(RFL_ConstDef) rfl_g_const_##c = { \
         .name  = str8_lit(#c), \
         .value = cast(i64)(c), \
-        .file  = __FILE__, \
-        .line  = __LINE__, \
+        SourceLocationInit(location) \
     }
 
 #define ReflectTag(tag_name, ArgsT) \
-    SECTION_ITEM(ReflectTagSection) static RFL_TagDef rfl_g_tag_##tag_name = { \
+    LINKER_SECTION_ITEM(RFL_TagDef) rfl_g_tag_##tag_name = { \
         .name      = str8_lit(#tag_name), \
         .args_type = rfl_type_def(ArgsT), \
-        .file      = __FILE__, \
-        .line      = __LINE__, \
+        SourceLocationInit(location) \
     }
 
 #define rfl(name, ...)      rfl_##name(__VA_ARGS__)
-#define rfl_range(min, max) DOT_STATIC_ASSERT((min) < (max), "rfl_range(" #min ", " #max "): min must be less than max");
+#define rfl_range(min, max) DOT_STATIC_ASSERT_IN_STRUCT((min) < (max), "rfl_range(" #min ", " #max "): min must be less than max")
 
 ////////////////////////////////
 // Using reflection from code that names the type at compile time.
@@ -184,7 +178,7 @@ SECTION_DECLARE(RFL_TagDef, ReflectTagSection);
 #define rfl_type_def(T)                 (&rfl_g_type_##T)
 #define reflect_type(T)                 ((void)T##_type_is_not_reflected_use_Reflect, rfl_g_type_##T.canonical)
 #define reflect_enum(T)                 ((void)T##_enum_is_not_reflected_use_Reflect, rfl_g_type_##T.canonical)
-#define rfl_any(T, ptr)                 ((RFL_Any){ .type = ((void)DOT_STATIC_ASSERT_TYPE(*(ptr), T, "rfl_any: pointer is not a " #T "*"), reflect_type(T)), .data = (ptr) })
+#define rfl_any(T, ptr)                 ((RFL_Any){ .type = reflect_type(T), .data = TYPE_CHECKED((T*)0, (ptr)) })
 #define rfl_string8_from_enum(T, value) rfl_string8_from_enum_(reflect_enum(T), cast(i64)(value))
 
 ////////////////////////////////

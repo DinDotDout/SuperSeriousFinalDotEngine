@@ -23,18 +23,9 @@ dot_shadow_init(DOT_ShadowCtx *shadow, RN_RenderCtx *renderer)
     desc.mip_levels     = 1;
     desc.debug_name     = str8("Sun shadow map");
     shadow->map  = rn_texture_create_bindless(renderer, &desc, NULL);
-    shadow->view = rb_render_view_create(shadow->map.handle, (RB_RenderViewDesc){0});
+    shadow->view = rn_render_view_create(renderer, shadow->map.handle, (RB_RenderViewDesc){0});
 
-    RB_RasterDesc shadow_raster = {
-        .raster_state.topology  = RB_PrimitiveTopologyKind_TriangleList,
-        .raster_state.cull_mode = RB_CullModeKind_None,
-        .depth_format           = renderer->depth_format,
-        .debug_name             = str8("Sun shadow"),
-    };
-    shadow->pipeline = rn_pipeline_create(renderer,
-        str8(DOT_GAME_SHADER_PATH"model_bda.vert"),
-        (String8){0},
-        &shadow_raster);
+    shadow->pipeline = game_pipeline_create(renderer, &dot_model_pipeline_descs[DOT_ModelPipelineKind_Shadow]);
 }
 
 internal void
@@ -59,8 +50,7 @@ dot_shadow_light_view_proj(DOT_ShadowParams *params, DOT_SunLight *sun)
 internal void
 dot_shadow_draw(DOT_ShadowCtx *shadow, RN_RenderCtx *renderer, DOT_Model *model, f32x4x4 light_view_proj, f32x4x4 model_world)
 {
-    RB_CommandBuffer cmd = renderer->current_cmd;
-    rb_barrier(cmd,
+    rn_barrier(renderer,
         RB_StageBit_Fragment, RB_AccessBit_None,
         RB_StageBit_DepthStencilTests, RB_AccessBit_DepthStencilRead | RB_AccessBit_DepthStencilWrite);
 
@@ -73,21 +63,21 @@ dot_shadow_draw(DOT_ShadowCtx *shadow, RN_RenderCtx *renderer, DOT_Model *model,
             .clear_value = 1.0f,
         },
     };
-    rb_render_pass_begin(cmd, desc, RB_RenderingBit_None);
+    rn_render_pass_begin(renderer, &desc, RB_RenderingBit_None);
 
     RB_Extent2D16 rect = { .x = 0, .y = 0, .w = DOT_SHADOW_MAP_SIZE, .h = DOT_SHADOW_MAP_SIZE };
-    rb_set_viewport(cmd, (RB_Viewport){ .viewport_rect = rect, .max_depth = 1.0f });
-    rb_set_scissor(cmd, rect);
-    rb_set_depth_stencil_state(cmd,
+    rn_set_viewport(renderer, (RB_Viewport){ .viewport_rect = rect, .max_depth = 1.0f });
+    rn_set_scissor(renderer, rect);
+    rn_set_depth_stencil_state(renderer,
         &(RB_DepthStencilState){
             .depth_enable       = true,
             .depth_write_enable = true,
             .depth_comparison   = RB_CompareOpKind_Less,
         }
     );
-    rb_bind_pso(cmd, shadow->pipeline);
-    for EACH_INDEX(i, model->sub_mesh_draw_count){
-        DOT_Submesh *sub_mesh = &model->sub_mesh_draw[i];
+    rn_bind_pso(renderer, shadow->pipeline);
+    for EACH_INDEX(i, model->submesh_count){
+        DOT_Submesh *sub_mesh = &model->submeshes[i];
 
         DOT_ModelRoot root = {0};
         root.world         = f32x4x4_mul(model_world, sub_mesh->transform);
@@ -96,11 +86,11 @@ dot_shadow_draw(DOT_ShadowCtx *shadow, RN_RenderCtx *renderer, DOT_Model *model,
         root.normal_addr   = sub_mesh->normal_addr;
         root.texcoord_addr = sub_mesh->texcoord_addr;
         RB_GpuRange indices = { .gpu = sub_mesh->index_addr, .size = cast(i64)(sub_mesh->index_count * sizeof(u32)) };
-        rb_draw_indexed(cmd, rn_frame_push(renderer, root).gpu, indices, RB_IndexKind_U32, sub_mesh->index_count, 1, 0, 0, 0);
+        rn_draw_indexed(renderer, rn_frame_push(renderer, root).gpu, indices, RB_IndexKind_U32, sub_mesh->index_count, 1, 0, 0, 0);
     }
-    rb_render_pass_end(cmd);
+    rn_render_pass_end(renderer);
 
-    rb_barrier(cmd,
+    rn_barrier(renderer,
         RB_StageBit_DepthStencilTests, RB_AccessBit_DepthStencilWrite,
         RB_StageBit_Fragment, RB_AccessBit_ShaderRead);
 }

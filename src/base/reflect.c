@@ -279,7 +279,7 @@ rfl_expect_punct(RFL_Parser *parser, RFL_Punct punct)
     if(!rfl_accept_punct(parser, punct)){
         char text[2] = {cast(char)(punct >> 8), cast(char)punct}; // reading order
         i32  skip    = punct <= 0xFF;                             // single char: empty high byte
-        DOT_ERROR_FL(parser->type->file, cast(i32)parser->type->line, "Reflect %S: expected '%.*s', got '%S'", parser->type->name, 2 - skip, text + skip, parser->tok.text);
+        DOT_ERROR_LOCATION(SourceLocationGet(parser->type->location),"Reflect %S: expected '%.*s', got '%S'", parser->type->name, 2 - skip, text + skip, parser->tok.text);
     }
 }
 
@@ -287,7 +287,7 @@ internal String8
 rfl_expect_identifier(RFL_Parser *parser)
 {
     if(parser->tok.kind != RFL_TokenKind_Ident){
-        DOT_ERROR_FL(parser->type->file, cast(i32)parser->type->line, "Reflect %S: expected a name, got '%S'", parser->type->name, parser->tok.text);
+        DOT_ERROR_LOCATION(SourceLocationGet(parser->type->location),"Reflect %S: expected a name, got '%S'", parser->type->name, parser->tok.text);
     }
     String8 identifier = parser->tok.text;
     rfl_lex_next_token(parser);
@@ -298,7 +298,7 @@ internal void
 rfl_expect_body_end(RFL_Parser *parser)
 {
     if(parser->tok.kind != RFL_TokenKind_End){
-        DOT_ERROR_FL(parser->type->file, cast(i32)parser->type->line, "Reflect %S: unexpected '%S' after the body", parser->type->name, parser->tok.text);
+        DOT_ERROR_LOCATION(SourceLocationGet(parser->type->location),"Reflect %S: unexpected '%S' after the body", parser->type->name, parser->tok.text);
     }
 }
 
@@ -394,11 +394,11 @@ rfl_lookup_constant_value(RFL_Parser *parser, String8 name)
 {
     RFL_Const *constant = hm_get(&rfl_g_registry.consts, name);
     if(!constant){
-        DOT_ERROR_FL(parser->type->file, cast(i32)parser->type->line, "Reflect %S: unknown constant '%S'; reflect its enum with ReflectEnum or add ReflectConst(%S)", parser->type->name, name, name);
+        DOT_ERROR_LOCATION(SourceLocationGet(parser->type->location),"Reflect %S: unknown constant '%S'; reflect its enum with ReflectEnum or add ReflectConst(%S)", parser->type->name, name, name);
     }
     if(!constant->known){
         if(constant->owner->resolve_state == RFL_ResolveState_InProgress){
-            DOT_ERROR_FL(parser->type->file, cast(i32)parser->type->line, "Reflect %S: constant '%S' used before its value is defined", parser->type->name, name);
+            DOT_ERROR_LOCATION(SourceLocationGet(parser->type->location),"Reflect %S: constant '%S' used before its value is defined", parser->type->name, name);
         }
         rfl_resolve_type(constant->owner);
     }
@@ -432,7 +432,7 @@ rfl_parse_expr_divisor(RFL_Parser *parser)
 {
     i64 divisor = rfl_parse_expr_unary(parser);
     if(parser->mode == RFL_ParserMode_Evaluate && divisor == 0){
-        DOT_ERROR_FL(parser->type->file, cast(i32)parser->type->line, "Reflect %S: division by zero", parser->type->name);
+        DOT_ERROR_LOCATION(SourceLocationGet(parser->type->location),"Reflect %S: division by zero", parser->type->name);
     }
     return(divisor ? divisor : 1);
 }
@@ -566,7 +566,7 @@ rfl_parse_struct(RFL_Parser *parser)
         }
         if(string8_equal(type_name, str8("struct")) || string8_equal(type_name, str8("union"))){
             if(rfl_token_is_punct(parser, '{')){
-                DOT_ERROR_FL(parser->type->file, cast(i32)parser->type->line, "Reflect %S: nested struct/union bodies are not supported", parser->type->name);
+                DOT_ERROR_LOCATION(SourceLocationGet(parser->type->location),"Reflect %S: nested struct/union bodies are not supported", parser->type->name);
             }
             type_name = rfl_expect_identifier(parser);
         }
@@ -588,7 +588,7 @@ rfl_parse_struct(RFL_Parser *parser)
                 i64 array_size = rfl_parse_expr(parser);
                 rfl_expect_punct(parser, ']');
                 if(parser->mode == RFL_ParserMode_Evaluate && array_size <= 0){
-                    DOT_ERROR_FL(parser->type->file, cast(i32)parser->type->line, "Reflect %S: array '%S' has size %" PRId64, parser->type->name, field_name, array_size);
+                    DOT_ERROR_LOCATION(SourceLocationGet(parser->type->location),"Reflect %S: array '%S' has size %" PRId64, parser->type->name, field_name, array_size);
                 }
                 array_count = cast(u32)array_size;
             }
@@ -649,7 +649,7 @@ rfl_register_enum_constants(RFL_Type *type)
         String8 name = type->values[value_index].name;
         RFL_Const *constant = hm_get_or_create(rfl_g_registry.arena, &rfl_g_registry.consts, name);
         if(constant->owner || constant->known){
-            DOT_ERROR_FL(type->file, cast(i32)type->line, "Reflect %S: constant '%S' is already defined", type->name, name);
+            DOT_ERROR_LOCATION(SourceLocationGet(type->location),"Reflect %S: constant '%S' is already defined", type->name, name);
         }
         constant->owner = type;
     }
@@ -682,7 +682,7 @@ rfl_resolve_struct(RFL_Type *type)
         u32 field_align = cast(u32)DOT_ALIGNOF(void*);
         if(field->pointer_depth == 0){
             if(!field->type){
-                DOT_ERROR_FL(type->file, cast(i32)type->line, "Reflect %S: field '%S' has unknown type '%S'; reflect it with Reflect, ReflectEnum, ReflectAlias or ReflectExtern", type->name, field->name, field->type_name);
+                DOT_ERROR_LOCATION(SourceLocationGet(type->location),"Reflect %S: field '%S' has unknown type '%S'; reflect it with Reflect, ReflectEnum, ReflectAlias or ReflectExtern", type->name, field->name, field->type_name);
             }
             rfl_resolve_type(field->type);
             field_size  = field->type->size;
@@ -695,7 +695,7 @@ rfl_resolve_struct(RFL_Type *type)
     }
     u32 struct_size = ALIGN_POW2(offset, struct_align);
     if(struct_size != type->size || struct_align != type->align){
-        DOT_ERROR_FL(type->file, cast(i32)type->line, "Reflect %S: parsed layout is size %u align %u, the compiler says size %u align %u", type->name, struct_size, struct_align, type->size, type->align);
+        DOT_ERROR_LOCATION(SourceLocationGet(type->location),"Reflect %S: parsed layout is size %u align %u, the compiler says size %u align %u", type->name, struct_size, struct_align, type->size, type->align);
     }
 }
 
@@ -707,7 +707,7 @@ rfl_resolve_type(RFL_Type *type)
         return;
     }
     if(type->resolve_state == RFL_ResolveState_InProgress){
-        DOT_ERROR_FL(type->file, cast(i32)type->line, "Reflect %S: type contains itself", type->name);
+        DOT_ERROR_LOCATION(SourceLocationGet(type->location),"Reflect %S: type contains itself", type->name);
     }
     type->resolve_state = RFL_ResolveState_InProgress;
     switch(type->kind){
@@ -720,9 +720,9 @@ rfl_resolve_type(RFL_Type *type)
 
 ////////////////////////////////
 // Init: build the char table, then passes over the two linker sections.
-//   1. Register type names (ReflectSection).
+//   1. Register type names (RFL_Type section).
 //   2. Count every enum's values and every struct's fields, then reserve all of them at once.
-//   3. Register ReflectConst values (ReflectConstSection), then every enum's constant names.
+//   3. Register ReflectConst values (RFL_ConstDef section), then every enum's constant names.
 //   4. Resolve every type.
 // The section counts and the totals from 2 size both hash maps.
 
@@ -735,19 +735,10 @@ rfl_type_same_definition(RFL_Type *a, RFL_Type *b)
            string8_equal(a->body, b->body);
 }
 
-// Smallest power of two >= entry_count: the hash map masks with MOD_POW2, so bucket counts
-// must be powers of two. Doubling from 1 only ever visits powers of two. A bit scan
-// (1 << (32 - clz(entry_count - 1))) would do it without the loop.
-// TODO: (jd) move this into dot.h math as a shared u32_next_pow2 so other hash maps can size themselves the same way.
 internal u32
 rfl_bucket_count(u64 entry_count)
 {
-    u32 bucket_count = 1;
-    while(bucket_count < entry_count){
-        bucket_count <<= 1;
-    }
-    DOT_ASSERT(IS_POW2(bucket_count), "Hash map bucket counts must be powers of two");
-    return(bucket_count);
+    return(cast(u32)u64_next_pow2(entry_count));
 }
 
 internal void
@@ -760,7 +751,7 @@ rfl_resolve_alias(RFL_Type *type)
     b32 base_is_number = base->kind == RFL_TypeKind_Int  || base->kind == RFL_TypeKind_Uint ||
                          base->kind == RFL_TypeKind_Float || base->kind == RFL_TypeKind_Bool;
     if(!base_is_number){
-        DOT_ERROR_FL(type->file, cast(i32)type->line, "ReflectAlias %S: base %S must be an integer, float or bool type", type->name, base->name);
+        DOT_ERROR_LOCATION(SourceLocationGet(type->location),"ReflectAlias %S: base %S must be an integer, float or bool type", type->name, base->name);
     }
     type->kind = base->kind;
 }
@@ -768,14 +759,14 @@ rfl_resolve_alias(RFL_Type *type)
 internal void
 rfl_register_tag_defs(Arena *arena)
 {
-    hm_init_string8(arena, &rfl_g_registry.tag_defs, rfl_bucket_count(SECTION_COUNT(ReflectTagSection)));
-    for EACH_SECTION_ITEM(ReflectTagSection, RFL_TagDef, def){
+    hm_init(arena, &rfl_g_registry.tag_defs, rfl_bucket_count(LINKER_SECTION_COUNT(RFL_TagDef)), hm_hasheq_string8);
+    for EACH_LINKER_SECTION_ITEM(RFL_TagDef, def){
         RFL_TagDef **def_slot = hm_get_or_create(arena, &rfl_g_registry.tag_defs, def->name);
         if(*def_slot && (*def_slot)->args_type->canonical == def->args_type->canonical){
             continue;
         }
         if(*def_slot){
-            DOT_ERROR_FL(def->file, cast(i32)def->line, "ReflectTag %S: already defined at %s:%u", def->name, (*def_slot)->file, (*def_slot)->line);
+            DOT_ERROR_LOCATION(SourceLocationGet(def->location),"ReflectTag %S: already defined at %S:%u", def->name, SourceLocationGet((*def_slot)->location).file, SourceLocationGet((*def_slot)->location).line);
         }
         *def_slot = def;
     }
@@ -785,7 +776,7 @@ internal void
 rfl_parse_tag_args(Arena *arena)
 {
     u64 data_size = 0;
-    for EACH_SECTION_ITEM(ReflectSection, RFL_Type, type){
+    for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
         if(type->canonical != type){
             continue;
         }
@@ -796,13 +787,13 @@ rfl_parse_tag_args(Arena *arena)
                 tag->def   = *def_slot;
                 data_size += ALIGN_POW2(cast(u64)tag->def->args_type->canonical->size, 16);
             }else if(tag->args.size){
-                DOT_ERROR_FL(type->file, cast(i32)type->line, "Reflect %S: tag '%S' has arguments '%S' but no ReflectTag(%S, ArgsType)", type->name, tag->name, tag->args, tag->name);
+                DOT_ERROR_LOCATION(SourceLocationGet(type->location),"Reflect %S: tag '%S' has arguments '%S' but no ReflectTag(%S, ArgsType)", type->name, tag->name, tag->args, tag->name);
             }
         }
     }
 
     u8 *next_data = ARENA_PUSH(arena, data_size, 16, true);
-    for EACH_SECTION_ITEM(ReflectSection, RFL_Type, type){
+    for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
         if(type->canonical != type){
             continue;
         }
@@ -814,7 +805,7 @@ rfl_parse_tag_args(Arena *arena)
             tag->data  = next_data;
             next_data += ALIGN_POW2(cast(u64)tag->def->args_type->canonical->size, 16);
             if(tag->args.size && !rfl_any_set_from_string8(rfl_any_from_type(tag->def->args_type, tag->data), tag->args)){
-                DOT_ERROR_FL(type->file, cast(i32)type->line, "Reflect %S: tag '%S' arguments '%S' don't fit %S", type->name, tag->name, tag->args, tag->def->args_type->name);
+                DOT_ERROR_LOCATION(SourceLocationGet(type->location),"Reflect %S: tag '%S' arguments '%S' don't fit %S", type->name, tag->name, tag->args, tag->def->args_type->name);
             }
         }
     }
@@ -826,27 +817,27 @@ rfl_init(Arena *arena)
     rfl_char_flags_init();
 
     rfl_g_registry.arena = arena;
-    hm_init_string8(arena, &rfl_g_registry.types, rfl_bucket_count(SECTION_COUNT(ReflectSection)));
+    hm_init(arena, &rfl_g_registry.types, rfl_bucket_count(LINKER_SECTION_COUNT(RFL_Type)), hm_hasheq_string8);
 
-    for EACH_SECTION_ITEM(ReflectSection, RFL_Type, type){
+    for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
         RFL_Type **type_slot = hm_get_or_create(arena, &rfl_g_registry.types, type->name);
         if(*type_slot && rfl_type_same_definition(*type_slot, type)){
             type->canonical = *type_slot;
             continue;
         }
         if(*type_slot){
-            DOT_ERROR_FL(type->file, cast(i32)type->line, "Reflect %S: already reflected at %s:%u", type->name, (*type_slot)->file, (*type_slot)->line);
+            DOT_ERROR_LOCATION(SourceLocationGet(type->location),"Reflect %S: already reflected at %S:%u", type->name, SourceLocationGet((*type_slot)->location).file, SourceLocationGet((*type_slot)->location).line);
         }
         *type_slot      = type;
         type->canonical = type;
     }
 
-    for EACH_SECTION_ITEM(ReflectSection, RFL_Type, type){
+    for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
         if(type->canonical == type && type->base){
             type->base = type->base->canonical;
         }
     }
-    for EACH_SECTION_ITEM(ReflectSection, RFL_Type, type){
+    for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
         if(type->canonical == type && type->kind == RFL_TypeKind_Alias){
             rfl_resolve_alias(type);
         }
@@ -855,7 +846,7 @@ rfl_init(Arena *arena)
     u64 value_total = 0;
     u64 field_total = 0;
     u64 tag_total   = 0;
-    for EACH_SECTION_ITEM(ReflectSection, RFL_Type, type){
+    for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
         if(type->canonical != type){
             continue;
         }
@@ -876,7 +867,7 @@ rfl_init(Arena *arena)
     RFL_EnumValue *next_values = PUSH_ARRAY(arena, RFL_EnumValue, value_total);
     RFL_Field     *next_fields = PUSH_ARRAY(arena, RFL_Field, field_total);
     RFL_Tag       *next_tags   = PUSH_ARRAY(arena, RFL_Tag, tag_total);
-    for EACH_SECTION_ITEM(ReflectSection, RFL_Type, type){
+    for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
         if(type->canonical != type){
             continue;
         }
@@ -888,28 +879,28 @@ rfl_init(Arena *arena)
         next_tags    += type->tag_count;
     }
 
-    hm_init_string8(arena, &rfl_g_registry.consts, rfl_bucket_count(SECTION_COUNT(ReflectConstSection) + value_total));
+    hm_init(arena, &rfl_g_registry.consts, rfl_bucket_count(LINKER_SECTION_COUNT(RFL_ConstDef) + value_total), hm_hasheq_string8);
 
-    for EACH_SECTION_ITEM(ReflectConstSection, RFL_ConstDef, def){
+    for EACH_LINKER_SECTION_ITEM(RFL_ConstDef, def){
         RFL_Const *constant = hm_get_or_create(arena, &rfl_g_registry.consts, def->name);
         if(constant->def && constant->def->value == def->value){
             continue;
         }
         if(constant->known){
-            DOT_ERROR_FL(def->file, cast(i32)def->line, "ReflectConst %S: already defined at %s:%u", def->name, constant->def->file, constant->def->line);
+            DOT_ERROR_LOCATION(SourceLocationGet(def->location),"ReflectConst %S: already defined at %S:%u", def->name, SourceLocationGet(constant->def->location).file, SourceLocationGet(constant->def->location).line);
         }
         constant->def   = def;
         constant->value = def->value;
         constant->known = true;
     }
 
-    for EACH_SECTION_ITEM(ReflectSection, RFL_Type, type){
+    for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
         if(type->kind == RFL_TypeKind_Enum && type->canonical == type){
             rfl_register_enum_constants(type);
         }
     }
 
-    for EACH_SECTION_ITEM(ReflectSection, RFL_Type, type){
+    for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
         if(type->canonical == type){
             rfl_resolve_type(type);
         }
@@ -1376,26 +1367,25 @@ DOT_TEST_SUITE(rfl_tests)
     RFL_Any slot = rfl_any_field(any, &s->fields[4], 3);
     DOT_TEST_CHECK(test, "any field",        slot.type == reflect_type(u32) && *cast(u32*)slot.data == 42);
 
-    SECTION_ITEM(ReflectSection) static RFL_Type rfl_test_f32x2_other_tu = {
+    LINKER_SECTION_ITEM(RFL_Type) rfl_test_f32x2_other_tu = {
         .kind  = RFL_TypeKind_Struct,
         .name  = str8_lit("f32x2"),
         .body  = str8_lit("{ f32 x, y; }"),
-        .file  = __FILE__,
-        .line  = __LINE__,
         .size  = sizeof(f32x2),
         .align = DOT_ALIGNOF(f32x2),
+        SourceLocationInit(location)
     };
     DOT_TEST_CHECK(test, "duplicate canonical", rfl_test_f32x2_other_tu.canonical == reflect_type(f32x2));
     DOT_TEST_CHECK(test, "duplicate skipped",   rfl_test_f32x2_other_tu.canonical != &rfl_test_f32x2_other_tu);
     DOT_TEST_CHECK(test, "duplicate lookup",    rfl_type_lookup(str8("f32x2")) == reflect_type(f32x2));
 
-    SECTION_ITEM(ReflectConstSection) static RFL_ConstDef rfl_test_scale_other_tu = {
+    LINKER_SECTION_ITEM(RFL_ConstDef) rfl_test_scale_other_tu = {
         .name  = str8_lit("RFL_TEST_SCALE"),
         .value = RFL_TEST_SCALE,
-        .file  = __FILE__,
-        .line  = __LINE__,
+        SourceLocationInit(location)
     };
-    RFL_Const *scale = hm_get(&rfl_g_registry.consts, str8("RFL_TEST_SCALE"));
+    String8 scale_name = str8("RFL_TEST_SCALE");
+    RFL_Const *scale = hm_get(&rfl_g_registry.consts, scale_name);
     DOT_TEST_CHECK(test, "duplicate const",     scale && scale->value == RFL_TEST_SCALE && scale->def != &rfl_test_scale_other_tu);
     DOT_TEST_CHECK(test, "values reserved",     flags->values == kind->values + kind->value_count || kind->values == flags->values + flags->value_count);
 

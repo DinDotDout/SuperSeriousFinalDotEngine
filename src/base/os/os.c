@@ -202,7 +202,7 @@ os_file_is_newer(String8 a, String8 b)
     if(!props_b.exists){
         return(true);
     }
-    return(props_a.modified > props_b.modified);
+    return(props_a.modified_ns > props_b.modified_ns);
 }
 
 internal String8

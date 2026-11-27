@@ -1,8 +1,9 @@
 #ifndef CONTAINERS_H
 #define CONTAINERS_H
 
-internal u8* raw_buffer_get(u8 raw_buffer[], u32 elem_idx, u32 elem_size);
-internal u64 array_bounds_check(u64 elem_idx, u64 capacity, char *file, int line);
+internal u8*   raw_buffer_get(u8 raw_buffer[], u32 elem_idx, u32 elem_size);
+internal u64   array_bounds_check(u64 elem_idx, u64 capacity, SourceLocation location);
+internal void *ptr_replace(void *dst, void *src); // Returns old value in dst
 
 ////////////////////////////////////////////////////////////////
 ///
@@ -10,18 +11,14 @@ internal u64 array_bounds_check(u64 elem_idx, u64 capacity, char *file, int line
 ///
 /// Use _NEXT versions direction if "next" field has some other name
 
+// Both are expressions: push gives the previous top, pop the node it took off (NULL when empty)
 #define SLL_STACK_PUSH(top, node) SLL_STACK_PUSH_NEXT(top, node, next)
 #define SLL_STACK_PUSH_NEXT(top, node, next) \
-do{ \
-    (node)->next = (top); \
-    (top) = (node); \
-}while(0)
+    ((node)->next = cast_typeof(top) ptr_replace(&(top), TYPE_CHECKED(top, node)))
 
 #define SLL_STACK_POP(top) SLL_STACK_POP_NEXT(top, next)
 #define SLL_STACK_POP_NEXT(top, next) \
-do{ \
-    (top) = (top)->next; \
-}while(0)
+    ((top) ? cast_typeof(top) ptr_replace(&(top), TYPE_CHECKED(top, (top)->next)) : NULL)
 
 #define SLL_QUEUE_PUSH(first, last, node) SLL_QUEUE_PUSH_NEXT(first, last, node, next)
 #define SLL_QUEUE_PUSH_NEXT(first, last, node, next) \
@@ -59,7 +56,7 @@ do{ \
     .data = PUSH_ARRAY(arena, T, c), \
 }
 
-#define SLICE_GET(arr, idx) ((arr).data[array_bounds_check((idx), (arr).count, __FILE__, __LINE__)])
+#define SLICE_GET(arr, idx) ((arr).data[array_bounds_check((idx), (arr).count, SourceLocation())])
 #define SLICE_LAST(arr)     ((arr).data[(arr).count])
 
 ////////////////////////////////////////////////////////////////
@@ -84,8 +81,8 @@ do{ \
     .count= sizeof((T[]){__VA_ARGS__}) / sizeof(T) \
 }
 
-#define ARRAY_GET(arr, idx)     ((arr).data[array_bounds_check((idx), DOT_ARRAY_COUNT((arr).data), __FILE__, __LINE__)])
-#define ARRAY_PUSH(arr, elem)   ((arr).data[array_bounds_check((arr).count++, DOT_ARRAY_COUNT((arr).data), __FILE__, __LINE__)] = (elem))
+#define ARRAY_GET(arr, idx)     ((arr).data[array_bounds_check((idx), DOT_ARRAY_COUNT((arr).data), SourceLocation())])
+#define ARRAY_PUSH(arr, elem)   ((arr).data[array_bounds_check((arr).count++, DOT_ARRAY_COUNT((arr).data), SourceLocation())] = (elem))
 #define ARRAY_LAST(arr)         ((arr).data[(arr).count])
 
 ////////////////////////////////////////////////////////////////
@@ -175,6 +172,54 @@ binary_search_remove_at_(void *base, i64 *count, u64 elem_size, i64 idx)
 // (jd) count is taken by pointer, these update it
 #define BINARY_SEARCH_INSERT(arr, count, capacity, element, key, compare) binary_search_insert_((arr), (count), (capacity), sizeof(*(arr)), (element), (key), (compare))
 #define BINARY_SEARCH_REMOVE_AT(arr, count, idx)                          binary_search_remove_at_((arr), (count), sizeof(*(arr)), (idx))
+
+////////////////////////////////////////////////////////////////
+///
+/// Unordered arrays
+/// Removing moves the last element into the hole, so it is O(1) and the order is not kept:
+///   SWAP_REMOVE(handles, &count, &handle);
+
+// Index of the first element with the same bytes as element, -1 if there's none
+internal force_inline i64
+linear_search_find_(void *base, i64 count, u64 elem_size, void *element)
+{
+    for(i64 i = 0; i < count; ++i){
+        if(MEMORY_EQUAL(cast(u8*) base + cast(u64) i * elem_size, element, elem_size)){
+            return(i);
+        }
+    }
+    return(-1);
+}
+
+internal force_inline void
+swap_remove_at_(void *base, i64 *count, u64 elem_size, i64 idx)
+{
+    DOT_ASSERT(idx >= 0 && idx < *count, "Swap remove index %" PRId64 " out of range", idx);
+    *count -= 1;
+    u8 *slot = cast(u8*) base + cast(u64) idx * elem_size;
+    u8 *last = cast(u8*) base + cast(u64) *count * elem_size;
+    if(slot != last){
+        MEMORY_COPY_NO_ALIAS(slot, last, elem_size);
+    }
+}
+
+// Removes the first element with the same bytes as element, returns whether there was one
+internal force_inline b32
+swap_remove_(void *base, i64 *count, u64 elem_size, void *element)
+{
+    i64 idx = linear_search_find_(base, *count, elem_size, element);
+    if(idx < 0){
+        return(false);
+    }
+    swap_remove_at_(base, count, elem_size, idx);
+    return(true);
+}
+
+#define LINEAR_SEARCH_FIND(arr, count, element) linear_search_find_((arr), (count), sizeof(*(arr)), (element))
+
+// count is taken by pointer, these update it
+#define SWAP_REMOVE_AT(arr, count, idx)         swap_remove_at_((arr), (count), sizeof(*(arr)), (idx))
+#define SWAP_REMOVE(arr, count, element)        swap_remove_((arr), (count), sizeof(*(arr)), (element))
 
 ////////////////////////////////////////////////////////////////
 ///

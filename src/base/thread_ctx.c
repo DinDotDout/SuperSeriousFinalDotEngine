@@ -9,7 +9,7 @@ threadctx_init_arenas_(Arena *arena, u32 arena_count, u64 arena_size)
         t_thread_ctx.temp_arenas[i] = ARENA_CREATE(
             .parent       = arena,
             .reserve_size = per_arena_memory,
-            .name         = cstr_format(arena, "Thread SubArena %u", i),
+            .name         = string8_format(arena, "Thread SubArena %u", i),
         );
     }
 }
@@ -19,6 +19,13 @@ threadctx_init(Arena *arena, u32 arena_count, u64 arena_size)
 {
     threadctx_init_arenas_(arena, arena_count, arena_size);
     t_thread_ctx.thread_id = ins_atomic_u32_add_eval(&g_thread_id_counter, 1);
+}
+
+// For a hot reloaded module: its copy of base shares the host's arenas on this thread
+internal void
+threadctx_attach(struct ThreadCtx const *ctx)
+{
+    t_thread_ctx = *ctx;
 }
 
 internal void
@@ -50,8 +57,8 @@ internal Scratch
 scratch_begin(u32 avoid_count, Arena *avoid_arenas[])
 {
     if(!t_thread_ctx.temp_arenas || t_thread_ctx.temp_arena_count == 0){
-        g_backing_fallback = ARENA_CREATE();
-        threadctx_init_arenas_(g_backing_fallback, 2, g_backing_fallback->reserved);
+        g_backing_fallback = ARENA_CREATE(.reserve_size = THREAD_CTX_DEFAULT_ARENA_COUNT * THREAD_CTX_FALLBACK_ARENA_SIZE + DOT_MB(1), .name = str8("Thread ctx fallback"));
+        threadctx_init_arenas_(g_backing_fallback, THREAD_CTX_DEFAULT_ARENA_COUNT, THREAD_CTX_FALLBACK_ARENA_SIZE);
         DOT_ASSERT(t_thread_ctx.temp_arenas && t_thread_ctx.temp_arena_count > 0, "Thread context not initialized");
     }
 

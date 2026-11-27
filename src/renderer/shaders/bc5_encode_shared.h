@@ -9,7 +9,6 @@ Reflect(RN_BC5EncodeRoot, {
     u32              num_block_x;
     u32              start_block_id;
     u32              num_total_blocks;
-    u32              pad;
 });
 
 #endif // !BC5_ENCODE_SHARED_H

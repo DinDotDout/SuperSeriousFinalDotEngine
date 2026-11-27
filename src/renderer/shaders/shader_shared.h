@@ -12,7 +12,7 @@
 // (jd) Slang emits ResourceDescriptorHeap[i] at this binding.
 #define RN_SLANG_RESOURCE_HEAP_BINDING 2
 
-#ifndef __SLANG__
+#ifndef DOT_SHADER
 DOT_STATIC_ASSERT(RN_SLANG_RESOURCE_HEAP_BINDING == 2, "Fixed by Slang (VkMutableBindlessBindings), not configurable");
 DOT_STATIC_ASSERT(RN_BINDLESS_TEXTURE_SET != RN_BINDLESS_SAMPLER_SET, "Textures and samplers need separate descriptor sets");
 
@@ -25,7 +25,7 @@ ReflectAlias(RB_GpuPtr,      u64);
 ReflectAlias(RN_TextureSlot, u32);
 #endif
 
-#ifdef __SLANG__
+#ifdef DOT_SHADER
 #define rfl_skip
 #define rfl(...)
 
@@ -72,5 +72,5 @@ export T getDescriptorFromHandle<T:IOpaqueDescriptor>(DescriptorHandle<T> handle
 }
 #endif // !DOT_MUTABLE_DESCRIPTOR_SET
 
-#endif // !__SLANG__
+#endif // !DOT_SHADER
 #endif // !SHADER_SHARED_H

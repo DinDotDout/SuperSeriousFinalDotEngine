@@ -1,20 +1,17 @@
 #define RB_HANDLE_PACK(T, handle) (T){ .h = cast(u64) handle }
 #define RB_HANDLE_UNPACK(T, handle) ((T) handle.h)
 
-#if DOT_ENABLED(RB_BACKEND_SINGLE)
-#   if DOT_ENABLED(RB_BACKEND_VK)
-#       define RB_SINGLE_DEVICE_KIND RB_DeviceKind_Vk
-#       define X(name, ret, params) global ret (* const rb_##name) params = rb_vk_##name;
-#   elif DOT_ENABLED(RB_BACKEND_SINGLE) && DOT_ENABLED(RB_BACKEND_DX12)
-#       define RB_SINGLE_DEVICE_KIND RB_DeviceKind_Dx12
-#       define X(name, ret, params) global ret (* const rb_##name) params = rb_dx12_##name;
-#   else
-#       define X(name, ret, params) global ret (*rb_##name) params;
-#   endif
-
-    RB_ProcedureXList
-#   undef X
+#if DOT_ENABLED(RB_BACKEND_SINGLE) && DOT_ENABLED(RB_BACKEND_VK)
+#   define RB_SINGLE_DEVICE_KIND RB_DeviceKind_Vk
+#   define X(name, ret, params) global ret (* const rb_##name) params = rb_vk_##name;
+#elif DOT_ENABLED(RB_BACKEND_SINGLE) && DOT_ENABLED(RB_BACKEND_DX12)
+#   define RB_SINGLE_DEVICE_KIND RB_DeviceKind_Dx12
+#   define X(name, ret, params) global ret (* const rb_##name) params = rb_dx12_##name;
+#else
+#   define X(name, ret, params) global ret (*rb_##name) params;
 #endif
+RB_ProcedureXList
+#undef X
 
 global RB_DebugMessageFn *rb_g_debug_message_fn = rb_debug_message_default;
 global void              *rb_g_debug_message_user_data;

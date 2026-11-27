@@ -51,4 +51,36 @@ Reflect(DOT_ModelRoot, {
     RB_GpuPtr(DOT_ShadowGpu)   shadow_addr;
 });
 
+#ifndef DOT_SHADER
+typedef enum DOT_ModelPipelineKind
+{
+    DOT_ModelPipelineKind_Lit,
+    DOT_ModelPipelineKind_Shadow,
+    DOT_ModelPipelineKind_Count,
+}DOT_ModelPipelineKind;
+
+global read_only RN_PipelineDesc dot_model_pipeline_descs[DOT_ModelPipelineKind_Count] = {
+    [DOT_ModelPipelineKind_Lit] = {
+        .vs_path       = str8_lit("model_bda.vert"),
+        .fs_path       = str8_lit("model_bda.frag"),
+        .pso_desc      = {
+            .topology               = RB_PrimitiveTopologyKind_TriangleList,
+            .raster_state.cull_mode = RB_CullModeKind_Back,
+            .debug_name             = str8_lit("Model"),
+        },
+        .color_targets = { RN_TargetKind_Hdr },
+        .depth_target  = RN_TargetKind_Depth,
+    },
+    [DOT_ModelPipelineKind_Shadow] = {
+        .vs_path       = str8_lit("model_bda.vert"),
+        .pso_desc      = {
+            .topology               = RB_PrimitiveTopologyKind_TriangleList,
+            .raster_state.cull_mode = RB_CullModeKind_None,
+            .debug_name             = str8_lit("Sun shadow"),
+        },
+        .depth_target  = RN_TargetKind_Depth,
+    },
+};
+#endif // !DOT_SHADER
+
 #endif // !MODEL_SHARED_H

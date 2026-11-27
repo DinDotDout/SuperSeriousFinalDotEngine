@@ -92,28 +92,69 @@
 //
 // Unused
 
-#define DOT_UNUSED(...) (void) sizeof((__VA_ARGS__, 0))
+// Type checks expr without evaluating it
+#define NIL_EVAL(expr)  ((void)sizeof(expr))
+
+#define DOT_UNUSED(...) NIL_EVAL((__VA_ARGS__, 0))
+
+// Compile error (distinct pointer types) unless a and b point to the same type. Needs no typeof,
+// so it checks in every C version. Pointers, since C has no == for structs
+#define TYPE_EQUAL(a, b)    NIL_EVAL((a) = (b))
+#define IS_TYPE(T, x)       TYPE_EQUAL((T*)0, &(x))
+
+// x, diagnosed (pointer type mismatch) unless it points to the same type as ref. Only x is evaluated,
+// so it goes straight where x is used, no comma operator needed
+#define TYPE_CHECKED(ref, x) (1 ? (x) : (ref))
+
+////////////////////////////////////////////////////////////////
+//
+// Language level
+//
+
+#if defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
+#   define DOT_HAS_C11 1
+#else
+#   define DOT_HAS_C11 0
+#endif
+
+// __typeof__ works in every -std mode (C23 included) on GCC/Clang, on TinyCC and on MSVC 19.39+
+#if defined(DOT_NO_TYPEOF)
+#   define DOT_HAS_TYPEOF 0
+#elif DOT_COMPILER_CLANG || DOT_COMPILER_GCC || defined(__TINYC__) || (DOT_COMPILER_MSVC && _MSC_VER >= 1939)
+#   define DOT_HAS_TYPEOF 1
+#   define DOT__TYPEOF(x)   __typeof__(x)
+#else
+#   define DOT_HAS_TYPEOF 0
+#endif
+
+#if DOT_HAS_TYPEOF
+#   define cast_typeof(x)   (DOT__TYPEOF(x))
+#else
+#   define cast_typeof(x)
+#endif
 
 ////////////////////////////////////////////////////////////////
 //
 // Static Debug
 
 // (jd) DOT_STATIC_ASSERT_EXPR is used as a compile time assert expression. Can be composed with other expressions
-# if defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
+#if DOT_HAS_C11
 #   define DOT_STATIC_ASSERT(cond, ...)         _Static_assert(cond, "" __VA_ARGS__)
 #   define DOT_STATIC_ASSERT_EXPR(cond, ...)    (0 * sizeof(struct { DOT_STATIC_ASSERT(cond, __VA_ARGS__); char _dummy; }))
-# else
+#else
 #   define DOT_STATIC_ASSERT(cond, ...)         typedef int DOT_CONCAT(DOT_STATIC_ASSERT, __COUNTER__) [(cond) ? 1 : -1]
 #   define DOT_STATIC_ASSERT_EXPR(cond, ...)    (0 * sizeof(char[(cond) ? 1 : -1]))
-# endif
-#define DOT_STATIC_ASSERT_LITERAL_LEN(s, n) DOT_STATIC_ASSERT_EXPR(sizeof(s) - 1 == (n), "string literal length is not " #n)
-#if defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
-#   define DOT_STATIC_ASSERT_TYPE(x, T, ...) DOT_STATIC_ASSERT_EXPR(_Generic((x), T: 1, default: 0), __VA_ARGS__)
-#elif DOT_COMPILER_CLANG || DOT_COMPILER_GCC
-#   define DOT_STATIC_ASSERT_TYPE(x, T, ...) DOT_STATIC_ASSERT_EXPR(__builtin_types_compatible_p(TYPEOF(x), T), __VA_ARGS__)
-#else
-#   define DOT_STATIC_ASSERT_TYPE(x, T, ...) 0
 #endif
+
+// For struct bodies, where only _Static_assert is allowed. Carries its own ';' so the whole
+// statement compiles out before C11
+#if DOT_HAS_C11
+#   define DOT_STATIC_ASSERT_IN_STRUCT(cond, ...)   _Static_assert(cond, "" __VA_ARGS__);
+#else
+#   define DOT_STATIC_ASSERT_IN_STRUCT(cond, ...)
+#endif
+
+#define DOT_STATIC_ASSERT_LITERAL_LEN(s, n) DOT_STATIC_ASSERT_EXPR(sizeof(s) - 1 == (n), "string literal length is not " #n)
 
 ////////////////////////////////////////////////////////////////
 //
@@ -178,6 +219,7 @@
 #define DOT_BIT(x)                  (1 << (x))
 #define DOT_BITS_MATCH(flags, mask) (((flags) & (mask)) == (mask))
 #define DOT_BITS_ANY(flags, mask)   (((flags) & (mask)) != 0)
+#define DOT_BITS_MULTIPLE(flags)    (((flags) & ((flags) - 1)) != 0)
 
 // (jd) NOTE: Should probably use something for code gen but whatever
 #define DOT_X_ENUM_ARG(prefix, v)           prefix##_##v,
@@ -273,7 +315,7 @@
 #define EACH_ENUM_VAL(type, it)             (type it = (type)0; it < type##_Count; it = (type)(it + 1))
 #define EACH_NON_ZERO_ENUM_VAL(type, it)    (type it = (type)1; it < type##_Count; it = (type)(it + 1))
 #define EACH_IN_RANGE(it, range)            (u64 it = (range).min; it < (range).max; it += 1)
-#define EACH_NODE(it, T, first)             (T *it = first; it != 0; it = it->next)
+#define EACH_NODE(T, it, first)             (T *it = first; it != 0; it = it->next)
 
 ////////////////////////////////////////////////////////////////
 //
@@ -307,21 +349,27 @@
 #   define DOT_OFFSETOF(T, member)  ((usize)&(((T*)0)->member))
 #endif
 
+// DOT_ALIGNOF / DOT_OFFSETOF from an expression (ptr points at the struct) instead of a type name.
+// Without typeof: (1 ? 0 : ptr) is a null pointer of ptr's type, and the alignment of a size is at
+// most its lowest set bit, which over-aligns but never under-aligns
+#if DOT_HAS_TYPEOF
+#   define DOT_ALIGNOF_EXPR(x)              DOT_ALIGNOF(DOT__TYPEOF(x))
+#   define DOT_OFFSETOF_EXPR(ptr, member)   DOT_OFFSETOF(DOT__TYPEOF(*(ptr)), member)
+#else
+#   if DOT_COMPILER_CLANG || DOT_COMPILER_GCC
+#       define DOT_ALIGNOF_EXPR(x)          __alignof__(x)
+#   else
+#       define DOT_ALIGNOF_EXPR(x)          (sizeof(x) & (~sizeof(x) + 1))
+#   endif
+#   define DOT_OFFSETOF_EXPR(ptr, member)   ((usize)&((1 ? 0 : (ptr))->member))
+#endif
+
 #define DOT_CONTAINER_OF(ptr, type, member) ((type *)((u8 *)(ptr) - offsetof(type, member)))
 
 #if DOT_COMPILER_CLANG || DOT_COMPILER_GCC
-#   define TYPEOF(x)    __typeof__(x)
 #   define alignas(a)   __attribute((aligned(a)))
 #elif DOT_COMPILER_MSVC
 #   define alignas(a)   __declspec(align(a))
-#   if _MSC_VER >= 1939
-    // MSVC 19.39+ (VS 2022 17.9+) accepts __typeof__ in every C mode
-#   define TYPEOF(x)    __typeof__(x)
-#   else
-#   error "typeof is not supported on this compiler. Upgrade MSVC to 17.9+ or use GCC/Clang."
-#   endif
-#else
-#   error "typeof is not supported on this compiler. Upgrade MSVC to 17.9+ or use GCC/Clang."
 #endif
 
 #ifndef DOT_SWAP
@@ -363,6 +411,26 @@
 #   include <x86intrin.h>
 #endif
 
+internal inline u32
+u64_highest_set_bit(u64 x)
+{
+#if DOT_COMPILER_MSVC
+    unsigned long index = 0;
+    _BitScanReverse64(&index, x);
+    return(cast(u32)index);
+#elif DOT_COMPILER_CLANG || DOT_COMPILER_GCC
+    return(63 - cast(u32)__builtin_clzll(x));
+#else
+#   error "Bit scan not defined for this compiler."
+#endif
+}
+
+internal inline u64
+u64_next_pow2(u64 x)
+{
+    return(x <= 1 ? 1 : 1ull << (u64_highest_set_bit(x - 1) + 1));
+}
+
 ////////////////////////////////////////////////////////////////
 //
 // Atomics
@@ -388,143 +456,6 @@
 
 ////////////////////////////////////////////////////////////////
 //
-// Source location helper
-
-#define DEBUG_LOC_ARG   __FILE__, __LINE__
-#define DEBUG_LOC_FMT   "%s:%d"
-#define DOT_FILE_LINE   (__FILE__ ": " DOT_STR(__LINE__))
-
-////////////////////////////////////////////////////////////////
-//
-// Debug
-
-#if DOT_COMPILER_MSVC
-#   define DEBUG_BREAK __debugbreak()
-#elif DOT_COMPILER_GCC
-#   include <signal.h>
-#   define DEBUG_BREAK raise(SIGTRAP)
-#elif DOT_COMPILER_CLANG
-#   define DEBUG_BREAK __builtin_debugtrap()
-#else
-#   define DEBUG_BREAK ((void)0) // Fallback: no-op
-#endif
-
-// Defined in the os backends, used by DOT_ASSERT and DOT_ERROR
-internal void os_print_stacktrace(void);
-
-////////////////////////////////////////////////////////////////
-//
-// Debug utils
-
-typedef i32 DOT_LogLevelKind;
-enum
-{
-    DOT_LogLevelKind_Debug,
-    DOT_LogLevelKind_Warning,
-    DOT_LogLevelKind_Error,
-    DOT_LogLevelKind_Assert,
-    DOT_LogLevelKind_Count,
-};
-
-global const char *dot_log_level_kind_str[] = {
-    [DOT_LogLevelKind_Debug]   = "",
-    [DOT_LogLevelKind_Warning] = "Warning",
-    [DOT_LogLevelKind_Assert]  = "Assertion failed",
-    [DOT_LogLevelKind_Error]   = "Error",
-};
-DOT_STATIC_ASSERT(DOT_LogLevelKind_Count == DOT_ARRAY_COUNT(dot_log_level_kind_str));
-
-typedef struct DOT_PrintDebugParams{
-    DOT_LogLevelKind print_debug_kind;
-    const char *file;
-    u32 line;
-}DOT_PrintDebugParams;
-
-internal void dot_set_log_level(DOT_LogLevelKind log_level);
-
-#if DOT_COMPILER_MSVC
-#   include <sal.h>
-#   define DOT_PRINTF_LIKE(fmtpos, argpos)
-#   define DOT_PRINTF_STRING                _Printf_format_string_
-#elif DOT_COMPILER_GCC || DOT_COMPILER_CLANG
-#   define DOT_PRINTF_LIKE(fmtpos, argpos)  __attribute__((format(printf, fmtpos, argpos)))
-#   define DOT_PRINTF_STRING
-#else
-#   define DOT_PRINTF_LIKE(fmtpos, argpos)
-#   define DOT_PRINTF_STRING
-#endif
-
-// This causes -Wformat to tigger due to custom format specifiers %S %M %m :(
-// DOT_PRINTF_LIKE(4,5)
-internal void dot_print_debug_(DOT_LogLevelKind log_level, const char *file, u32 line,  /* DOT_PRINTF_STRING */ const char *fmt, ...);
-internal void dot_print(const char *fmt, ...);
-
-#define DOT_ERROR_FL(f, l, fmt, ...) \
-do{ \
-    dot_print_debug_(DOT_LogLevelKind_Error, f, l, fmt, ##__VA_ARGS__ ); \
-    os_print_stacktrace(); \
-    DEBUG_BREAK; \
-    abort(); \
-}while(0)
-
-#define DOT_ERROR(...)  DOT_ERROR_FL(__FILE__, __LINE__, __VA_ARGS__)
-#define DOT_TODO(msg)   DOT_ERROR("TODO: " msg)
-
-#if DOT_DEBUG
-#   define DOT_LOG_FL(f, l, ...)      dot_print_debug_(DOT_LogLevelKind_Debug, (f), (l), __VA_ARGS__)
-#   define DOT_WARNING_FL(f, l, ...)    dot_print_debug_(DOT_LogLevelKind_Warning, (f), (l), __VA_ARGS__)
-#   define DOT_ASSERT_FL(cond, f, l, fmt, ...) \
-    do { \
-        if(!(cond)){ \
-            dot_print_debug_(DOT_LogLevelKind_Assert, f, l, "%s " fmt, #cond, ##__VA_ARGS__); \
-            os_print_stacktrace(); \
-            DEBUG_BREAK; \
-        } \
-    } while(0)
-
-#   define DOT_LOG(...)           DOT_LOG_FL(__FILE__, __LINE__,  __VA_ARGS__)
-#   define DOT_WARNING(...)         DOT_WARNING_FL(__FILE__, __LINE__,  __VA_ARGS__)
-#   define DOT_ASSERT(cond, ...)    DOT_ASSERT_FL(cond, __FILE__, __LINE__, "" __VA_ARGS__)
-#else
-#   define DOT_LOG_FL(f, l, ...)          do{ DOT_UNUSED(f, l); }while(0)
-#   define DOT_WARNING_FL(f, l, ...)        do{ DOT_UNUSED(f, l); }while(0)
-#   define DOT_ASSERT_FL(cond, f, l, ...)   do{ DOT_UNUSED(cond, f, l); }while(0)
-
-#   define DOT_LOG(...)                   do{ DOT_UNUSED(__VA_ARGS__); }while(0)
-#   define DOT_WARNING(...)                 do{ DOT_UNUSED(__VA_ARGS__); }while(0)
-#   define DOT_ASSERT(cond, ...)            do{ DOT_UNUSED(cond); }while(0)
-#endif // !DOT_DEBUG
-
-////////////////////////////////////////////////////////////////
-//
-// Removalble debug field names
-
-internal void dot_debug_name_set(i64 capacity, char *ptr, String8 src);
-
-typedef struct DOT_DebugName16{
-    char buff[16];
-}DOT_DebugName16;
-
-typedef struct DOT_DebugName8{
-    char buff[8];
-}DOT_DebugName;
-
-#if DOT_DEBUG
-#   define DOT_DebugName32(field)           DOT_DebugName32 field;
-#   define DOT_DebugName16(field)           DOT_DebugName16 field;
-#   define DOT_DebugName8(field)            DOT_DebugName8 field;
-#   define DOT_DebugNameSet(field, str8)    dot_debug_name_set(sizeof(field.buff), field.buff, str8)
-#   define DOT_DebugNameGet(field)          string8_from_cstring((field).buff)
-#else
-#   define DOT_DebugName32(field)
-#   define DOT_DebugName16(field)
-#   define DOT_DebugName8(field)
-#   define DOT_DebugNameSet(buff, str8)     (void) str8
-#   define DOT_DebugNameGet(field)          ((String8){0})
-#endif
-
-////////////////////////////////////////////////////////////////
-//
 // C static init
 
 #if DOT_COMPILER_MSVC
@@ -541,38 +472,53 @@ typedef struct DOT_DebugName8{
 
 ////////////////////////////////////////////////////////////////
 //
-// Custom section
+// Sections: one linker section per registered type, named dot_sec_<T>
+//
+// Windows (MSVC link.exe) needs /INCREMENTAL:NO: incremental linking pads the $a/$m/$z
+// contributions with zeros, which breaks iteration. nob passes it, lld-link never links
+// incrementally. Debug builds check for the padding on every SECTION_FOREACH
+
+#define LINKER_SECTION_NAME(T) DOT_CONCAT(dot_sec_, T)
+#define LINKER_SECTION_SUFIX(T, sufix)  DOT_STR(DOT_CONCAT(LINKER_SECTION_NAME(T), sufix))
 
 #if DOT_OS_WINDOWS
-// For some reason #name "$a" doesn't work with __declspec(allocate)
-#   define SECTION_NAME_JOIN(a, b) DOT_STR(a##b)
-#   define SECTION_DECLARE(T, name) \
+#   define LINKER_SECTION_DECLARE(T) \
         DOT_STATIC_ASSERT(sizeof(T) % 16 == 0, "T must be 16-byte sized for section iteration to stay aligned, add alignas(16) to T"); \
-        __pragma(data_seg(#name "$a")) \
-        __pragma(data_seg(#name "$m")) \
-        __pragma(data_seg(#name "$z")) \
+        __pragma(data_seg(LINKER_SECTION_SUFIX(T, $a))) \
+        __pragma(data_seg(LINKER_SECTION_SUFIX(T, $m))) \
+        __pragma(data_seg(LINKER_SECTION_SUFIX(T, $z))) \
         __pragma(data_seg()) \
-        __pragma(comment(linker, "/merge:" #name "=.data")) \
-        __declspec(allocate(SECTION_NAME_JOIN(name, $a))) static T DOT_CONCAT(__dot_section_begin_, name) = {0}; \
-        __declspec(allocate(SECTION_NAME_JOIN(name, $z))) static T DOT_CONCAT(__dot_section_end_, name) = {0}; \
-        static T *__start_##name = &DOT_CONCAT(__dot_section_begin_, name) + 1; \
-        static T *__stop_##name  = &DOT_CONCAT(__dot_section_end_, name)
+        __pragma(comment(linker, "/merge:" LINKER_SECTION_SUFIX(T, ) "=.data")) \
+        __declspec(selectany) __declspec(allocate(LINKER_SECTION_SUFIX(T, $a))) T DOT_CONCAT(dot_sec_begin_, T) = {0}; \
+        __declspec(selectany) __declspec(allocate(LINKER_SECTION_SUFIX(T, $z))) T DOT_CONCAT(dot_sec_end_,   T) = {0}
+
+#   define LINKER_SECTION_BEGIN(T)  (&DOT_CONCAT(dot_sec_begin_, T) + 1)
+#   define LINKER_SECTION_END(T)    (&DOT_CONCAT(dot_sec_end_, T))
 
 #   if DOT_COMPILER_MSVC
-#       define SECTION_ITEM(name)   __declspec(allocate(SECTION_NAME_JOIN(name, $m)))
+#       define LINKER_SECTION_ITEM(T)  __declspec(allocate(LINKER_SECTION_SUFIX(T, $m))) static T
 #   else
-#       define SECTION_ITEM(name)   __declspec(allocate(SECTION_NAME_JOIN(name, $m))) __attribute__((no_sanitize("address"), used))
+#       define LINKER_SECTION_ITEM(T)  __declspec(allocate(LINKER_SECTION_SUFIX(T, $m))) __attribute__((no_sanitize("address"), used)) static T
 #   endif
 #else
-#   define SECTION_DECLARE(T, name) \
+#   define LINKER_SECTION_DECLARE(T) \
         DOT_STATIC_ASSERT(sizeof(T) % 16 == 0, "T must be 16-byte sized for section iteration to stay aligned, add alignas(16) to T"); \
-        extern T __start_##name[] __attribute__((weak)), __stop_##name[] __attribute__((weak))
+        extern T DOT_CONCAT(__start_, LINKER_SECTION_NAME(T))[] __attribute__((weak)), DOT_CONCAT(__stop_, LINKER_SECTION_NAME(T))[] __attribute__((weak))
 
-#   define SECTION_ITEM(name)   __attribute__((no_sanitize("address"), used, retain, section(#name)))
+#   define LINKER_SECTION_BEGIN(T)  DOT_CONCAT(__start_, LINKER_SECTION_NAME(T))
+#   define LINKER_SECTION_END(T)    DOT_CONCAT(__stop_,  LINKER_SECTION_NAME(T))
+
+#   define LINKER_SECTION_ITEM(T)  __attribute__((no_sanitize("address"), used, retain, section(LINKER_SECTION_SUFIX(T, )))) static T
 #endif
 
-#define REGISTER_IN_SECTION(name, type, symbol, ...)    SECTION_ITEM(name) static const type symbol = (type){ __VA_ARGS__ }
-#define EACH_SECTION_ITEM(section_name, T, it)          (T *it = __start_##section_name; (it) < __stop_##section_name; (it)++)
-#define SECTION_COUNT(section_name)                     cast(u64)(__stop_##section_name - __start_##section_name)
+#if DOT_OS_WINDOWS && DOT_DEBUG
+internal void *dot_section_padding_check_(void *begin, void *end, u64 item_size, char const *section_name);
+#   define LINKER_SECTION_BEGIN_CHECKED(T)  (cast(T*)dot_section_padding_check_(LINKER_SECTION_BEGIN(T), LINKER_SECTION_END(T), sizeof(T), LINKER_SECTION_SUFIX(T, )))
+#else
+#   define LINKER_SECTION_BEGIN_CHECKED(T)  LINKER_SECTION_BEGIN(T)
+#endif
+
+#define EACH_LINKER_SECTION_ITEM(T, it)  (T *it = LINKER_SECTION_BEGIN_CHECKED(T); it < LINKER_SECTION_END(T); ++it)
+#define LINKER_SECTION_COUNT(T)        cast(u64)(LINKER_SECTION_END(T) - LINKER_SECTION_BEGIN(T))
 
 #endif // !DOT_H

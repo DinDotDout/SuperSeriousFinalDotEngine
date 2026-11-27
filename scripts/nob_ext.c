@@ -448,9 +448,17 @@ typedef struct
     bool quiet;
 }Source;
 
+typedef enum
+{
+    ExeKind_Program,
+    ExeKind_SharedLib, // linked to a temp name and renamed into place, so a running host never loads half a file
+}ExeKind;
+
 typedef struct
 {
     const char *name;
+    ExeKind kind;
+    const char *import_lib; // Windows only: import library of the exe a shared lib links against
     const char *out_dir;
     const char *obj_dir;
     Source sources[STR_LIST_MAX];
@@ -510,6 +518,8 @@ append_compile_flags(Nob_Cmd *cmd, const Target *target, const Exe *exe, bool wa
         }
         if(target->os == OsKind_Windows){
             append_clang_windows_flags(cmd, target, false);
+        }else if(exe->kind == ExeKind_SharedLib){
+            nob_cmd_append(cmd, "-fPIC");
         }
     }break;
     case CompilerKind_Count: NOB_UNREACHABLE("CompilerKind_Count");
@@ -528,13 +538,24 @@ append_compile_flags(Nob_Cmd *cmd, const Target *target, const Exe *exe, bool wa
 static void
 append_link_flags(Nob_Cmd *cmd, const Target *target, const Exe *exe, const char *exe_path)
 {
+    bool shared = exe->kind == ExeKind_SharedLib;
     switch(target->compiler){
     case CompilerKind_Msvc:{
         nob_cmd_append(cmd, "/nologo", nob_temp_sprintf("/Fe:%s", exe_path));
+        if(shared){
+            nob_cmd_append(cmd, "/LD");
+        }
         if(target->opt != OptimizationLevelKind_Final){
             nob_cmd_append(cmd, "/Zi");
         }
         nob_cmd_append(cmd, "/link"); // everything after this goes to link.exe, keep it last
+        if(shared){
+            // A debugger keeps the loaded module's pdb open, so every build writes a new one
+            nob_cmd_append(cmd, nob_temp_sprintf("/PDB:%s%s_%llu.pdb", exe->out_dir, exe->name, (unsigned long long)time(NULL)));
+        }
+        if(exe->import_lib){
+            nob_cmd_append(cmd, exe->import_lib);
+        }
         append_list(cmd, "%s", &exe->compiler[target->compiler].link_flags);
         append_list(cmd, "%s.lib", &exe->os[target->os].libs);
         for(size_t i = 0; i < NOB_ARRAY_LEN(exe->prebuilts) && exe->prebuilts[i]; i++){
@@ -544,6 +565,15 @@ append_link_flags(Nob_Cmd *cmd, const Target *target, const Exe *exe, const char
     case CompilerKind_Clang:{
         if(target->os == OsKind_Windows){
             append_clang_windows_flags(cmd, target, true);
+        }
+        if(shared){
+            nob_cmd_append(cmd, "-shared");
+            if(target->os != OsKind_Windows){
+                nob_cmd_append(cmd, "-Wl,-Bsymbolic"); // the module's own symbols bind to itself, not to same-named host exports
+            }
+        }
+        if(exe->import_lib && target->os == OsKind_Windows){
+            nob_cmd_append(cmd, exe->import_lib);
         }
         append_list(cmd, "%s", &exe->compiler[target->compiler].link_flags);
         append_list(cmd, "-l%s", &exe->os[target->os].libs);
@@ -596,6 +626,18 @@ compile_object(Nob_Procs *procs, const Target *target, const Exe *exe, const cha
     return(nob_cmd_run(&cmd, .async = procs));
 }
 
+static const char *
+exe_output_path(const Target *target, const Exe *exe, const char *suffix)
+{
+    bool windows = target->os == OsKind_Windows;
+    switch(exe->kind){
+    case ExeKind_Program:   return(nob_temp_sprintf("%s%s%s%s", exe->out_dir, exe->name, suffix, windows ? ".exe" : ""));
+    case ExeKind_SharedLib: return(windows ? nob_temp_sprintf("%s%s%s.dll", exe->out_dir, exe->name, suffix)
+                                           : nob_temp_sprintf("%slib%s%s.so", exe->out_dir, exe->name, suffix));
+    }
+    NOB_UNREACHABLE("ExeKind");
+}
+
 static bool
 exe_build(const Target *target, const Exe *exe)
 {
@@ -616,10 +658,18 @@ exe_build(const Target *target, const Exe *exe)
     }
     if(!nob_procs_flush(&procs)) return(false);
 
-    const char *exe_path = nob_temp_sprintf("%s%s%s", exe->out_dir, exe->name, target->os == OsKind_Windows ? ".exe" : "");
-    append_link_flags(&link, target, exe, exe_path);
+    const char *exe_path = exe_output_path(target, exe, "");
+    if(exe->kind == ExeKind_Program){
+        append_link_flags(&link, target, exe, exe_path);
+        nob_log(NOB_INFO, "[*] Linking %s", exe_path);
+        return(nob_cmd_run(&link));
+    }
+
+    const char *temp_path = exe_output_path(target, exe, "_tmp");
+    append_link_flags(&link, target, exe, temp_path);
     nob_log(NOB_INFO, "[*] Linking %s", exe_path);
-    return(nob_cmd_run(&link));
+    if(!nob_cmd_run(&link)) return(false);
+    return(nob_rename(temp_path, exe_path));
 }
 
 ////////////////////////////////////////////////////////////////

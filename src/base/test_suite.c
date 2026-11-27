@@ -1,18 +1,11 @@
-internal inline void
-dot_test_suite_register(const DOT_Test *test)
-{
-    DOT_LOG("registering suite %s", test->name);
-    ARRAY_PUSH(g_dot_test_suites, *test);
-}
-
 internal inline b8
 dot_test_suites_print()
 {
-    dot_print("Total suites: %u\n", g_dot_test_suites.count);
+    dot_print("Total suites: %" PRIu64 "\n", LINKER_SECTION_COUNT(DOT_Test));
     b8 succeeded = true;
-    for(u32 i = 0; i < g_dot_test_suites.count; ++i){
-        const DOT_Test *test = &ARRAY_GET(g_dot_test_suites, i);
-        dot_print(" Suite name: %s at %s:%d\n", test->name, test->file, test->line);
+    for EACH_LINKER_SECTION_ITEM(DOT_Test, test){
+        SourceLocation location = SourceLocationGet(test->location);
+        dot_print(" Suite name: %s at %S:%u\n", test->name, location.file, location.line);
     }
     return succeeded;
 }
@@ -20,10 +13,9 @@ dot_test_suites_print()
 internal inline b8
 dot_test_suites_run()
 {
-    dot_print("Running %u Tests Suites\n", g_dot_test_suites.count);
+    dot_print("Running %" PRIu64 " Tests Suites\n", LINKER_SECTION_COUNT(DOT_Test));
     b8 succeeded = true;
-    for(u32 i = 0; i < g_dot_test_suites.count; ++i){
-        const DOT_Test *test = &ARRAY_GET(g_dot_test_suites, i);
+    for EACH_LINKER_SECTION_ITEM(DOT_Test, test){
         DOT_TestResults res = test->test_fn();
         dot_print("Test '%s' Succeeded %u/%u\n\n", test->name, res.passed, res.total_tests);
         if(res.passed != res.total_tests){

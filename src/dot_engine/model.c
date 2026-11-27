@@ -3,6 +3,8 @@
 
 DOT_SETTING(b32,"Bake", dot_g_bake_bc7_three_subsets, false);
 DOT_SETTING(b32,"Bake", dot_g_bake_report_bc5_quality, false);
+DOT_BOOT_SETTING(u32,"Bake", dot_g_bake_scratch_size_b, DOT_MB(128));  // per bake batch
+DOT_BOOT_SETTING(u32,"Bake", dot_g_bake_readback_size_b, DOT_MB(64));  // per bake batch
 
 ////////////////////////////////////////////////////////////////
 /// DOT_MODEL_BAKE_CONSTANTS
@@ -21,32 +23,43 @@ enum
     DOT_BC5_CHANNELS                  = 2,
     DOT_RGBA8_CHANNELS                = 4,
 
-    DOT_TEXTURE_BAKE_BC7_GROUP_BLOCKS = 4,
-    DOT_TEXTURE_BAKE_BC7_BATCH_BLOCKS = 65532,
-    DOT_TEXTURE_BAKE_BC5_GROUP_BLOCKS = 64,
-    DOT_TEXTURE_BAKE_BC5_BATCH_BLOCKS = 65535 * DOT_TEXTURE_BAKE_BC5_GROUP_BLOCKS,
+    DOT_TEXTURE_ENCODE_BC7_GROUP_BLOCKS    = 4,
+    DOT_TEXTURE_ENCODE_BC7_DISPATCH_BLOCKS = 65532,
+    DOT_TEXTURE_ENCODE_BC5_GROUP_BLOCKS    = 64,
+    DOT_TEXTURE_ENCODE_BC5_DISPATCH_BLOCKS = 65535 * DOT_TEXTURE_ENCODE_BC5_GROUP_BLOCKS,
 };
+
+global read_only String8 dot_model_cache_path = str8_lit("build/cache/");
 
 ////////////////////////////////////////////////////////////////
 /// DOT_MODEL_BAKE_TYPES
 
-// Hashed in front of a block's bytes, so identical bytes with a different layout never dedupe
-typedef struct DOT_ModelFileMeshKey
+typedef enum DOT_ModelFileDataKind
+{
+    DOT_ModelFileDataKind_None,
+    DOT_ModelFileDataKind_Mesh,
+    DOT_ModelFileDataKind_Texture,
+    DOT_ModelFileDataKind_Count,
+}DOT_ModelFileDataKind;
+
+// Seeds the content hash of a mesh's or texture's data, so identical bytes with a different layout
+// never share a file offset
+typedef struct DOT_ModelFileMeshHashSeed
 {
     u32 kind;
     u32 index_count;
     u32 vertex_count;
     u32 has_tangents;
-}DOT_ModelFileMeshKey;
+}DOT_ModelFileMeshHashSeed;
 
-typedef struct DOT_ModelFileTextureKey
+typedef struct DOT_ModelFileTextureHashSeed
 {
     u32 kind;
     u32 width;
     u32 height;
     u32 format_kind;
     u32 mip_count;
-}DOT_ModelFileTextureKey;
+}DOT_ModelFileTextureHashSeed;
 
 // The header and tables of one .dotm, either read from the file or filled in by a bake
 typedef struct DOT_ModelFileTables
@@ -60,46 +73,46 @@ typedef struct DOT_ModelFileTables
 }DOT_ModelFileTables;
 
 // How materials sample a texture: Color picks sRGB, Normal-only picks BC5, everything else BC7
-typedef u32 DOT_ModelBakeTextureUse;
+typedef u32 DOT_ModelBakeTextureUseFlags;
 enum
 {
-    DOT_ModelBakeTextureUse_Color  = 1 << 0,
-    DOT_ModelBakeTextureUse_Normal = 1 << 1,
-    DOT_ModelBakeTextureUse_Data   = 1 << 2,
+    DOT_ModelBakeTextureUseBit_Color  = 1 << 0,
+    DOT_ModelBakeTextureUseBit_Normal = 1 << 1,
+    DOT_ModelBakeTextureUseBit_Data   = 1 << 2,
 };
 
-// Where each unique block was written in the .dotm, keyed by its hash. Open addressing with a
-// capacity fixed before baking, so it never allocates inside the bake's temp regions
-typedef struct DOT_BlockTableEntry
+// The mesh and texture data already written to the .dotm being baked: content hash -> file offset.
+// Open addressing with a capacity fixed before baking, so it never allocates inside the bake's temp regions
+typedef struct DOT_ModelFileWrittenDataEntry
 {
-    Hash128 hash;
-    u64     file_offset;
+    Hash128 data_hash;
+    u64     data_offset;
     bool    occupied;
-}DOT_BlockTableEntry;
+}DOT_ModelFileWrittenDataEntry;
 
-typedef struct DOT_BlockTable
+typedef struct DOT_ModelFileWrittenData
 {
-    DOT_BlockTableEntry *entries;
-    u64                  capacity;
-    u64                  deduped_bytes;
-}DOT_BlockTable;
+    DOT_ModelFileWrittenDataEntry *entries;
+    u64                            capacity;
+    u64                            reused_bytes;
+}DOT_ModelFileWrittenData;
 
-// Compute pipelines for baking textures: mip generation and the BC7/BC5 encoders. The memory
-// they work in comes from the renderer's upload, frame, scratch and readback heaps
-typedef struct DOT_TextureBakePipelines
+// Compute pipelines for encoding textures: mip generation and the BC7/BC5 encoders. The memory
+// they work in comes from the renderer's upload and frame heaps and the bake batch's scratch and readback arenas
+typedef struct DOT_TextureEncodePipelines
 {
-    bool        ready;
-    RB_Pipeline bc7_try_mode_456;
-    RB_Pipeline bc7_try_mode_137;
-    RB_Pipeline bc7_try_mode_02;
-    RB_Pipeline bc7_encode_block;
-    RB_Pipeline bc5_encode;
-    RB_Pipeline mip_downsample;
-}DOT_TextureBakePipelines;
+    bool        compress;
+    RN_Pipeline bc7_try_mode_456;
+    RN_Pipeline bc7_try_mode_137;
+    RN_Pipeline bc7_try_mode_02;
+    RN_Pipeline bc7_encode_block;
+    RN_Pipeline bc5_encode;
+    RN_Pipeline mip_downsample;
+}DOT_TextureEncodePipelines;
 
-// One texture's mip chain as the encoders see it: per-mip sizes and block counts, where each
-// mip's pixels live in GPU scratch, and the readback span the encoded blocks land in
-typedef struct DOT_TextureBakeLayout
+// One texture's mip chain as the encoders see it: per-mip sizes and BC block counts, where each
+// mip's pixels live in GPU scratch, and the readback span the final mip data lands in
+typedef struct DOT_TextureEncodeLayout
 {
     u32           mip_width[DOT_MODEL_FILE_MAX_MIPS];
     u32           mip_height[DOT_MODEL_FILE_MAX_MIPS];
@@ -110,49 +123,53 @@ typedef struct DOT_TextureBakeLayout
     u64           total_blocks;
     i64           pixels_size;
     RB_CpuGpuSpan readback;
-}DOT_TextureBakeLayout;
+}DOT_TextureEncodeLayout;
 
-// One pass of the BC7 encoder: which entry point, which mode it tries, and how many blocks one
+// One pass of the BC7 encoder: which entry point, which mode it tries, and how many BC blocks one
 // thread group covers
-typedef struct DOT_TextureBakeBC7Pass
+typedef struct DOT_TextureEncodeBC7Pass
 {
-    RB_Pipeline pipeline;
+    RN_Pipeline pipeline;
     u32         mode_id;
     u32         blocks_per_group;
-}DOT_TextureBakeBC7Pass;
+}DOT_TextureEncodeBC7Pass;
 
-// A texture whose encode is recorded in the upload batch but not read back yet: its file table entry
-// and the readback memory its encoded blocks land in once the batch is flushed
-typedef struct DOT_TextureBakePending
+// A texture recorded into a bake batch: its index in the bake's texture table, and the readback
+// memory its final mip data lands in once the batch's GPU work is done
+typedef struct DOT_BakeBatchTexture
 {
-    DOT_ModelFileTexture *out;
-    u8                   *blocks;
-}DOT_TextureBakePending;
+    u32  texture_index;
+    u8  *readback_data;
+}DOT_BakeBatchTexture;
 
-// The textures recorded into one upload batch, and the timeline point that batch signals once it
-// was submitted. One per renderer transient buffer, used in turn
-typedef struct DOT_TextureBakeBatch
+// GPU work recorded into one upload submit, the asset cache's scratch and readback arenas it works
+// in, and the timeline point that submit signals. A bake uses DOT_BAKE_BATCH_COUNT of them in turn,
+// so one is recorded while the other runs on the GPU
+typedef struct DOT_BakeBatch
 {
-    DOT_TextureBakePending *pending;
-    u32                     pending_count;
-    bool                    in_flight;
-    RB_TimelinePoint        submitted;
-}DOT_TextureBakeBatch;
+    RB_GpuArena          *scratch;
+    RB_GpuArena          *readback;
+    DOT_BakeBatchTexture *textures;
+    u32                   texture_count;
+    bool                  submitted;
+    RB_TimelinePoint      completion;
+}DOT_BakeBatch;
 
-// Everything one model bake works with: the .dotm being written, where the next block goes, the
-// blocks already in it, the texture batches on the GPU, and the cache that receives each GPU
-// resource as it's baked
+// Everything one model bake works with: the .dotm being written, where the next data goes, the
+// data already in it, the texture table the batches fill in, the batches themselves, and the cache
+// that receives each GPU resource as it's baked
 typedef struct DOT_ModelBakeCtx
 {
-    Arena                    *arena;
-    DOT_AssetCache           *cache;
-    DOT_TextureBakePipelines  textures;
-    DOT_TextureBakeBatch      batches[RN_TRANSIENT_BUFFER_COUNT];
-    u32                       recording;
-    OS_File                   file;
-    bool                      file_ok;
-    u64                       file_cursor;
-    DOT_BlockTable            blocks;
+    Arena                      *arena;
+    DOT_AssetCache             *cache;
+    DOT_ModelFileTexture       *textures;
+    DOT_TextureEncodePipelines  texture_pipelines;
+    DOT_BakeBatch               batches[DOT_BAKE_BATCH_COUNT];
+    u32                         recording_batch;
+    OS_File                     file;
+    bool                        file_ok;
+    u64                         file_cursor;
+    DOT_ModelFileWrittenData    written_data;
 }DOT_ModelBakeCtx;
 
 ////////////////////////////////////////////////////////////////
@@ -168,247 +185,6 @@ dot_model_sampler_anisotropy(RB_SamplerDesc *desc)
 {
     bool trilinear = desc->min_filter == RB_SamplerFilterKind_Linear && desc->mipmap_filter == RB_SamplerMipmapFilterKind_Linear;
     return(trilinear ? rn_g_max_anisotropy : 1.0f);
-}
-
-internal RB_GpuAddress
-dot_model_upload(RN_RenderCtx *renderer, void *data, i64 size)
-{
-    RB_GpuAddress addr = rn_data_alloc(renderer, size);
-    rn_upload_memory(renderer, addr, data, size);
-    return(addr);
-}
-
-internal DOT_Model
-dot_model_from_gltf(DOT_AssetCache *cache, const cgltf_data *gltf_data, String8 gltf_path)
-{
-    RN_RenderCtx *renderer = cache->renderer;
-    DOT_ASSERT(gltf_data->scene, "No default scene");
-    DOT_ASSERT(gltf_data->textures_count <= U32_MAX);
-    DOT_ASSERT(gltf_data->samplers_count <= U32_MAX);
-
-    Scratch s = scratch_begin(0,0);
-
-    DOT_Model model = {0};
-
-    // Indexed by image (materials resolve textures through cgltf_image_index).
-    model.texture_count = cast(u32)gltf_data->images_count;
-    model.textures       = PUSH_ARRAY(renderer->permanent_arena, RB_Texture, model.texture_count);
-    u32 *texture_slots   = PUSH_ARRAY(s.arena, u32, model.texture_count);
-
-    // One submesh per primitive of the root scene's nodes (the loop below), not one per node.
-    u64 primitive_count = 0;
-    for(cgltf_size ri = 0; ri < gltf_data->scene->nodes_count; ++ri){
-        cgltf_mesh *mesh = gltf_data->scene->nodes[ri]->mesh;
-        primitive_count += mesh ? mesh->primitives_count : 0;
-    }
-    model.sub_mesh_draw = PUSH_ARRAY(renderer->permanent_arena, DOT_Submesh, primitive_count);
-
-    String8 folder = string8_chop_last_slash(gltf_path);
-    String8 model_name = string8_skip_last_slash(gltf_path);
-    for(i64 c = 0; c < model_name.size; ++c){
-        if(model_name.str[c] == '.'){ model_name.size = c; break; }
-    }
-
-    // (jd) NOTE: For now we are going to assume that all images are on a separate path
-    for(u64 i = 0; i < gltf_data->images_count; ++i){
-        cgltf_image *image = &gltf_data->images[i];
-        String8 name = string8_format(s.arena, "%S:%llu", model_name, i);
-        String8 full_path = string8_format(s.arena, "%S/%s", folder, image->uri);
-        DOT_LOG("name: %S, image uri: %S", name, full_path);
-
-        DOT_PROFILE_BLOCK("Texture load"){
-            RN_BindlessTexture loaded = rn_texture_load_from_path(renderer, name, full_path, 0);
-            model.textures[i] = loaded.handle;
-            texture_slots[i]  = loaded.bindless_slot;
-        }
-    }
-
-    u32 *sampler_slots = PUSH_ARRAY(s.arena, u32, gltf_data->samplers_count);
-    for(u64 i = 0; i < gltf_data->samplers_count; ++i){
-        cgltf_sampler *sampler = &gltf_data->samplers[i];
-        String8 name = sampler->name ? string8_from_cstring(sampler->name) : str8("Default");
-
-        RB_SamplerDesc desc = {
-            .debug_name = name,
-            .mag_filter = sampler->mag_filter == cgltf_filter_type_linear
-                ? RB_SamplerFilterKind_Linear
-                : RB_SamplerFilterKind_Nearest,
-        };
-
-        switch(sampler->min_filter){
-        case cgltf_filter_type_undefined:
-        case cgltf_filter_type_nearest:
-            desc.min_filter = RB_SamplerFilterKind_Nearest;
-        break;
-        case cgltf_filter_type_linear:
-            desc.min_filter = RB_SamplerFilterKind_Linear;
-        break;
-        case cgltf_filter_type_linear_mipmap_nearest:
-            desc.min_filter = RB_SamplerFilterKind_Linear;
-            desc.mipmap_filter = RB_SamplerMipmapFilterKind_Nearest;
-        break;
-        case cgltf_filter_type_linear_mipmap_linear:
-            desc.min_filter = RB_SamplerFilterKind_Linear;
-            desc.mipmap_filter = RB_SamplerMipmapFilterKind_Linear;
-        break;
-        case cgltf_filter_type_nearest_mipmap_nearest:
-            desc.min_filter = RB_SamplerFilterKind_Nearest;
-            desc.mipmap_filter = RB_SamplerMipmapFilterKind_Nearest;
-        break;
-        case cgltf_filter_type_nearest_mipmap_linear:
-            desc.min_filter = RB_SamplerFilterKind_Nearest;
-            desc.mipmap_filter = RB_SamplerMipmapFilterKind_Linear;
-        break;
-        }
-
-        switch(sampler->wrap_s){
-        case cgltf_wrap_mode_clamp_to_edge  : desc.address_mode_u = RB_SamplerAddressModeKind_ClampToEdge; break;
-        case cgltf_wrap_mode_mirrored_repeat: desc.address_mode_u = RB_SamplerAddressModeKind_MirroredRepeat; break;
-        case cgltf_wrap_mode_repeat         : desc.address_mode_u = RB_SamplerAddressModeKind_Repeat; break;
-        }
-        switch(sampler->wrap_t){
-        case cgltf_wrap_mode_clamp_to_edge  : desc.address_mode_v = RB_SamplerAddressModeKind_ClampToEdge; break;
-        case cgltf_wrap_mode_mirrored_repeat: desc.address_mode_v = RB_SamplerAddressModeKind_MirroredRepeat; break;
-        case cgltf_wrap_mode_repeat         : desc.address_mode_v = RB_SamplerAddressModeKind_Repeat; break;
-        }
-
-        desc.max_anisotropy = dot_model_sampler_anisotropy(&desc);
-        sampler_slots[i] = rn_sampler_bindless_slot_create(renderer, &desc);
-    }
-
-    cgltf_scene *root_scene = gltf_data->scene;
-
-    rn_upload_begin(renderer);
-
-    DOT_PROFILE_BLOCK("Geometry and materials"){
-        for(cgltf_size ri = 0; ri < root_scene->nodes_count; ++ri){
-            cgltf_node *gltf_node = root_scene->nodes[ri];
-            if(gltf_node->mesh == NULL){
-                DOT_TODO("Handle camera / light nodes");
-                continue;
-            }
-
-            cgltf_mesh *gltf_mesh = gltf_node->mesh;
-
-            f32x4x4 node_transform;
-            cgltf_node_transform_world(gltf_node, cast(cgltf_float*)&node_transform);
-
-            for(u32 primitive_index = 0; primitive_index < gltf_mesh->primitives_count; ++primitive_index){
-                cgltf_primitive *primitive = &gltf_mesh->primitives[primitive_index];
-                const cgltf_accessor *index_accessor     = primitive->indices;
-                const cgltf_accessor *position_accessor  = cgltf_find_accessor(primitive, cgltf_attribute_type_position, 0);
-                const cgltf_accessor *tangent_accessor   = cgltf_find_accessor(primitive, cgltf_attribute_type_tangent, 0);
-                const cgltf_accessor *normal_accessor    = cgltf_find_accessor(primitive, cgltf_attribute_type_normal, 0);
-                const cgltf_accessor *texcoord0_accessor = cgltf_find_accessor(primitive, cgltf_attribute_type_texcoord, 0);
-
-                DOT_ASSERT(index_accessor, "No index data found");
-                DOT_ASSERT(position_accessor, "No position data found");
-                DOT_ASSERT(normal_accessor, "No normal data found - fallback generation isn't implemented");
-                DOT_ASSERT(texcoord0_accessor, "No texcoord data found - fallback generation isn't implemented");
-
-                DOT_Submesh *sub_mesh = &model.sub_mesh_draw[model.sub_mesh_draw_count];
-                sub_mesh->transform = node_transform;
-
-                DOT_ASSERT(index_accessor->count <= U32_MAX);
-                u32 index_count = cast(u32)index_accessor->count;
-                sub_mesh->index_count = index_count;
-
-                u32 *indices_u32 = PUSH_ARRAY(s.arena, u32, index_count);
-                cgltf_accessor_unpack_indices(index_accessor, indices_u32, sizeof(u32), index_count);
-                sub_mesh->index_addr = dot_model_upload(renderer, indices_u32, index_count*sizeof(u32));
-
-                u32 vertex_count = cast(u32)position_accessor->count;
-
-                f32x3 *positions = PUSH_ARRAY(s.arena, f32x3, vertex_count);
-                cgltf_accessor_unpack_floats(position_accessor, cast(f32 *)positions, vertex_count*3);
-                sub_mesh->position_addr = dot_model_upload(renderer, positions, cast(i64)(vertex_count*sizeof(f32x3)));
-
-                f32x3 *normals = PUSH_ARRAY(s.arena, f32x3, vertex_count);
-                cgltf_accessor_unpack_floats(normal_accessor, cast(f32*)normals, vertex_count*3);
-                sub_mesh->normal_addr = dot_model_upload(renderer, cast(f32 *)normals, cast(i64)(vertex_count*sizeof(f32x3)));
-
-                f32x2 *texcoords = PUSH_ARRAY(s.arena, f32x2, vertex_count);
-                cgltf_accessor_unpack_floats(texcoord0_accessor, cast(f32*)texcoords, vertex_count*2);
-                sub_mesh->texcoord_addr = dot_model_upload(renderer, texcoords, cast(i64)(vertex_count*sizeof(f32x2)));
-
-                if(tangent_accessor){
-                    f32x4 *tangents = PUSH_ARRAY(s.arena, f32x4, vertex_count);
-                    cgltf_accessor_unpack_floats(tangent_accessor, cast(f32*)tangents, vertex_count*4);
-                    sub_mesh->tangent_addr = dot_model_upload(renderer, tangents, cast(i64)(vertex_count*sizeof(f32x4)));
-                }
-
-                // Build the material
-                DOT_MaterialGpu mat_gpu = {0};
-                mat_gpu.base_color_factor = v4(1,1,1,1);
-                mat_gpu.metallic_factor   = 1.0f;
-                mat_gpu.roughness_factor  = 1.0f;
-                mat_gpu.occlusion_factor  = 1.0f;
-
-                cgltf_material *gltf_material = primitive->material;
-                if(gltf_material && gltf_material->has_pbr_metallic_roughness){
-                    cgltf_pbr_metallic_roughness *pbr = &gltf_material->pbr_metallic_roughness;
-                    mat_gpu.base_color_factor = v4(pbr->base_color_factor[0], pbr->base_color_factor[1],
-                        pbr->base_color_factor[2], pbr->base_color_factor[3]);
-                    mat_gpu.metallic_factor  = pbr->metallic_factor;
-                    mat_gpu.roughness_factor = pbr->roughness_factor;
-
-                    if(pbr->base_color_texture.texture && pbr->base_color_texture.texture->image){
-                        u32 tex_i = cast(u32)cgltf_image_index(gltf_data, pbr->base_color_texture.texture->image);
-                        mat_gpu.tex_slots[DOT_PBRTextureKind_Diffuse] = texture_slots[tex_i];
-                        if(pbr->base_color_texture.texture->sampler){
-                            u32 samp_i = cast(u32)cgltf_sampler_index(gltf_data, pbr->base_color_texture.texture->sampler);
-                            mat_gpu.sampler_slots[DOT_PBRTextureKind_Diffuse] = sampler_slots[samp_i];
-                        }
-                        mat_gpu.flags |= DOT_MaterialFeatureBit_ColorTexture;
-                    }
-                }
-                if(gltf_material){
-                    cgltf_texture_view *emissive_view = &gltf_material->emissive_texture;
-                    mat_gpu.emissive_factor = v3(gltf_material->emissive_factor[0], gltf_material->emissive_factor[1], gltf_material->emissive_factor[2]);
-                    if(emissive_view->texture && emissive_view->texture->image){
-                        u32 tex_i = cast(u32)cgltf_image_index(gltf_data, emissive_view->texture->image);
-                        mat_gpu.tex_slots[DOT_PBRTextureKind_Emissive] = texture_slots[tex_i];
-                        if(emissive_view->texture->sampler){
-                            u32 samp_i = cast(u32)cgltf_sampler_index(gltf_data, emissive_view->texture->sampler);
-                            mat_gpu.sampler_slots[DOT_PBRTextureKind_Emissive] = sampler_slots[samp_i];
-                        }
-                        mat_gpu.flags |= DOT_MaterialFeatureBit_EmissiveTexture;
-                    }
-
-                    cgltf_texture_view *occlusion_view = &gltf_material->occlusion_texture;
-                    if(occlusion_view->texture && occlusion_view->texture->image){
-                        u32 tex_i = cast(u32)cgltf_image_index(gltf_data, occlusion_view->texture->image);
-                        mat_gpu.tex_slots[DOT_PBRTextureKind_Occlusion] = texture_slots[tex_i];
-                        if(occlusion_view->texture->sampler){
-                            u32 samp_i = cast(u32)cgltf_sampler_index(gltf_data, occlusion_view->texture->sampler);
-                            mat_gpu.sampler_slots[DOT_PBRTextureKind_Occlusion] = sampler_slots[samp_i];
-                        }
-                        mat_gpu.occlusion_factor = occlusion_view->scale;
-                        mat_gpu.flags |= DOT_MaterialFeatureBit_OcclusionTexture;
-                    }
-
-                    cgltf_texture_view *normal_view = &gltf_material->normal_texture;
-                    if(normal_view->texture && normal_view->texture->image){
-                        u32 tex_i = cast(u32)cgltf_image_index(gltf_data, normal_view->texture->image);
-                        mat_gpu.tex_slots[DOT_PBRTextureKind_Normal] = texture_slots[tex_i];
-                        if(normal_view->texture->sampler){
-                            u32 samp_i = cast(u32)cgltf_sampler_index(gltf_data, normal_view->texture->sampler);
-                            mat_gpu.sampler_slots[DOT_PBRTextureKind_Normal] = sampler_slots[samp_i];
-                        }
-                        mat_gpu.flags |= DOT_MaterialFeatureBit_NormalTexture;
-                    }
-                }
-
-                sub_mesh->material_addr = dot_model_upload(renderer, &mat_gpu, sizeof(mat_gpu));
-                model.sub_mesh_draw_count += 1;
-            }
-        }
-    }
-
-    DOT_PROFILE_BLOCK("Geometry upload submit"){ rn_upload_end(renderer); }
-
-    scratch_end(s);
-    return(model);
 }
 
 internal cgltf_data *
@@ -448,79 +224,61 @@ dot_gltf_load_from_path(Arena *arena, String8 path)
 	return(gltf_data);
 }
 
-internal DOT_Model
-dot_model_load_from_path(DOT_AssetCache *cache, String8 path)
-{
-    Scratch s = scratch_begin(0,0);
-    cgltf_data *gltf = dot_gltf_load_from_path(s.arena, path);
-    DOT_Model model = {0};
-    if(gltf){
-        model = dot_model_from_gltf(cache, gltf, path);
-        // cgltf_free(gltf);
-    }
-    scratch_end(s);
-	return(model);
-}
-
 ////////////////////////////////////////////////////////////////
 /// DOT_MODEL_BAKE_FILE_FUNCTIONS
 
 internal String8
 dot_model_baked_path(Arena *arena, String8 source_path)
 {
-    String8 name = string8_skip_last_slash(source_path);
-    for(i64 c = 0; c < name.size; ++c){
-        if(name.str[c] == '.'){ name.size = c; break; }
-    }
     u64 path_hash = hash_fnv1a_u64(source_path.str, cast(u64)source_path.size);
-    return(string8_format(arena, "%s%S-%016" PRIx64 ".dotm", DOT_MODEL_CACHE_PATH, name, path_hash));
+    String8 file_name = string8_file_stem(source_path);
+    String8 baked_path = string8_format(arena, "%S%S-%016" PRIx64 ".dotm", dot_model_cache_path, file_name, path_hash);
+    return(baked_path);
 }
 
 internal u64
-dot_model_bake_place(u64 *cursor, u64 size, u64 align)
+dot_model_file_offset_push(u64 *cursor, u64 size, u64 align)
 {
     u64 offset = ALIGN_POW2(*cursor, align);
     *cursor = offset + size;
     return(offset);
 }
 
-internal DOT_BlockTable
-dot_block_table_create(Arena *arena, u64 max_blocks)
+internal DOT_ModelFileWrittenData
+dot_model_file_written_data_create(Arena *arena, u64 max_entries)
 {
-    DOT_BlockTable table = {0};
-    table.capacity = 1;
-    while(table.capacity < 2 * max_blocks + 1){
-        table.capacity <<= 1;
-    }
-    table.entries = PUSH_ARRAY(arena, DOT_BlockTableEntry, table.capacity);
-    return(table);
+    DOT_ModelFileWrittenData written = {0};
+    written.capacity = u64_next_pow2(2 * max_entries + 1);
+    written.entries  = PUSH_ARRAY(arena, DOT_ModelFileWrittenDataEntry, written.capacity);
+    return(written);
 }
 
 internal u64
-dot_model_bake_push_block(DOT_ModelBakeCtx *ctx, Hash128 hash, void const *data, u64 size)
+dot_model_file_write_or_reuse(DOT_ModelBakeCtx *ctx, Hash128 data_hash, void const *data, u64 size)
 {
-    DOT_BlockTable *table = &ctx->blocks;
-    u64 slot = hash.lo & (table->capacity - 1);
-    while(table->entries[slot].occupied){
-        DOT_BlockTableEntry *entry = &table->entries[slot];
-        if(entry->hash.lo == hash.lo && entry->hash.hi == hash.hi){
-            table->deduped_bytes += size;
-            return(entry->file_offset);
+    DOT_ModelFileWrittenData *written = &ctx->written_data;
+    u64 slot = data_hash.lo & (written->capacity - 1);
+    while(written->entries[slot].occupied){
+        DOT_ModelFileWrittenDataEntry *entry = &written->entries[slot];
+        if(entry->data_hash.lo == data_hash.lo && entry->data_hash.hi == data_hash.hi){
+            written->reused_bytes += size;
+            return(entry->data_offset);
         }
-        slot = (slot + 1) & (table->capacity - 1);
+        slot = (slot + 1) & (written->capacity - 1);
     }
-    u64 file_offset = dot_model_bake_place(&ctx->file_cursor, size, DOT_MODEL_FILE_ALIGN);
-    ctx->file_ok = ctx->file_ok && os_file_write_at(&ctx->file, file_offset, data, size);
-    table->entries[slot] = (DOT_BlockTableEntry){ .hash = hash, .file_offset = file_offset, .occupied = true };
-    return(file_offset);
+    u64 data_offset = dot_model_file_offset_push(&ctx->file_cursor, size, DOT_MODEL_FILE_ALIGN);
+    ctx->file_ok = ctx->file_ok && os_file_write_at(&ctx->file, data_offset, data, size);
+    written->entries[slot] = (DOT_ModelFileWrittenDataEntry){ .data_hash = data_hash, .data_offset = data_offset, .occupied = true };
+    return(data_offset);
 }
 
 ////////////////////////////////////////////////////////////////
-/// DOT_MODEL_BAKE_MESH_FUNCTIONS
+/// DOT_MESH_BAKE_FUNCTIONS
 
-internal bool
-dot_model_bake_mesh(DOT_ModelBakeCtx *ctx, cgltf_primitive *primitive, DOT_ModelFileMesh *out)
+internal DOT_ModelFileMesh
+dot_mesh_bake(DOT_ModelBakeCtx *ctx, cgltf_primitive *primitive)
 {
+    DOT_ModelFileMesh mesh = {0};
     const cgltf_accessor *index_accessor    = primitive->indices;
     const cgltf_accessor *position_accessor = cgltf_find_accessor(primitive, cgltf_attribute_type_position, 0);
     const cgltf_accessor *normal_accessor   = cgltf_find_accessor(primitive, cgltf_attribute_type_normal, 0);
@@ -528,72 +286,74 @@ dot_model_bake_mesh(DOT_ModelBakeCtx *ctx, cgltf_primitive *primitive, DOT_Model
     const cgltf_accessor *tangent_accessor  = cgltf_find_accessor(primitive, cgltf_attribute_type_tangent, 0);
     if(!index_accessor || !position_accessor || !normal_accessor || !texcoord_accessor){
         DOT_WARNING("Skipping primitive without indices, positions, normals or texcoords");
-        return(false);
+        return(mesh);
     }
     DOT_ASSERT(index_accessor->count <= U32_MAX && position_accessor->count <= U32_MAX);
 
     TempArena temp = temp_arena_start(ctx->arena);
     bool has_tangents = tangent_accessor != NULL;
-    out->index_count  = cast(u32)index_accessor->count;
-    out->vertex_count = cast(u32)position_accessor->count;
+    mesh.index_count  = cast(u32)index_accessor->count;
+    mesh.vertex_count = cast(u32)position_accessor->count;
 
     u64 cursor = 0;
-    out->index_offset    = dot_model_bake_place(&cursor, out->index_count  * sizeof(u32),   DOT_MODEL_FILE_ALIGN);
-    out->position_offset = dot_model_bake_place(&cursor, out->vertex_count * sizeof(f32x3), DOT_MODEL_FILE_ALIGN);
-    out->normal_offset   = dot_model_bake_place(&cursor, out->vertex_count * sizeof(f32x3), DOT_MODEL_FILE_ALIGN);
-    out->texcoord_offset = dot_model_bake_place(&cursor, out->vertex_count * sizeof(f32x2), DOT_MODEL_FILE_ALIGN);
+    mesh.index_offset    = dot_model_file_offset_push(&cursor, mesh.index_count  * sizeof(u32),   DOT_MODEL_FILE_ALIGN);
+    mesh.position_offset = dot_model_file_offset_push(&cursor, mesh.vertex_count * sizeof(f32x3), DOT_MODEL_FILE_ALIGN);
+    mesh.normal_offset   = dot_model_file_offset_push(&cursor, mesh.vertex_count * sizeof(f32x3), DOT_MODEL_FILE_ALIGN);
+    mesh.texcoord_offset = dot_model_file_offset_push(&cursor, mesh.vertex_count * sizeof(f32x2), DOT_MODEL_FILE_ALIGN);
     if(has_tangents){
-        out->tangent_offset = dot_model_bake_place(&cursor, out->vertex_count * sizeof(f32x4), DOT_MODEL_FILE_ALIGN);
+        mesh.tangent_offset = dot_model_file_offset_push(&cursor, mesh.vertex_count * sizeof(f32x4), DOT_MODEL_FILE_ALIGN);
     }
-    out->size = cursor;
+    mesh.data_size = cursor;
 
-    u8 *block = PUSH_ARRAY(temp.arena, u8, out->size);
-    cgltf_accessor_unpack_indices(index_accessor, block + out->index_offset, sizeof(u32), out->index_count);
-    cgltf_accessor_unpack_floats(position_accessor, cast(f32*)(block + out->position_offset), out->vertex_count * 3);
-    cgltf_accessor_unpack_floats(normal_accessor,   cast(f32*)(block + out->normal_offset),   out->vertex_count * 3);
-    cgltf_accessor_unpack_floats(texcoord_accessor, cast(f32*)(block + out->texcoord_offset), out->vertex_count * 2);
+    u8 *data = PUSH_ARRAY(temp.arena, u8, mesh.data_size);
+    cgltf_accessor_unpack_indices(index_accessor, data + mesh.index_offset, sizeof(u32), mesh.index_count);
+    cgltf_accessor_unpack_floats(position_accessor, cast(f32*)(data + mesh.position_offset), mesh.vertex_count * 3);
+    cgltf_accessor_unpack_floats(normal_accessor,   cast(f32*)(data + mesh.normal_offset),   mesh.vertex_count * 3);
+    cgltf_accessor_unpack_floats(texcoord_accessor, cast(f32*)(data + mesh.texcoord_offset), mesh.vertex_count * 2);
     if(has_tangents){
-        cgltf_accessor_unpack_floats(tangent_accessor, cast(f32*)(block + out->tangent_offset), out->vertex_count * 4);
+        cgltf_accessor_unpack_floats(tangent_accessor, cast(f32*)(data + mesh.tangent_offset), mesh.vertex_count * 4);
     }
 
-    DOT_ModelFileMeshKey key = { .kind = 1, .index_count = out->index_count, .vertex_count = out->vertex_count, .has_tangents = has_tangents };
-    out->hash   = hash_xxh3_128(block, out->size, hash_xxh3_u64(&key, sizeof(key)));
-    out->offset = dot_model_bake_push_block(ctx, out->hash, block, out->size);
-    if(!hm_get(&ctx->cache->meshes, out->hash)){
-        RB_CpuGpuSpan staging = rn_upload_reserve(ctx->cache->renderer, cast(i64)out->size);
-        MEMORY_COPY(staging.cpu, block, out->size);
-        dot_asset_cache_add_mesh(ctx->cache, out, staging);
+    DOT_ModelFileMeshHashSeed seed = { .kind = DOT_ModelFileDataKind_Mesh, .index_count = mesh.index_count, .vertex_count = mesh.vertex_count, .has_tangents = has_tangents };
+    u64 seed_hash    = hash_xxh3_u64(&seed, sizeof(seed));
+    mesh.data_hash   = hash_xxh3_128(data, mesh.data_size, seed_hash);
+    mesh.data_offset = dot_model_file_write_or_reuse(ctx, mesh.data_hash, data, mesh.data_size);
+    if(!hm_get(&ctx->cache->meshes, mesh.data_hash)){
+        RB_CpuGpuSpan staging = rn_upload_reserve(ctx->cache->renderer, cast(i64)mesh.data_size);
+        MEMORY_COPY(staging.cpu, data, mesh.data_size);
+        dot_asset_cache_add_mesh(ctx->cache, &mesh, staging);
     }
     temp_arena_restore(temp);
-    return(true);
+    return(mesh);
 }
 
 ////////////////////////////////////////////////////////////////
-/// DOT_TEXTURE_BAKE_FUNCTIONS
+/// DOT_TEXTURE_ENCODE_FUNCTIONS
 
-internal bool
-dot_texture_bake_pipelines_init(RN_RenderCtx *renderer, DOT_TextureBakePipelines *pipelines)
+internal void
+dot_texture_encode_pipelines_init(RN_RenderCtx *renderer, DOT_TextureEncodePipelines *pipelines, bool compress)
 {
-    String8 bc7_path = str8(RN_SHADER_PATH "bc7_encode.comp");
-    pipelines->bc7_try_mode_456 = rn_compute_pipeline_create(renderer, bc7_path, str8("TryMode456CS"));
-    pipelines->bc7_try_mode_137 = rn_compute_pipeline_create(renderer, bc7_path, str8("TryMode137CS"));
-    pipelines->bc7_try_mode_02  = rn_compute_pipeline_create(renderer, bc7_path, str8("TryMode02CS"));
-    pipelines->bc7_encode_block = rn_compute_pipeline_create(renderer, bc7_path, str8("EncodeBlockCS"));
-    pipelines->bc5_encode       = rn_compute_pipeline_create(renderer, str8(RN_SHADER_PATH "bc5_encode.comp"), (String8){0});
-    pipelines->mip_downsample   = rn_compute_pipeline_create(renderer, str8(RN_SHADER_PATH "mip_downsample.comp"), (String8){0});
-    pipelines->ready = RB_HANDLE_VALID(pipelines->bc7_try_mode_456) && RB_HANDLE_VALID(pipelines->bc7_try_mode_137)
-                    && RB_HANDLE_VALID(pipelines->bc7_try_mode_02)  && RB_HANDLE_VALID(pipelines->bc7_encode_block)
-                    && RB_HANDLE_VALID(pipelines->bc5_encode)       && RB_HANDLE_VALID(pipelines->mip_downsample);
-    if(!pipelines->ready){
-        DOT_WARNING("Could not create the BC encode pipelines, baking textures uncompressed");
+    pipelines->compress       = compress;
+    pipelines->mip_downsample = rn_engine_compute_pipeline_create(renderer, str8("mip_downsample.comp"), (String8){0});
+    DOT_ASSERT(RB_HANDLE_VALID(pipelines->mip_downsample), "Could not create the mip downsample pipeline");
+    if(!compress){
+        return;
     }
-    return(pipelines->ready);
+    String8 bc7_path = str8("bc7_encode.comp");
+    pipelines->bc7_try_mode_456 = rn_engine_compute_pipeline_create(renderer, bc7_path, str8("TryMode456CS"));
+    pipelines->bc7_try_mode_137 = rn_engine_compute_pipeline_create(renderer, bc7_path, str8("TryMode137CS"));
+    pipelines->bc7_try_mode_02  = rn_engine_compute_pipeline_create(renderer, bc7_path, str8("TryMode02CS"));
+    pipelines->bc7_encode_block = rn_engine_compute_pipeline_create(renderer, bc7_path, str8("EncodeBlockCS"));
+    pipelines->bc5_encode       = rn_engine_compute_pipeline_create(renderer, str8("bc5_encode.comp"), (String8){0});
+    DOT_ASSERT(RB_HANDLE_VALID(pipelines->bc7_try_mode_456) && RB_HANDLE_VALID(pipelines->bc7_try_mode_137)
+            && RB_HANDLE_VALID(pipelines->bc7_try_mode_02)  && RB_HANDLE_VALID(pipelines->bc7_encode_block)
+            && RB_HANDLE_VALID(pipelines->bc5_encode), "Could not create the BC encode pipelines");
 }
 
 internal void
-dot_texture_bake_pipelines_end(RN_RenderCtx *renderer, DOT_TextureBakePipelines *pipelines)
+dot_texture_encode_pipelines_end(RN_RenderCtx *renderer, DOT_TextureEncodePipelines *pipelines)
 {
-    RB_Pipeline handles[] = { pipelines->bc7_try_mode_456, pipelines->bc7_try_mode_137, pipelines->bc7_try_mode_02, pipelines->bc7_encode_block, pipelines->bc5_encode, pipelines->mip_downsample };
+    RN_Pipeline handles[] = { pipelines->bc7_try_mode_456, pipelines->bc7_try_mode_137, pipelines->bc7_try_mode_02, pipelines->bc7_encode_block, pipelines->bc5_encode, pipelines->mip_downsample };
     for EACH_INDEX(i, DOT_ARRAY_COUNT(handles)){
         if(RB_HANDLE_VALID(handles[i])){
             rn_pipeline_destroy(renderer, handles[i]);
@@ -602,7 +362,7 @@ dot_texture_bake_pipelines_end(RN_RenderCtx *renderer, DOT_TextureBakePipelines 
 }
 
 internal void
-dot_texture_bake_layout_compute(DOT_TextureBakeLayout *layout, int width, int height, u8 mip_count, DOT_ModelFileTexture *out)
+dot_texture_encode_layout_compute(DOT_TextureEncodeLayout *layout, int width, int height, u8 mip_count, bool compress, DOT_ModelFileTexture *out)
 {
     out->width     = cast(u32)width;
     out->height    = cast(u32)height;
@@ -615,42 +375,60 @@ dot_texture_bake_layout_compute(DOT_TextureBakeLayout *layout, int width, int he
         layout->mip_blocks[mip]      = layout->mip_blocks_x[mip] * ((layout->mip_height[mip] + 3) / 4);
         layout->mip_first_block[mip] = layout->total_blocks;
         layout->total_blocks  += layout->mip_blocks[mip];
-        layout->pixels_size   += ALIGN_POW2(cast(i64)layout->mip_width[mip] * layout->mip_height[mip] * DOT_RGBA8_CHANNELS, cast(i64)RB_GPU_ARENA_ALIGN);
-        out->mip_sizes[mip]   = cast(u64)layout->mip_blocks[mip] * DOT_BC_BLOCK_BYTES;
-        out->mip_offsets[mip] = dot_model_bake_place(&cursor, out->mip_sizes[mip], DOT_MODEL_FILE_ALIGN);
+        u64 pixel_bytes = cast(u64)layout->mip_width[mip] * layout->mip_height[mip] * DOT_RGBA8_CHANNELS;
+        layout->pixels_size   += ALIGN_POW2(cast(i64)pixel_bytes, cast(i64)RB_GPU_ARENA_ALIGN);
+        out->mip_sizes[mip]   = compress ? cast(u64)layout->mip_blocks[mip] * DOT_BC_BLOCK_BYTES : pixel_bytes;
+        out->mip_offsets[mip] = dot_model_file_offset_push(&cursor, out->mip_sizes[mip], DOT_MODEL_FILE_ALIGN);
     }
-    out->size = cursor;
+    out->data_size = cursor;
 }
 
 internal i64
-dot_texture_bake_bc7_candidates_size(DOT_TextureBakeLayout *layout)
+dot_texture_encode_bc7_candidates_size(DOT_TextureEncodeLayout *layout)
 {
-    return(cast(i64)(layout->total_blocks + DOT_TEXTURE_BAKE_BC7_GROUP_BLOCKS) * DOT_BC_BLOCK_BYTES);
+    return(cast(i64)(layout->total_blocks + DOT_TEXTURE_ENCODE_BC7_GROUP_BLOCKS) * DOT_BC_BLOCK_BYTES);
+}
+
+internal RB_GpuAddress
+dot_bake_batch_scratch_alloc(DOT_BakeBatch *batch, i64 size)
+{
+    RB_GpuRange range = rb_gpu_arena_reserve_atomic(batch->scratch, size).gpu;
+    DOT_ASSERT(range.gpu, "Bake scratch arena exhausted (%M bytes requested), raise dot_g_bake_scratch_size_b", size);
+    return(range.gpu);
+}
+
+internal RB_CpuGpuSpan
+dot_bake_batch_readback_reserve(DOT_BakeBatch *batch, i64 size)
+{
+    RB_CpuGpuSpan span = rb_gpu_arena_reserve_atomic(batch->readback, size);
+    DOT_ASSERT(span.cpu, "Bake readback arena exhausted (%M bytes requested), raise dot_g_bake_readback_size_b", size);
+    return(span);
 }
 
 internal void
-dot_texture_bake_upload(RN_RenderCtx *renderer, DOT_TextureBakeLayout *layout, u8 *rgba, u8 mip_count, u64 readback_size)
+dot_texture_encode_upload(RN_RenderCtx *renderer, DOT_BakeBatch *batch, DOT_TextureEncodeLayout *layout, u8 *rgba, u8 mip_count, u64 readback_size)
 {
     for(u32 mip = 0; mip < mip_count; ++mip){
         i64 level_size = cast(i64)layout->mip_width[mip] * layout->mip_height[mip] * DOT_RGBA8_CHANNELS;
-        layout->mip_pixels[mip] = rn_scratch_alloc(renderer, level_size);
+        layout->mip_pixels[mip] = dot_bake_batch_scratch_alloc(batch, level_size);
     }
     i64 mip0_size = cast(i64)layout->mip_width[0] * layout->mip_height[0] * DOT_RGBA8_CHANNELS;
     rn_upload_memory(renderer, layout->mip_pixels[0], rgba, mip0_size);
     rb_barrier(renderer->upload_cmd, RB_StageBit_Transfer, RB_AccessBit_TransferWrite, RB_StageBit_Compute, RB_AccessBit_ShaderRead);
 
-    layout->readback = rn_readback_reserve(renderer, cast(i64)readback_size);
+    layout->readback = dot_bake_batch_readback_reserve(batch, cast(i64)readback_size);
     MEMORY_ZERO(layout->readback.cpu, readback_size);
 }
 
 internal void
-dot_texture_bake_downsample(RN_RenderCtx *renderer, DOT_TextureBakePipelines *pipelines, DOT_TextureBakeLayout *layout, bool srgb, u8 mip_count)
+dot_texture_encode_downsample(RN_RenderCtx *renderer, DOT_TextureEncodePipelines *pipelines, DOT_TextureEncodeLayout *layout, RN_MipDownsampleKind kind, u8 mip_count)
 {
     if(mip_count <= 1){
         return;
     }
     RB_CommandBuffer cmd = renderer->upload_cmd;
-    rb_bind_pso(cmd, pipelines->mip_downsample);
+    RB_Pipeline mip_downsample = rn_pipeline_resolve(renderer, pipelines->mip_downsample);
+    rb_bind_pso(cmd, mip_downsample);
     for(u32 mip = 1; mip < mip_count; ++mip){
         RN_MipDownsampleRoot root = {0};
         root.src        = layout->mip_pixels[mip - 1];
@@ -659,7 +437,7 @@ dot_texture_bake_downsample(RN_RenderCtx *renderer, DOT_TextureBakePipelines *pi
         root.src_height = layout->mip_height[mip - 1];
         root.dst_width  = layout->mip_width[mip];
         root.dst_height = layout->mip_height[mip];
-        root.srgb       = srgb;
+        root.kind       = kind;
         u32 groups_x = (root.dst_width  + RN_MIP_DOWNSAMPLE_GROUP_DIM - 1) / RN_MIP_DOWNSAMPLE_GROUP_DIM;
         u32 groups_y = (root.dst_height + RN_MIP_DOWNSAMPLE_GROUP_DIM - 1) / RN_MIP_DOWNSAMPLE_GROUP_DIM;
         rb_dispatch(cmd, rn_frame_push(renderer, root).gpu, groups_x, groups_y, 1);
@@ -668,36 +446,38 @@ dot_texture_bake_downsample(RN_RenderCtx *renderer, DOT_TextureBakePipelines *pi
 }
 
 internal u8 *
-dot_texture_bake_bc7(RN_RenderCtx *renderer, DOT_TextureBakePipelines *pipelines, DOT_TextureBakeLayout *layout, u8 *rgba, bool srgb, DOT_ModelFileTexture *out)
+dot_texture_encode_bc7(RN_RenderCtx *renderer, DOT_BakeBatch *batch, DOT_TextureEncodePipelines *pipelines, DOT_TextureEncodeLayout *layout, u8 *rgba, RN_MipDownsampleKind kind, DOT_ModelFileTexture *out)
 {
     u8 mip_count     = cast(u8)out->mip_count;
-    out->format_kind = srgb ? RB_FormatKind_Bc7_Srgb : RB_FormatKind_Bc7_Unorm;
+    out->format_kind = kind == RN_MipDownsampleKind_Srgb ? RB_FormatKind_Bc7_Srgb : RB_FormatKind_Bc7_Unorm;
 
-    DOT_TextureBakeBC7Pass passes[7];
+    DOT_TextureEncodeBC7Pass passes[7];
     u32 pass_count = 0;
-    passes[pass_count++] = (DOT_TextureBakeBC7Pass){ pipelines->bc7_try_mode_456, 0, DOT_TEXTURE_BAKE_BC7_GROUP_BLOCKS };
-    passes[pass_count++] = (DOT_TextureBakeBC7Pass){ pipelines->bc7_try_mode_137, 1, 1 };
-    passes[pass_count++] = (DOT_TextureBakeBC7Pass){ pipelines->bc7_try_mode_137, 3, 1 };
-    passes[pass_count++] = (DOT_TextureBakeBC7Pass){ pipelines->bc7_try_mode_137, 7, 1 };
+    passes[pass_count++] = (DOT_TextureEncodeBC7Pass){ pipelines->bc7_try_mode_456, 0, DOT_TEXTURE_ENCODE_BC7_GROUP_BLOCKS };
+    passes[pass_count++] = (DOT_TextureEncodeBC7Pass){ pipelines->bc7_try_mode_137, 1, 1 };
+    passes[pass_count++] = (DOT_TextureEncodeBC7Pass){ pipelines->bc7_try_mode_137, 3, 1 };
+    passes[pass_count++] = (DOT_TextureEncodeBC7Pass){ pipelines->bc7_try_mode_137, 7, 1 };
     if(dot_g_bake_bc7_three_subsets){
-        passes[pass_count++] = (DOT_TextureBakeBC7Pass){ pipelines->bc7_try_mode_02, 0, 1 };
-        passes[pass_count++] = (DOT_TextureBakeBC7Pass){ pipelines->bc7_try_mode_02, 2, 1 };
+        passes[pass_count++] = (DOT_TextureEncodeBC7Pass){ pipelines->bc7_try_mode_02, 0, 1 };
+        passes[pass_count++] = (DOT_TextureEncodeBC7Pass){ pipelines->bc7_try_mode_02, 2, 1 };
     }
-    passes[pass_count++] = (DOT_TextureBakeBC7Pass){ pipelines->bc7_encode_block, 0, DOT_TEXTURE_BAKE_BC7_GROUP_BLOCKS };
+    passes[pass_count++] = (DOT_TextureEncodeBC7Pass){ pipelines->bc7_encode_block, 0, DOT_TEXTURE_ENCODE_BC7_GROUP_BLOCKS };
 
-    dot_texture_bake_upload(renderer, layout, rgba, mip_count, out->size);
-    RB_GpuAddress candidates = rn_scratch_alloc(renderer, dot_texture_bake_bc7_candidates_size(layout));
+    dot_texture_encode_upload(renderer, batch, layout, rgba, mip_count, out->data_size);
+    i64 candidates_size = dot_texture_encode_bc7_candidates_size(layout);
+    RB_GpuAddress candidates = dot_bake_batch_scratch_alloc(batch, candidates_size);
 
-    dot_texture_bake_downsample(renderer, pipelines, layout, srgb, mip_count);
+    dot_texture_encode_downsample(renderer, pipelines, layout, kind, mip_count);
     RB_CommandBuffer cmd = renderer->upload_cmd;
     for(u32 p = 0; p < pass_count; ++p){
-        DOT_TextureBakeBC7Pass pass = passes[p];
+        DOT_TextureEncodeBC7Pass pass = passes[p];
         bool last = p == pass_count - 1;
-        rb_bind_pso(cmd, pass.pipeline);
+        RB_Pipeline pass_pipeline = rn_pipeline_resolve(renderer, pass.pipeline);
+        rb_bind_pso(cmd, pass_pipeline);
         for(u32 mip = 0; mip < mip_count; ++mip){
             RB_GpuAddress mip_candidates = candidates + layout->mip_first_block[mip] * DOT_BC_BLOCK_BYTES;
-            for(u32 start = 0; start < layout->mip_blocks[mip]; start += DOT_TEXTURE_BAKE_BC7_BATCH_BLOCKS){
-                u32 batch_blocks = DOT_MIN(layout->mip_blocks[mip] - start, DOT_TEXTURE_BAKE_BC7_BATCH_BLOCKS);
+            for(u32 start = 0; start < layout->mip_blocks[mip]; start += DOT_TEXTURE_ENCODE_BC7_DISPATCH_BLOCKS){
+                u32 dispatch_blocks = DOT_MIN(layout->mip_blocks[mip] - start, DOT_TEXTURE_ENCODE_BC7_DISPATCH_BLOCKS);
                 RN_BC7EncodeRoot root = {0};
                 root.pixels           = layout->mip_pixels[mip];
                 root.in_buffer        = mip_candidates;
@@ -709,7 +489,7 @@ dot_texture_bake_bc7(RN_RenderCtx *renderer, DOT_TextureBakePipelines *pipelines
                 root.start_block_id   = start;
                 root.num_total_blocks = layout->mip_blocks[mip];
                 root.alpha_weight     = 1.0f;
-                rb_dispatch(cmd, rn_frame_push(renderer, root).gpu, (batch_blocks + pass.blocks_per_group - 1) / pass.blocks_per_group, 1, 1);
+                rb_dispatch(cmd, rn_frame_push(renderer, root).gpu, (dispatch_blocks + pass.blocks_per_group - 1) / pass.blocks_per_group, 1, 1);
             }
         }
         if(last){
@@ -722,18 +502,38 @@ dot_texture_bake_bc7(RN_RenderCtx *renderer, DOT_TextureBakePipelines *pipelines
 }
 
 internal u8 *
-dot_texture_bake_bc5(RN_RenderCtx *renderer, DOT_TextureBakePipelines *pipelines, DOT_TextureBakeLayout *layout, u8 *rgba, DOT_ModelFileTexture *out)
+dot_texture_encode_rgba8(RN_RenderCtx *renderer, DOT_BakeBatch *batch, DOT_TextureEncodePipelines *pipelines, DOT_TextureEncodeLayout *layout, u8 *rgba, RN_MipDownsampleKind kind, DOT_ModelFileTexture *out)
+{
+    u8 mip_count     = cast(u8)out->mip_count;
+    out->format_kind = kind == RN_MipDownsampleKind_Srgb ? RB_FormatKind_Rgba8_Srgb : RB_FormatKind_Rgba8_Unorm;
+
+    dot_texture_encode_upload(renderer, batch, layout, rgba, mip_count, out->data_size);
+    dot_texture_encode_downsample(renderer, pipelines, layout, kind, mip_count);
+    RB_CommandBuffer cmd = renderer->upload_cmd;
+    rb_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Transfer, RB_AccessBit_TransferRead);
+    for(u32 mip = 0; mip < mip_count; ++mip){
+        RB_GpuRange src = { layout->mip_pixels[mip], cast(i64)out->mip_sizes[mip] };
+        RB_GpuRange dst = { layout->readback.gpu.gpu + out->mip_offsets[mip], cast(i64)out->mip_sizes[mip] };
+        rb_copy_memory(cmd, src, dst);
+    }
+    rb_barrier(cmd, RB_StageBit_Transfer, RB_AccessBit_TransferWrite, RB_StageBit_Host, RB_AccessBit_HostRead);
+    return(cast(u8*)layout->readback.cpu);
+}
+
+internal u8 *
+dot_texture_encode_bc5(RN_RenderCtx *renderer, DOT_BakeBatch *batch, DOT_TextureEncodePipelines *pipelines, DOT_TextureEncodeLayout *layout, u8 *rgba, DOT_ModelFileTexture *out)
 {
     u8 mip_count     = cast(u8)out->mip_count;
     out->format_kind = RB_FormatKind_Bc5_Rg;
 
-    dot_texture_bake_upload(renderer, layout, rgba, mip_count, out->size);
-    dot_texture_bake_downsample(renderer, pipelines, layout, false, mip_count);
+    dot_texture_encode_upload(renderer, batch, layout, rgba, mip_count, out->data_size);
+    dot_texture_encode_downsample(renderer, pipelines, layout, RN_MipDownsampleKind_Normal, mip_count);
     RB_CommandBuffer cmd = renderer->upload_cmd;
-    rb_bind_pso(cmd, pipelines->bc5_encode);
+    RB_Pipeline bc5_encode = rn_pipeline_resolve(renderer, pipelines->bc5_encode);
+    rb_bind_pso(cmd, bc5_encode);
     for(u32 mip = 0; mip < mip_count; ++mip){
-        for(u32 start = 0; start < layout->mip_blocks[mip]; start += DOT_TEXTURE_BAKE_BC5_BATCH_BLOCKS){
-            u32 batch_blocks = DOT_MIN(layout->mip_blocks[mip] - start, DOT_TEXTURE_BAKE_BC5_BATCH_BLOCKS);
+        for(u32 start = 0; start < layout->mip_blocks[mip]; start += DOT_TEXTURE_ENCODE_BC5_DISPATCH_BLOCKS){
+            u32 dispatch_blocks = DOT_MIN(layout->mip_blocks[mip] - start, DOT_TEXTURE_ENCODE_BC5_DISPATCH_BLOCKS);
             RN_BC5EncodeRoot root = {0};
             root.pixels           = layout->mip_pixels[mip];
             root.out_buffer       = layout->readback.gpu.gpu + out->mip_offsets[mip];
@@ -742,7 +542,7 @@ dot_texture_bake_bc5(RN_RenderCtx *renderer, DOT_TextureBakePipelines *pipelines
             root.num_block_x      = layout->mip_blocks_x[mip];
             root.start_block_id   = start;
             root.num_total_blocks = layout->mip_blocks[mip];
-            rb_dispatch(cmd, rn_frame_push(renderer, root).gpu, (batch_blocks + DOT_TEXTURE_BAKE_BC5_GROUP_BLOCKS - 1) / DOT_TEXTURE_BAKE_BC5_GROUP_BLOCKS, 1, 1);
+            rb_dispatch(cmd, rn_frame_push(renderer, root).gpu, (dispatch_blocks + DOT_TEXTURE_ENCODE_BC5_GROUP_BLOCKS - 1) / DOT_TEXTURE_ENCODE_BC5_GROUP_BLOCKS, 1, 1);
         }
     }
     rb_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Host, RB_AccessBit_HostRead);
@@ -816,118 +616,121 @@ dot_bc5_psnr(u8 const *bc5_blocks, u8 const *rgba, u32 width, u32 height)
 }
 
 ////////////////////////////////////////////////////////////////
-/// DOT_MODEL_BAKE_TEXTURE_FUNCTIONS
+/// DOT_BAKE_BATCH_FUNCTIONS
 
 internal void
-dot_model_bake_texture_finish(DOT_ModelBakeCtx *ctx, DOT_ModelFileTexture *out, u8 *blocks)
+dot_bake_batch_submit(DOT_ModelBakeCtx *ctx, DOT_BakeBatch *batch)
 {
-    DOT_ModelFileTextureKey key = { .kind = 2, .width = out->width, .height = out->height, .format_kind = out->format_kind, .mip_count = out->mip_count };
-    out->hash   = hash_xxh3_128(blocks, out->size, hash_xxh3_u64(&key, sizeof(key)));
-    out->offset = dot_model_bake_push_block(ctx, out->hash, blocks, out->size);
-    if(!hm_get(&ctx->cache->textures, out->hash)){
-        RB_CpuGpuSpan staging = rn_upload_reserve(ctx->cache->renderer, cast(i64)out->size);
-        MEMORY_COPY(staging.cpu, blocks, out->size);
-        dot_asset_cache_add_texture(ctx->cache, out, staging);
-    }
-}
-
-internal void
-dot_model_bake_texture_finish_batch(DOT_ModelBakeCtx *ctx, DOT_TextureBakeBatch *batch)
-{
-    if(!batch->in_flight){
+    if(!batch->texture_count){
         return;
     }
-    RN_RenderCtx *renderer = ctx->cache->renderer;
-    DOT_PROFILE_BLOCK("Bake texture batch wait"){
-        rb_timeline_wait(batch->submitted);
-    }
-    for(u32 i = 0; i < batch->pending_count; ++i){
-        dot_model_bake_texture_finish(ctx, batch->pending[i].out, batch->pending[i].blocks);
-    }
-    batch->pending_count = 0;
-    batch->in_flight     = false;
-    rn_scratch_reset(renderer);
-    rn_readback_reset(renderer);
+    batch->completion = rn_upload_submit(ctx->cache->renderer);
+    batch->submitted  = true;
 }
 
 internal void
-dot_model_bake_texture_submit(DOT_ModelBakeCtx *ctx)
+dot_bake_batch_wait(DOT_BakeBatch *batch)
 {
-    DOT_TextureBakeBatch *current = &ctx->batches[ctx->recording];
-    if(!current->pending_count){
+    if(!batch->submitted){
         return;
     }
-    RN_RenderCtx *renderer = ctx->cache->renderer;
-    current->submitted = rn_upload_submit(renderer);
-    current->in_flight = true;
-
-    rn_transient_next(renderer);
-    ctx->recording = (ctx->recording + 1) % RN_TRANSIENT_BUFFER_COUNT;
-    dot_model_bake_texture_finish_batch(ctx, &ctx->batches[ctx->recording]);
-}
-
-internal void
-dot_model_bake_texture_drain(DOT_ModelBakeCtx *ctx)
-{
-    dot_model_bake_texture_submit(ctx);
-    rn_transient_next(ctx->cache->renderer);
-    ctx->recording = (ctx->recording + 1) % RN_TRANSIENT_BUFFER_COUNT;
-    dot_model_bake_texture_finish_batch(ctx, &ctx->batches[ctx->recording]);
-}
-
-internal void
-dot_model_bake_texture_make_room(DOT_ModelBakeCtx *ctx, i64 scratch_size, i64 readback_size)
-{
-    RN_RenderCtx *renderer = ctx->cache->renderer;
-    if(!rn_scratch_fits(renderer, scratch_size) || !rn_readback_fits(renderer, readback_size)){
-        dot_model_bake_texture_submit(ctx);
+    DOT_PROFILE_BLOCK("Bake batch wait"){
+        rb_timeline_wait(batch->completion);
     }
 }
 
-internal bool
-dot_model_bake_texture(DOT_ModelBakeCtx *ctx, String8 path, DOT_ModelBakeTextureUse use, DOT_ModelFileTexture *out)
+internal void
+dot_bake_batch_readback_to_file_and_cache(DOT_ModelBakeCtx *ctx, DOT_BakeBatch *batch)
 {
-    RN_RenderCtx             *renderer  = ctx->cache->renderer;
-    DOT_TextureBakePipelines *pipelines = &ctx->textures;
-    bool srgb = DOT_BITS_ANY(use, DOT_ModelBakeTextureUse_Color);
+    DOT_ASSERT(batch->submitted || !batch->texture_count, "Bake batch read back before its GPU work was submitted");
+    for(u32 i = 0; i < batch->texture_count; ++i){
+        DOT_BakeBatchTexture *recorded = &batch->textures[i];
+        DOT_ModelFileTexture *texture  = &ctx->textures[recorded->texture_index];
+        DOT_ModelFileTextureHashSeed seed = { .kind = DOT_ModelFileDataKind_Texture, .width = texture->width, .height = texture->height, .format_kind = texture->format_kind, .mip_count = texture->mip_count };
+        u64 seed_hash        = hash_xxh3_u64(&seed, sizeof(seed));
+        texture->data_hash   = hash_xxh3_128(recorded->readback_data, texture->data_size, seed_hash);
+        texture->data_offset = dot_model_file_write_or_reuse(ctx, texture->data_hash, recorded->readback_data, texture->data_size);
+        if(!hm_get(&ctx->cache->textures, texture->data_hash)){
+            RB_CpuGpuSpan staging = rn_upload_reserve(ctx->cache->renderer, cast(i64)texture->data_size);
+            MEMORY_COPY(staging.cpu, recorded->readback_data, texture->data_size);
+            dot_asset_cache_add_texture(ctx->cache, texture, staging);
+        }
+    }
+    batch->texture_count = 0;
+    batch->submitted     = false;
+    rb_gpu_arena_reset(batch->scratch);
+    rb_gpu_arena_reset(batch->readback);
+}
+
+internal void
+dot_bake_batch_swap_wait(DOT_ModelBakeCtx *ctx)
+{
+    dot_bake_batch_submit(ctx, &ctx->batches[ctx->recording_batch]);
+    ctx->recording_batch = (ctx->recording_batch + 1) % DOT_BAKE_BATCH_COUNT;
+    DOT_BakeBatch *next = &ctx->batches[ctx->recording_batch];
+    dot_bake_batch_wait(next);
+    dot_bake_batch_readback_to_file_and_cache(ctx, next);
+}
+
+internal void
+dot_bake_batch_wait_all(DOT_ModelBakeCtx *ctx)
+{
+    for EACH_INDEX(i, DOT_BAKE_BATCH_COUNT){
+        dot_bake_batch_swap_wait(ctx);
+    }
+}
+
+////////////////////////////////////////////////////////////////
+/// DOT_TEXTURE_ENCODE_RECORD_FUNCTIONS
+
+internal void
+dot_texture_encode_record(DOT_ModelBakeCtx *ctx, u32 texture_index, String8 path, DOT_ModelBakeTextureUseFlags use)
+{
+    RN_RenderCtx               *renderer  = ctx->cache->renderer;
+    DOT_TextureEncodePipelines *pipelines = &ctx->texture_pipelines;
+    DOT_ModelFileTexture       *texture   = &ctx->textures[texture_index];
+    if(DOT_BITS_MULTIPLE(use)){
+        DOT_WARNING("Texture %S is used as more than one kind (use flags 0x%x), baking it as the first of Color, Normal, Data", path, use);
+    }
+    RN_MipDownsampleKind mip_kind = RN_MipDownsampleKind_Unorm;
+    if(DOT_BITS_ANY(use, DOT_ModelBakeTextureUseBit_Color)){
+        mip_kind = RN_MipDownsampleKind_Srgb;
+    }else if(DOT_BITS_ANY(use, DOT_ModelBakeTextureUseBit_Normal)){
+        mip_kind = RN_MipDownsampleKind_Normal;
+    }
     TempArena temp = temp_arena_start(ctx->arena);
     String8 file_data = os_read_entire_file(temp.arena, path);
     if(!file_data.size){
         temp_arena_restore(temp);
-        return(false);
+        return;
     }
+
+    bool is_hdr    = stbi_is_hdr_from_memory(file_data.str, cast(int)file_data.size);
+    bool is_16_bit = is_hdr || stbi_is_16_bit_from_memory(file_data.str, cast(int)file_data.size);
+    DOT_ASSERT(!is_16_bit, "TODO: 16-bit and HDR textures are not supported yet (%S)", path);
 
     stbi_allocator alloc = {.alloc = rn_stbi_alloc, .realloc = rn_stbi_realloc, .user = temp.arena};
     stbi_allocator_set(&alloc);
-    bool is_hdr    = stbi_is_hdr_from_memory(file_data.str, cast(int)file_data.size);
-    bool is_16_bit = is_hdr || stbi_is_16_bit_from_memory(file_data.str, cast(int)file_data.size);
     int width  = 0;
     int height = 0;
-    int comp   = 0;
-    stbi_info_from_memory(file_data.str, cast(int)file_data.size, &width, &height, &comp);
-    comp = comp == 3 ? STBI_rgb_alpha : comp;
-    bool use_bc = pipelines->ready && !is_16_bit;
-    if(use_bc){
-        comp = STBI_rgb_alpha;
-    }
-    void *data = NULL;
-    u8 size_bytes = 1;
-    DOT_PROFILE_BLOCK("Bake texture decode"){
+    u8 *data   = NULL;
+
+    DOT_PROFILE_BLOCK("Bake texture decode")
+    {
         if(is_hdr){
-            data = stbi_loadf_from_memory(file_data.str, cast(int)file_data.size, &width, &height, NULL, comp);
-            size_bytes = 4;
+            data = cast(u8*)stbi_loadf_from_memory(file_data.str, cast(int)file_data.size, &width, &height, NULL, STBI_rgb_alpha);
         }else if(is_16_bit){
-            data = stbi_load_16_from_memory(file_data.str, cast(int)file_data.size, &width, &height, NULL, comp);
-            size_bytes = 2;
+            data = cast(u8*)stbi_load_16_from_memory(file_data.str, cast(int)file_data.size, &width, &height, NULL, STBI_rgb_alpha);
         }else{
-            data = stbi_load_from_memory(file_data.str, cast(int)file_data.size, &width, &height, NULL, comp);
+            data = stbi_load_from_memory(file_data.str, cast(int)file_data.size, &width, &height, NULL, STBI_rgb_alpha);
         }
     }
+
     stbi_allocator_unset();
     if(!data){
         DOT_WARNING("Could not decode texture %S", path);
         temp_arena_restore(temp);
-        return(false);
+        return;
     }
 
     u8 mip_count = 1;
@@ -935,74 +738,47 @@ dot_model_bake_texture(DOT_ModelBakeCtx *ctx, String8 path, DOT_ModelBakeTexture
         mip_count++;
     }
     DOT_ASSERT(mip_count <= DOT_MODEL_FILE_MAX_MIPS, "Texture %S has too many mips (%u)", path, mip_count);
-    if(use_bc){
-        bool bc5 = use == DOT_ModelBakeTextureUse_Normal;
-        DOT_TextureBakeLayout layout = {0};
-        dot_texture_bake_layout_compute(&layout, width, height, mip_count, out);
-        i64 scratch_size = layout.pixels_size + (bc5 ? 0 : dot_texture_bake_bc7_candidates_size(&layout));
-        dot_model_bake_texture_make_room(ctx, scratch_size, cast(i64)out->size);
-
-        u8 *blocks = NULL;
-        if(bc5){
-            DOT_PROFILE_BLOCK("Bake BC5 record"){
-                blocks = dot_texture_bake_bc5(renderer, pipelines, &layout, cast(u8*)data, out);
-            }
-            if(dot_g_bake_report_bc5_quality){
-                rn_upload_flush(renderer);
-                f64 psnr = dot_bc5_psnr(blocks, cast(u8*)data, cast(u32)width, cast(u32)height);
-                DOT_LOG("BC5 %S: %.2f dB PSNR on mip 0", path, psnr);
-            }
-        }else{
-            DOT_PROFILE_BLOCK("Bake BC7 record"){
-                blocks = dot_texture_bake_bc7(renderer, pipelines, &layout, cast(u8*)data, srgb, out);
-            }
-        }
-        DOT_TextureBakeBatch *batch = &ctx->batches[ctx->recording];
-        batch->pending[batch->pending_count++] = (DOT_TextureBakePending){ .out = out, .blocks = blocks };
-        temp_arena_restore(temp);
-        return(true);
+    bool compress = pipelines->compress;
+    bool bc5      = compress && use == DOT_ModelBakeTextureUseBit_Normal;
+    bool bc7      = compress && !bc5;
+    DOT_TextureEncodeLayout layout = {0};
+    dot_texture_encode_layout_compute(&layout, width, height, mip_count, compress, texture);
+    i64 scratch_size  = layout.pixels_size + (bc7 ? dot_texture_encode_bc7_candidates_size(&layout) : 0);
+    i64 readback_size = cast(i64)texture->data_size;
+    DOT_BakeBatch *batch = &ctx->batches[ctx->recording_batch];
+    if(!rb_gpu_arena_fits(batch->scratch, scratch_size) || !rb_gpu_arena_fits(batch->readback, readback_size)){
+        dot_bake_batch_swap_wait(ctx);
+        batch = &ctx->batches[ctx->recording_batch];
     }
 
-    u8 *block = NULL;
-    {
-        u8 *chain = cast(u8*)data;
-        if(mip_count > 1){
-            DOT_PROFILE_BLOCK("Bake mip chain"){
-                chain = rn_mip_chain_build(temp.arena, data, width, height, comp, size_bytes, mip_count); 
-            }
+    u8 *readback_data = NULL;
+    if(bc5){
+        DOT_PROFILE_BLOCK("Bake BC5 record"){
+            readback_data = dot_texture_encode_bc5(renderer, batch, pipelines, &layout, data, texture);
         }
-
-        out->width       = cast(u32)width;
-        out->height      = cast(u32)height;
-        out->format_kind = cast(u32)rb_texture_format_from_info(comp, size_bytes, srgb);
-        out->mip_count   = mip_count;
-
-        i64 texel_bytes = cast(i64)comp * size_bytes;
-        u64 cursor = 0;
-        for(u32 mip = 0; mip < mip_count; ++mip){
-            out->mip_sizes[mip]   = cast(u64)(texel_bytes * DOT_MAX(width >> mip, 1) * DOT_MAX(height >> mip, 1));
-            out->mip_offsets[mip] = dot_model_bake_place(&cursor, out->mip_sizes[mip], DOT_MODEL_FILE_ALIGN);
+        if(dot_g_bake_report_bc5_quality){
+            rn_upload_flush(renderer);
+            f64 psnr = dot_bc5_psnr(readback_data, data, cast(u32)width, cast(u32)height);
+            DOT_LOG("BC5 %S: %.2f dB PSNR on mip 0", path, psnr);
         }
-        out->size = cursor;
-
-        block = PUSH_ARRAY(temp.arena, u8, out->size);
-        u8 *src = chain;
-        for(u32 mip = 0; mip < mip_count; ++mip){
-            MEMORY_COPY(block + out->mip_offsets[mip], src, out->mip_sizes[mip]);
-            src += out->mip_sizes[mip];
+    }else if(bc7){
+        DOT_PROFILE_BLOCK("Bake BC7 record"){
+            readback_data = dot_texture_encode_bc7(renderer, batch, pipelines, &layout, data, mip_kind, texture);
+        }
+    }else{
+        DOT_PROFILE_BLOCK("Bake RGBA8 record"){
+            readback_data = dot_texture_encode_rgba8(renderer, batch, pipelines, &layout, data, mip_kind, texture);
         }
     }
-
-    dot_model_bake_texture_finish(ctx, out, block);
+    batch->textures[batch->texture_count++] = (DOT_BakeBatchTexture){ .texture_index = texture_index, .readback_data = readback_data };
     temp_arena_restore(temp);
-    return(true);
 }
 
 ////////////////////////////////////////////////////////////////
 /// DOT_MODEL_BAKE_MATERIAL_FUNCTIONS
 
 internal DOT_ModelFileSampler
-dot_model_bake_sampler(cgltf_sampler *sampler)
+dot_model_file_sampler_from_cgltf_sampler(cgltf_sampler *sampler)
 {
     DOT_ModelFileSampler result = {0};
     result.mag_filter = sampler->mag_filter == cgltf_filter_type_linear ? RB_SamplerFilterKind_Linear : RB_SamplerFilterKind_Nearest;
@@ -1046,14 +822,14 @@ dot_model_bake_sampler(cgltf_sampler *sampler)
 }
 
 internal void
-dot_model_bake_texture_view(const cgltf_data *gltf_data, bool *texture_valid, cgltf_texture_view *view,
+dot_model_file_material_texture_set(const cgltf_data *gltf_data, DOT_ModelFileTexture const *textures, cgltf_texture_view *view,
     DOT_ModelFileMaterial *material, DOT_PBRTextureKind kind, u32 feature_bit)
 {
     if(!view->texture || !view->texture->image){
         return;
     }
     u32 texture_index = cast(u32)cgltf_image_index(gltf_data, view->texture->image);
-    if(!texture_valid[texture_index]){
+    if(!textures[texture_index].mip_count){
         return;
     }
     material->texture_indices[kind] = texture_index;
@@ -1064,7 +840,7 @@ dot_model_bake_texture_view(const cgltf_data *gltf_data, bool *texture_valid, cg
 }
 
 internal DOT_ModelFileMaterial
-dot_model_bake_material(const cgltf_data *gltf_data, bool *texture_valid, cgltf_material *gltf_material)
+dot_model_file_material_from_cgltf_material(const cgltf_data *gltf_data, DOT_ModelFileTexture const *textures, cgltf_material *gltf_material)
 {
     DOT_ModelFileMaterial material = {0};
     for EACH_INDEX(i, DOT_PBRTextureKind_Count){
@@ -1084,12 +860,12 @@ dot_model_bake_material(const cgltf_data *gltf_data, bool *texture_valid, cgltf_
         material.gpu.base_color_factor = v4(pbr->base_color_factor[0], pbr->base_color_factor[1], pbr->base_color_factor[2], pbr->base_color_factor[3]);
         material.gpu.metallic_factor   = pbr->metallic_factor;
         material.gpu.roughness_factor  = pbr->roughness_factor;
-        dot_model_bake_texture_view(gltf_data, texture_valid, &pbr->base_color_texture, &material, DOT_PBRTextureKind_Diffuse, DOT_MaterialFeatureBit_ColorTexture);
+        dot_model_file_material_texture_set(gltf_data, textures,&pbr->base_color_texture, &material, DOT_PBRTextureKind_Diffuse, DOT_MaterialFeatureBit_ColorTexture);
     }
     material.gpu.emissive_factor = v3(gltf_material->emissive_factor[0], gltf_material->emissive_factor[1], gltf_material->emissive_factor[2]);
-    dot_model_bake_texture_view(gltf_data, texture_valid, &gltf_material->emissive_texture,  &material, DOT_PBRTextureKind_Emissive,  DOT_MaterialFeatureBit_EmissiveTexture);
-    dot_model_bake_texture_view(gltf_data, texture_valid, &gltf_material->occlusion_texture, &material, DOT_PBRTextureKind_Occlusion, DOT_MaterialFeatureBit_OcclusionTexture);
-    dot_model_bake_texture_view(gltf_data, texture_valid, &gltf_material->normal_texture,    &material, DOT_PBRTextureKind_Normal,    DOT_MaterialFeatureBit_NormalTexture);
+    dot_model_file_material_texture_set(gltf_data, textures,&gltf_material->emissive_texture,  &material, DOT_PBRTextureKind_Emissive,  DOT_MaterialFeatureBit_EmissiveTexture);
+    dot_model_file_material_texture_set(gltf_data, textures,&gltf_material->occlusion_texture, &material, DOT_PBRTextureKind_Occlusion, DOT_MaterialFeatureBit_OcclusionTexture);
+    dot_model_file_material_texture_set(gltf_data, textures,&gltf_material->normal_texture,    &material, DOT_PBRTextureKind_Normal,    DOT_MaterialFeatureBit_NormalTexture);
     if(material.gpu.flags & DOT_MaterialFeatureBit_OcclusionTexture){
         material.gpu.occlusion_factor = gltf_material->occlusion_texture.scale;
     }
@@ -1133,41 +909,42 @@ dot_model_bake(DOT_AssetCache *cache, String8 gltf_path, String8 baked_path, boo
     header.sampler_count  = cast(u32)gltf_data->samplers_count;
 
     u64 cursor = sizeof(DOT_ModelFileHeader);
-    header.meshes_offset    = dot_model_bake_place(&cursor, header.mesh_count     * sizeof(DOT_ModelFileMesh),     DOT_MODEL_FILE_TABLE_ALIGN);
-    header.submeshes_offset = dot_model_bake_place(&cursor, header.submesh_count  * sizeof(DOT_ModelFileSubmesh),  DOT_MODEL_FILE_TABLE_ALIGN);
-    header.materials_offset = dot_model_bake_place(&cursor, header.material_count * sizeof(DOT_ModelFileMaterial), DOT_MODEL_FILE_TABLE_ALIGN);
-    header.textures_offset  = dot_model_bake_place(&cursor, header.texture_count  * sizeof(DOT_ModelFileTexture),  DOT_MODEL_FILE_TABLE_ALIGN);
-    header.samplers_offset  = dot_model_bake_place(&cursor, header.sampler_count  * sizeof(DOT_ModelFileSampler),  DOT_MODEL_FILE_TABLE_ALIGN);
+    header.meshes_offset    = dot_model_file_offset_push(&cursor, header.mesh_count     * sizeof(DOT_ModelFileMesh),     DOT_MODEL_FILE_TABLE_ALIGN);
+    header.submeshes_offset = dot_model_file_offset_push(&cursor, header.submesh_count  * sizeof(DOT_ModelFileSubmesh),  DOT_MODEL_FILE_TABLE_ALIGN);
+    header.materials_offset = dot_model_file_offset_push(&cursor, header.material_count * sizeof(DOT_ModelFileMaterial), DOT_MODEL_FILE_TABLE_ALIGN);
+    header.textures_offset  = dot_model_file_offset_push(&cursor, header.texture_count  * sizeof(DOT_ModelFileTexture),  DOT_MODEL_FILE_TABLE_ALIGN);
+    header.samplers_offset  = dot_model_file_offset_push(&cursor, header.sampler_count  * sizeof(DOT_ModelFileSampler),  DOT_MODEL_FILE_TABLE_ALIGN);
 
     DOT_ModelFileMesh     *meshes    = PUSH_ARRAY(s.arena, DOT_ModelFileMesh,     header.mesh_count);
     DOT_ModelFileSubmesh  *submeshes = PUSH_ARRAY(s.arena, DOT_ModelFileSubmesh,  header.submesh_count);
     DOT_ModelFileMaterial *materials = PUSH_ARRAY(s.arena, DOT_ModelFileMaterial, header.material_count);
     DOT_ModelFileTexture  *textures  = PUSH_ARRAY(s.arena, DOT_ModelFileTexture,  header.texture_count);
     DOT_ModelFileSampler  *samplers  = PUSH_ARRAY(s.arena, DOT_ModelFileSampler,  header.sampler_count);
-    bool                  *texture_valid = PUSH_ARRAY(s.arena, bool, header.texture_count);
-    bool                  *mesh_valid    = PUSH_ARRAY(s.arena, bool, header.mesh_count);
 
     String8 tmp_path = string8_format(s.arena, "%S.tmp", baked_path);
     DOT_ModelBakeCtx ctx = {0};
-    ctx.arena       = s.arena;
-    ctx.cache       = cache;
-    ctx.file        = os_file_open(tmp_path, OS_FileAccessFlag_Write | OS_FileAccessFlag_Create | OS_FileAccessFlag_Truncate);
-    ctx.file_ok     = os_file_is_open(&ctx.file);
-    ctx.file_cursor = cursor;
-    ctx.blocks      = dot_block_table_create(s.arena, cast(u64)header.texture_count + header.mesh_count);
-    for EACH_INDEX(i, RN_TRANSIENT_BUFFER_COUNT){
-        ctx.batches[i].pending = PUSH_ARRAY(s.arena, DOT_TextureBakePending, header.texture_count);
+    ctx.arena        = s.arena;
+    ctx.cache        = cache;
+    ctx.textures     = textures;
+    ctx.file         = os_file_open(tmp_path, OS_FileAccessFlag_Write | OS_FileAccessFlag_Create | OS_FileAccessFlag_Truncate);
+    ctx.file_ok      = os_file_is_open(&ctx.file);
+    ctx.file_cursor  = cursor;
+    ctx.written_data = dot_model_file_written_data_create(s.arena, cast(u64)header.texture_count + header.mesh_count);
+    for EACH_INDEX(i, DOT_BAKE_BATCH_COUNT){
+        ctx.batches[i].scratch  = &cache->bake_scratch[i];
+        ctx.batches[i].readback = &cache->bake_readback[i];
+        ctx.batches[i].textures = PUSH_ARRAY(s.arena, DOT_BakeBatchTexture, header.texture_count);
     }
 
-    DOT_ModelBakeTextureUse *texture_use = PUSH_ARRAY(s.arena, DOT_ModelBakeTextureUse, header.texture_count);
+    DOT_ModelBakeTextureUseFlags *texture_use = PUSH_ARRAY(s.arena, DOT_ModelBakeTextureUseFlags, header.texture_count);
     for(cgltf_size i = 0; i < gltf_data->materials_count; ++i){
         cgltf_material *material = &gltf_data->materials[i];
-        struct { cgltf_texture_view *view; DOT_ModelBakeTextureUse use; } views[] = {
-            { &material->pbr_metallic_roughness.base_color_texture,         DOT_ModelBakeTextureUse_Color  },
-            { &material->emissive_texture,                                  DOT_ModelBakeTextureUse_Color  },
-            { &material->normal_texture,                                    DOT_ModelBakeTextureUse_Normal },
-            { &material->pbr_metallic_roughness.metallic_roughness_texture, DOT_ModelBakeTextureUse_Data   },
-            { &material->occlusion_texture,                                 DOT_ModelBakeTextureUse_Data   },
+        struct { cgltf_texture_view *view; DOT_ModelBakeTextureUseFlags use; } views[] = {
+            { &material->pbr_metallic_roughness.base_color_texture,         DOT_ModelBakeTextureUseBit_Color  },
+            { &material->emissive_texture,                                  DOT_ModelBakeTextureUseBit_Color  },
+            { &material->normal_texture,                                    DOT_ModelBakeTextureUseBit_Normal },
+            { &material->pbr_metallic_roughness.metallic_roughness_texture, DOT_ModelBakeTextureUseBit_Data   },
+            { &material->occlusion_texture,                                 DOT_ModelBakeTextureUseBit_Data   },
         };
         for EACH_INDEX(v, DOT_ARRAY_COUNT(views)){
             if(views[v].view->texture && views[v].view->texture->image){
@@ -1176,39 +953,39 @@ dot_model_bake(DOT_AssetCache *cache, String8 gltf_path, String8 baked_path, boo
         }
     }
 
-    if(compress && header.texture_count){
-        dot_texture_bake_pipelines_init(cache->renderer, &ctx.textures);
+    if(header.texture_count){
+        dot_texture_encode_pipelines_init(cache->renderer, &ctx.texture_pipelines, compress);
     }
     rn_upload_begin(cache->renderer);
     String8 folder = string8_chop_last_slash(gltf_path);
     DOT_PROFILE_BLOCK("Bake textures"){
         for(u32 i = 0; i < header.texture_count; ++i){
             String8 image_path = string8_format(s.arena, "%S/%s", folder, gltf_data->images[i].uri);
-            texture_valid[i] = dot_model_bake_texture(&ctx, image_path, texture_use[i], &textures[i]);
+            dot_texture_encode_record(&ctx, i, image_path, texture_use[i]);
         }
-        dot_model_bake_texture_drain(&ctx);
+        dot_bake_batch_wait_all(&ctx);
     }
-    if(compress && header.texture_count){
-        dot_texture_bake_pipelines_end(cache->renderer, &ctx.textures);
+    if(header.texture_count){
+        dot_texture_encode_pipelines_end(cache->renderer, &ctx.texture_pipelines);
     }
     DOT_PROFILE_BLOCK("Bake meshes"){
         for(cgltf_size m = 0; m < gltf_data->meshes_count; ++m){
             cgltf_mesh *mesh = &gltf_data->meshes[m];
             for(cgltf_size p = 0; p < mesh->primitives_count; ++p){
                 u32 mesh_index = mesh_first[m] + cast(u32)p;
-                mesh_valid[mesh_index] = dot_model_bake_mesh(&ctx, &mesh->primitives[p], &meshes[mesh_index]);
+                meshes[mesh_index] = dot_mesh_bake(&ctx, &mesh->primitives[p]);
             }
         }
     }
 
     for(u32 i = 0; i < header.sampler_count; ++i){
-        samplers[i] = dot_model_bake_sampler(&gltf_data->samplers[i]);
+        samplers[i] = dot_model_file_sampler_from_cgltf_sampler(&gltf_data->samplers[i]);
     }
     for(cgltf_size i = 0; i < gltf_data->materials_count; ++i){
-        materials[i] = dot_model_bake_material(gltf_data, texture_valid, &gltf_data->materials[i]);
+        materials[i] = dot_model_file_material_from_cgltf_material(gltf_data, textures, &gltf_data->materials[i]);
     }
     u32 default_material = header.material_count - 1;
-    materials[default_material] = dot_model_bake_material(gltf_data, texture_valid, NULL);
+    materials[default_material] = dot_model_file_material_from_cgltf_material(gltf_data, textures, NULL);
 
     u32 submesh_count = 0;
     for(cgltf_size n = 0; n < scene->nodes_count; ++n){
@@ -1220,7 +997,7 @@ dot_model_bake(DOT_AssetCache *cache, String8 gltf_path, String8 baked_path, boo
         cgltf_node_transform_world(node, cast(cgltf_float*)&transform);
         u32 first = mesh_first[cgltf_mesh_index(gltf_data, node->mesh)];
         for(cgltf_size p = 0; p < node->mesh->primitives_count; ++p){
-            if(!mesh_valid[first + p]){
+            if(!meshes[first + p].data_size){
                 continue;
             }
             cgltf_material *material = node->mesh->primitives[p].material;
@@ -1263,7 +1040,7 @@ dot_model_bake(DOT_AssetCache *cache, String8 gltf_path, String8 baked_path, boo
         DOT_WARNING("Could not write baked model %S, the model is loaded but will be baked again next run", baked_path);
         os_file_delete(tmp_path);
     }else{
-        DOT_LOG("Baked %S: %M, %M of duplicate blocks shared instead of written", baked_path, cast(i64)header.file_size, cast(i64)ctx.blocks.deduped_bytes);
+        DOT_LOG("Baked %S: %M, %M of duplicate mesh/texture data reused instead of written", baked_path, cast(i64)header.file_size, cast(i64)ctx.written_data.reused_bytes);
     }
     scratch_end(s);
     return(model);
@@ -1278,10 +1055,14 @@ dot_asset_cache_init(Arena *arena, RN_RenderCtx *renderer, DOT_AssetCache *cache
     DOT_ASSERT(!cache->initialized, "Asset cache initialized twice");
     cache->arena    = arena;
     cache->renderer = renderer;
-    hm_init(arena, &cache->textures, 256, hm_hasheq_bytes);
-    hm_init(arena, &cache->meshes,   256, hm_hasheq_bytes);
+    hm_init(arena, &cache->textures, 256, hm_hasheq_bytes(Hash128));
+    hm_init(arena, &cache->meshes,   256, hm_hasheq_bytes(Hash128));
+    for EACH_INDEX(i, DOT_BAKE_BATCH_COUNT){
+        cache->bake_scratch[i]  = rb_gpu_arena_create(RB_MemoryKind_GpuOnly,  dot_g_bake_scratch_size_b);
+        cache->bake_readback[i] = rb_gpu_arena_create(RB_MemoryKind_Readback, dot_g_bake_readback_size_b);
+    }
     os_directory_create_if_not_exists(str8("build"));
-    os_directory_create_if_not_exists(str8(DOT_MODEL_CACHE_PATH));
+    os_directory_create_if_not_exists(dot_model_cache_path);
     cache->initialized = true;
 }
 
@@ -1295,11 +1076,15 @@ dot_asset_cache_end(DOT_AssetCache *cache)
     for(RN_BindlessTexture *texture = hm_iter_next(&cache->textures, &it); texture; texture = hm_iter_next(&cache->textures, &it)){
         rn_texture_destroy(cache->renderer, texture->handle);
     }
+    for EACH_INDEX(i, DOT_BAKE_BATCH_COUNT){
+        rb_gpu_arena_destroy(&cache->bake_scratch[i]);
+        rb_gpu_arena_destroy(&cache->bake_readback[i]);
+    }
     MEMORY_ZERO_STRUCT(cache);
 }
 
 internal void
-dot_asset_cache_add_texture(DOT_AssetCache *cache, DOT_ModelFileTexture *entry, RB_CpuGpuSpan staging)
+dot_asset_cache_add_texture(DOT_AssetCache *cache, DOT_ModelFileTexture const *entry, RB_CpuGpuSpan staging)
 {
     Scratch s = scratch_begin(0,0);
     RB_TextureDesc desc = {0};
@@ -1310,22 +1095,24 @@ dot_asset_cache_add_texture(DOT_AssetCache *cache, DOT_ModelFileTexture *entry, 
     desc.height         = cast(u16)entry->height;
     desc.depth          = 1;
     desc.array_layers   = 1;
-    desc.debug_name     = string8_format(s.arena, "tex %08" PRIx64, entry->hash.lo & 0xffffffffull);
+    desc.debug_name     = string8_format(s.arena, "tex %08" PRIx64, entry->data_hash.lo & 0xffffffffull);
     RN_BindlessTexture texture = rn_texture_create_bindless_in_upload(cache->renderer, &desc);
     for(u32 mip = 0; mip < entry->mip_count; ++mip){
         RB_GpuRange mip_range = { staging.gpu.gpu + entry->mip_offsets[mip], cast(i64)entry->mip_sizes[mip] };
         rn_upload_copy_texture(cache->renderer, mip_range, texture.handle, (RB_TextureCopyDesc){ .mip_level = mip });
     }
-    *hm_get_or_create(cache->arena, &cache->textures, entry->hash) = texture;
+    RN_BindlessTexture *slot = hm_get_or_create(cache->arena, &cache->textures, entry->data_hash);
+    *slot = texture;
     scratch_end(s);
 }
 
 internal void
-dot_asset_cache_add_mesh(DOT_AssetCache *cache, DOT_ModelFileMesh *entry, RB_CpuGpuSpan staging)
+dot_asset_cache_add_mesh(DOT_AssetCache *cache, DOT_ModelFileMesh const *entry, RB_CpuGpuSpan staging)
 {
-    RB_GpuAddress address = rn_data_alloc(cache->renderer, cast(i64)entry->size);
+    RB_GpuAddress address = rn_data_alloc(cache->renderer, cast(i64)entry->data_size);
     rn_upload_copy_memory(cache->renderer, staging.gpu, address);
-    *hm_get_or_create(cache->arena, &cache->meshes, entry->hash) = address;
+    RB_GpuAddress *slot = hm_get_or_create(cache->arena, &cache->meshes, entry->data_hash);
+    *slot = address;
 }
 
 ////////////////////////////////////////////////////////////////
@@ -1377,11 +1164,11 @@ dot_model_load_baked(DOT_AssetCache *cache, String8 baked_path)
     DOT_PROFILE_BLOCK("Baked textures"){
         for(u32 i = 0; i < header->texture_count; ++i){
             DOT_ModelFileTexture *entry = &tables.textures[i];
-            if(!entry->mip_count || hm_get(&cache->textures, entry->hash)){
+            if(!entry->mip_count || hm_get(&cache->textures, entry->data_hash)){
                 continue;
             }
-            RB_CpuGpuSpan staging = rn_upload_reserve(cache->renderer, cast(i64)entry->size);
-            if(!os_file_read_at(&file, entry->offset, staging.cpu, entry->size)){
+            RB_CpuGpuSpan staging = rn_upload_reserve(cache->renderer, cast(i64)entry->data_size);
+            if(!os_file_read_at(&file, entry->data_offset, staging.cpu, entry->data_size)){
                 DOT_WARNING("Could not read texture %u of %S", i, baked_path);
             }
             dot_asset_cache_add_texture(cache, entry, staging);
@@ -1392,11 +1179,11 @@ dot_model_load_baked(DOT_AssetCache *cache, String8 baked_path)
     DOT_PROFILE_BLOCK("Baked meshes"){
         for(u32 i = 0; i < header->mesh_count; ++i){
             DOT_ModelFileMesh *entry = &tables.meshes[i];
-            if(!entry->size || hm_get(&cache->meshes, entry->hash)){
+            if(!entry->data_size || hm_get(&cache->meshes, entry->data_hash)){
                 continue;
             }
-            RB_CpuGpuSpan staging = rn_upload_reserve(cache->renderer, cast(i64)entry->size);
-            if(!os_file_read_at(&file, entry->offset, staging.cpu, entry->size)){
+            RB_CpuGpuSpan staging = rn_upload_reserve(cache->renderer, cast(i64)entry->data_size);
+            if(!os_file_read_at(&file, entry->data_offset, staging.cpu, entry->data_size)){
                 DOT_WARNING("Could not read mesh %u of %S", i, baked_path);
             }
             dot_asset_cache_add_mesh(cache, entry, staging);
@@ -1432,16 +1219,16 @@ dot_model_from_tables(DOT_AssetCache *cache, DOT_ModelFileTables *tables)
         if(!entry->mip_count){
             continue;
         }
-        RN_BindlessTexture *cached = hm_get(&cache->textures, entry->hash);
+        RN_BindlessTexture *cached = hm_get(&cache->textures, entry->data_hash);
         DOT_ASSERT(cached, "Texture %u must be in the asset cache before building the model", i);
         texture_slots[i] = cached->bindless_slot;
     }
     for(u32 i = 0; i < header->mesh_count; ++i){
         DOT_ModelFileMesh *entry = &tables->meshes[i];
-        if(!entry->size){
+        if(!entry->data_size){
             continue;
         }
-        RB_GpuAddress *cached = hm_get(&cache->meshes, entry->hash);
+        RB_GpuAddress *cached = hm_get(&cache->meshes, entry->data_hash);
         DOT_ASSERT(cached, "Mesh %u must be in the asset cache before building the model", i);
         mesh_addresses[i] = *cached;
     }
@@ -1475,13 +1262,13 @@ dot_model_from_tables(DOT_AssetCache *cache, DOT_ModelFileTables *tables)
     RB_GpuAddress materials_address = rn_data_alloc(renderer, materials_size);
     rn_upload_memory(renderer, materials_address, material_gpus, materials_size);
 
-    model.sub_mesh_draw_count = header->submesh_count;
-    model.sub_mesh_draw = PUSH_ARRAY(cache->arena, DOT_Submesh, header->submesh_count);
+    model.submesh_count = header->submesh_count;
+    model.submeshes     = PUSH_ARRAY(cache->arena, DOT_Submesh, header->submesh_count);
     for(u32 i = 0; i < header->submesh_count; ++i){
         DOT_ModelFileSubmesh *entry = &tables->submeshes[i];
         DOT_ModelFileMesh *mesh = &tables->meshes[entry->mesh_index];
         RB_GpuAddress base = mesh_addresses[entry->mesh_index];
-        DOT_Submesh *sub_mesh = &model.sub_mesh_draw[i];
+        DOT_Submesh *sub_mesh = &model.submeshes[i];
         sub_mesh->transform     = entry->transform;
         sub_mesh->index_count   = mesh->index_count;
         sub_mesh->index_addr    = base + mesh->index_offset;
@@ -1495,7 +1282,7 @@ dot_model_from_tables(DOT_AssetCache *cache, DOT_ModelFileTables *tables)
     return(model);
 }
 
-internal DOT_Model
+DOT_Model
 dot_model_load(DOT_AssetCache *cache, String8 gltf_path)
 {
     Scratch s = scratch_begin(0,0);
@@ -1525,7 +1312,7 @@ dot_model_load(DOT_AssetCache *cache, String8 gltf_path)
     return(model);
 }
 
-internal void
+void
 dot_model_destroy(DOT_AssetCache *cache, DOT_Model *model)
 {
     for EACH_INDEX(i, model->texture_count){

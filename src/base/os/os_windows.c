@@ -295,9 +295,10 @@ os_file_properties(String8 path)
     OS_FileProperties result = {0};
     WIN32_FILE_ATTRIBUTE_DATA data = {0};
     if(GetFileAttributesExA(path.cstr, GetFileExInfoStandard, &data)){
-        result.exists   = true;
-        result.size     = (cast(u64)data.nFileSizeHigh << 32) | data.nFileSizeLow;
-        result.modified = (cast(u64)data.ftLastWriteTime.dwHighDateTime << 32) | data.ftLastWriteTime.dwLowDateTime;
+        u64 filetime = (cast(u64)data.ftLastWriteTime.dwHighDateTime << 32) | data.ftLastWriteTime.dwLowDateTime;
+        result.exists      = true;
+        result.size        = (cast(u64)data.nFileSizeHigh << 32) | data.nFileSizeLow;
+        result.modified_ns = filetime * 100;
     }
     return(result);
 }
@@ -375,9 +376,6 @@ internal void*
 os_library_open(String8 path)
 {
     void *library = cast(void*)LoadLibraryA(path.cstr);
-    if(!library){
-        DOT_WARNING("Failed to load library %S: error %u", path, cast(u32)GetLastError());
-    }
     return(library);
 }
 

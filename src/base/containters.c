@@ -1,8 +1,8 @@
 internal u64
-array_bounds_check(u64 elem_idx, u64 capacity, char *file, int line)
+array_bounds_check(u64 elem_idx, u64 capacity, SourceLocation location)
 {
     if(elem_idx >= capacity){
-        DOT_ERROR_FL(file, line, "Array idx %" PRIu64 " out of max capacity %" PRIu64 "\n", elem_idx, capacity);
+        DOT_ERROR_LOCATION(location,"Array idx %" PRIu64 " out of max capacity %" PRIu64 "\n", elem_idx, capacity);
     }
     return elem_idx;
 }
@@ -12,6 +12,20 @@ raw_buffer_get(u8 raw_buffer[], u32 elem_idx, u32 elem_size)
 {
     u8 *res = &raw_buffer[elem_idx*elem_size];
     return(res);
+}
+
+// All struct pointers share one representation in C, so checking one covers every list node type
+DOT_STATIC_ASSERT(sizeof(struct PtrReplaceProbe *) == sizeof(void *), "ptr_replace assumes struct pointers are void* sized");
+
+// dst points at a pointer slot: stores src there and returns what it held. memcpy keeps it free of
+// void** type punning
+internal void *
+ptr_replace(void *dst, void *src)
+{
+    void *old;
+    MEMORY_COPY(&old, dst, sizeof(old));
+    MEMORY_COPY(dst, &src, sizeof(src));
+    return(old);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -121,9 +135,8 @@ memory_pool_create(u32 block_size)
 internal u8 *
 memory_pool_alloc(Arena *arena, MemoryPool *multi_memory_pool)
 {
-    MemoryPoolBlock *next_free = multi_memory_pool->next_free_block;
+    MemoryPoolBlock *next_free = SLL_STACK_POP(multi_memory_pool->next_free_block);
     if(next_free){
-        SLL_STACK_POP(multi_memory_pool->next_free_block);
         return next_free->memory;
     }
     MemoryPoolBlock *new_block = (MemoryPoolBlock*)PUSH_SIZE(arena, sizeof(MemoryPoolBlock) + multi_memory_pool->block_size_b);
@@ -336,6 +349,34 @@ tree_iter_next(TreeIterator *it)
         next = tree_get_next_sibling(it->tree_pool, next, it->elem_size, it->data);
     }
     return(curr);
+}
+
+typedef struct SllTestNode SllTestNode;
+struct SllTestNode
+{
+    SllTestNode *next;
+    u32          value;
+};
+
+DOT_TEST_SUITE(sll_tests)
+{
+    DOT_TestResults test = {0};
+    SllTestNode a = { .value = 1 };
+    SllTestNode b = { .value = 2 };
+    SllTestNode *top = NULL;
+
+    SllTestNode *prev_top = SLL_STACK_PUSH(top, &a);
+    DOT_TEST_CHECK(test, "Push on empty returns NULL", prev_top == NULL && top == &a);
+    prev_top = SLL_STACK_PUSH(top, &b);
+    DOT_TEST_CHECK(test, "Push returns the previous top", prev_top == &a && top == &b && b.next == &a);
+
+    SllTestNode *popped = SLL_STACK_POP(top);
+    DOT_TEST_CHECK(test, "Pop returns the old top", popped == &b && top == &a);
+    popped = SLL_STACK_POP(top);
+    DOT_TEST_CHECK(test, "Pop last leaves the stack empty", popped == &a && top == NULL);
+    popped = SLL_STACK_POP(top);
+    DOT_TEST_CHECK(test, "Pop on empty returns NULL", popped == NULL && top == NULL);
+    return(test);
 }
 
 DOT_TEST_SUITE(array_tests)

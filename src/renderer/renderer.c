@@ -1,13 +1,10 @@
 DOT_BOOT_SETTING(u32,"Render", rn_gtransient_memory_size_b, DOT_MB(80));
 DOT_BOOT_SETTING(u32,"Render", rn_gpermanent_memory_size_b, DOT_MB(80));
 DOT_BOOT_SETTING(u32,"Render", rn_g_frame_arena_size_b, DOT_KB(32));
-DOT_BOOT_SETTING(u32,"Render", rn_g_cleanup_resource_pool_max, 128);
 DOT_BOOT_SETTING(u32,"Render", rn_g_texture_heap_size_b, DOT_MB(512));
 DOT_BOOT_SETTING(u32,"Render", rn_g_data_heap_size_b, DOT_MB(64));
 DOT_BOOT_SETTING(u32,"Render", rn_g_frame_heap_size_b, DOT_MB(4));   // per frame in flight
 DOT_BOOT_SETTING(u32,"Render", rn_g_upload_heap_size_b, DOT_MB(128)); // per frame in flight
-DOT_BOOT_SETTING(u32,"Render", rn_g_scratch_heap_size_b, DOT_MB(128));  // per transient buffer
-DOT_BOOT_SETTING(u32,"Render", rn_g_readback_heap_size_b, DOT_MB(64));  // per transient buffer
 DOT_BOOT_SETTING(u32,"Render", rn_g_delete_queue_capacity, 256);
 DOT_BOOT_SETTING(u32,"Render", rn_g_texture_descriptor_max, 16384);
 DOT_BOOT_SETTING(u32,"Render", rn_g_sampler_descriptor_max, 32);
@@ -28,14 +25,18 @@ DOT_SETTING(u32,"Shader", rn_g_shader_debug_info_level, RN_ShaderDebugInfoLevel_
 DOT_SETTING(u32,"Shader", rn_g_shader_floating_point_mode, RN_ShaderFloatingPointModeKind_Default);
 DOT_SETTING(b32,"Shader", rn_g_shader_warnings_as_errors, false);
 
-internal u32     rn_frame_slot(RN_RenderCtx *renderer);
-internal void    rn_upload_texture(RN_RenderCtx *renderer, RB_Texture dst, void *src, i64 size, RB_TextureCopyDesc copy);
-internal String8 rn_shader_spirv_get_or_compile(RN_RenderCtx *renderer, RB_ShaderStageKind stage_kind, String8 path, String8 entry);
-internal void    rn_frame_targets_resize(RN_RenderCtx *renderer);
-internal void    rn_frame_targets_destroy(RN_RenderCtx *renderer);
-internal void    rn_resource_cleanup_list_push_texture(RN_RenderCtx *renderer, RB_Texture texture_id);
-internal void    rn_resource_cleanup_list_remove_texture(RN_RenderCtx *renderer, RB_Texture texture_id);
-internal void    rn_resource_cleanup_list_pop_all(RN_RenderCtx *renderer);
+internal u32            rn_frame_slot(RN_RenderCtx *renderer);
+internal RN_FrameCtx   *rn_frame_ctx(RN_RenderCtx *renderer);
+internal void           rn_gpu_profile_init(RN_RenderCtx *renderer, f32 timestamp_period_ns);
+internal void           rn_upload_texture(RN_RenderCtx *renderer, RB_Texture dst, void *src, i64 size, RB_TextureCopyDesc copy);
+internal RN_ShaderCompileResult rn_shader_spirv_get_or_compile(RN_RenderCtx *renderer, RB_ShaderStageKind stage_kind, String8 path, String8 entry_point);
+internal u64            rn_shader_sources_modified_ns(RN_RenderCtx *renderer, RB_ShaderStageKind stage_kind, String8 path, String8 entry_point);
+internal void           rn_frame_targets_resize(RN_RenderCtx *renderer);
+internal void           rn_frame_targets_destroy(RN_RenderCtx *renderer);
+internal RN_LiveHandles rn_live_handles_create(Arena *arena, i64 capacity);
+internal void           rn_live_handles_add(RN_RenderCtx *renderer, RN_LiveHandles *list, u64 handle);
+internal void           rn_live_handles_remove(RN_RenderCtx *renderer, RN_LiveHandles *list, u64 handle);
+internal void           rn_live_resources_destroy(RN_RenderCtx *renderer);
 
 internal b32
 rn_renderdoc_attached(void)
@@ -53,21 +54,25 @@ rn_init(Arena *arena, RN_RenderCtx *renderer, OS_NativeWindow native_window)
     renderer->permanent_arena = ARENA_CREATE(
         .parent       = arena,
         .reserve_size = rn_gpermanent_memory_size_b,
-        .name         = "Application render permanent");
+        .name         = str8("Application render permanent"));
 
     renderer->transient_arena = ARENA_CREATE(
         .parent       = arena,
         .reserve_size = rn_gtransient_memory_size_b,
-        .name         = "Application renderer transient");
+        .name         = str8("Application renderer transient"));
 
-    TREE_INIT(renderer->permanent_arena, RN_ResourceCleanupCtx, &renderer->cleanup_tree, rn_g_cleanup_resource_pool_max);
-    hm_init_string8(renderer->permanent_arena, &renderer->shader_cache, rn_g_shader_cache_bucket_count);
+    mutex_init(&renderer->live_mutex);
+    renderer->live_textures     = rn_live_handles_create(renderer->permanent_arena, RN_LIVE_TEXTURES_MAX);
+    renderer->live_render_views = rn_live_handles_create(renderer->permanent_arena, RN_LIVE_RENDER_VIEWS_MAX);
+    renderer->pipeline_slots    = PUSH_ARRAY(renderer->permanent_arena, RN_PipelineSlot, RN_PIPELINE_SLOTS_MAX);
+    hm_init(renderer->permanent_arena, &renderer->shader_cache, rn_g_shader_cache_bucket_count, hm_hasheq_string8);
+    renderer->slang = PUSH_STRUCT(renderer->permanent_arena, RN_Slang);
     os_directory_create_if_not_exists(str8(DOT_COMPILED_SHADER_PATH));
 
-    renderer->frame_data_count = rn_g_frame_overlap;
-    renderer->frame_datas    = PUSH_ARRAY(renderer->permanent_arena, RN_FrameData, renderer->frame_data_count);
-    for(u8 i = 0; i < renderer->frame_data_count; ++i){
-        renderer->frame_datas[i].temp_arena = ARENA_CREATE(
+    renderer->frame_ctx_count = rn_g_frame_overlap;
+    renderer->frame_ctxs      = PUSH_ARRAY(renderer->permanent_arena, RN_FrameCtx, renderer->frame_ctx_count);
+    for(u8 i = 0; i < renderer->frame_ctx_count; ++i){
+        renderer->frame_ctxs[i].temp_arena = ARENA_CREATE(
             .parent       = renderer->permanent_arena,
             .reserve_size = rn_g_frame_arena_size_b);
     }
@@ -96,16 +101,15 @@ rn_init(Arena *arena, RN_RenderCtx *renderer, OS_NativeWindow native_window)
     renderer->descriptor_heap  = device_info.descriptor_heap;
 
     renderer->texture_heap = rb_texture_heap_arena_create(rn_g_texture_heap_size_b);
-    renderer->data_heap     = rb_gpu_arena_create(rn_g_data_heap_size_b);
-    for EACH_INDEX(i, RN_TRANSIENT_BUFFER_COUNT){
-        renderer->scratch_heaps[i]  = rb_gpu_arena_create(rn_g_scratch_heap_size_b);
-        renderer->readback_heaps[i] = rb_cpu_gpu_arena_create(RB_MemoryKind_Readback, rn_g_readback_heap_size_b);
-    }
-    for EACH_INDEX(i, renderer->frame_data_count){
-        renderer->frame_datas[i].frame_heap  = rb_cpu_gpu_arena_create(RB_MemoryKind_CpuToGpu, rn_g_frame_heap_size_b);
-        renderer->frame_datas[i].upload_heap = rb_cpu_gpu_arena_create(RB_MemoryKind_Staging, rn_g_upload_heap_size_b);
-        renderer->frame_datas[i].frame_pool  = rb_command_pool_create();
-        renderer->frame_datas[i].upload_pool = rb_command_pool_create();
+    renderer->data_heap     = rb_gpu_arena_create(RB_MemoryKind_GpuOnly, rn_g_data_heap_size_b);
+    for EACH_INDEX(i, renderer->frame_ctx_count){
+        renderer->frame_ctxs[i].frame_heap  = rb_gpu_arena_create(RB_MemoryKind_CpuToGpu, rn_g_frame_heap_size_b);
+        renderer->frame_ctxs[i].upload_heap = rb_gpu_arena_create(RB_MemoryKind_Staging, rn_g_upload_heap_size_b);
+        renderer->frame_ctxs[i].frame_pool  = rb_command_pool_create();
+        renderer->frame_ctxs[i].upload_pool = rb_command_pool_create();
+        if(rn_g_timestamp_query_max){
+            renderer->frame_ctxs[i].timestamp_heap = rb_gpu_arena_create(RB_MemoryKind_Readback, rn_g_timestamp_query_max * sizeof(u64));
+        }
     }
     mutex_init(&renderer->upload_mutex);
     renderer->upload_timeline = rb_timeline_create(0);
@@ -114,6 +118,7 @@ rn_init(Arena *arena, RN_RenderCtx *renderer, OS_NativeWindow native_window)
     renderer->texture_descriptor_heap = rb_gpu_heap_create(RB_MemoryKind_TextureDescriptorHeap, cast(i64)(rn_g_texture_descriptor_max * device_info.texture_descriptor_size));
     renderer->sampler_descriptor_heap = rb_gpu_heap_create(RB_MemoryKind_SamplerDescriptorHeap, cast(i64)(rn_g_sampler_descriptor_max * device_info.sampler_descriptor_size));
     renderer->sampler_slot_descs      = PUSH_ARRAY(renderer->permanent_arena, RB_SamplerDesc, rn_g_sampler_descriptor_max);
+    rn_gpu_profile_init(renderer, device_info.timestamp_period_ns);
 
     RB_TextureDesc null_texture_desc = {0};
     null_texture_desc.width = 1;
@@ -127,16 +132,17 @@ rn_init(Arena *arena, RN_RenderCtx *renderer, OS_NativeWindow native_window)
 
     renderer->hdr_format = RB_FormatKind_Rg11b10_Float;
     renderer->exposure   = 0.2f;
-    RB_RasterDesc tonemap_raster = {
-        .raster_state.topology  = RB_PrimitiveTopologyKind_TriangleList,
-        .raster_state.cull_mode = RB_CullModeKind_None,
-        .color_targets          = { {.format = renderer->swapchain_format} },
-        .debug_name             = str8("Tonemap"),
+    RN_PSOGraphics tonemap_pso = {
+        .vs_path  = str8("fullscreen.vert"),
+        .fs_path  = str8("tonemap.frag"),
+        .pso_desc = {
+            .topology               = RB_PrimitiveTopologyKind_TriangleList,
+            .raster_state.cull_mode = RB_CullModeKind_None,
+            .color_targets          = { {.format = renderer->swapchain_format} },
+            .debug_name             = str8("Tonemap"),
+        },
     };
-    renderer->tonemap_pipeline = rn_pipeline_create(renderer,
-        str8(RN_SHADER_PATH"fullscreen.vert"),
-        str8(RN_SHADER_PATH"tonemap.frag"),
-        &tonemap_raster);
+    renderer->tonemap_pipeline = rn_engine_graphics_pipeline_create(renderer, &tonemap_pso);
 }
 
 internal void
@@ -145,21 +151,20 @@ rn_shutdown(RN_RenderCtx *renderer)
     rb_wait_idle();
     rn_frame_targets_destroy(renderer);
     rn_pipeline_destroy(renderer, renderer->tonemap_pipeline);
-    rn_resource_cleanup_list_pop_all(renderer);
     rb_delete_queue_drain(&renderer->delete_queue);
-    rb_texture_destroy(renderer->null_texture);
+    rn_live_resources_destroy(renderer);
+    mutex_release(&renderer->live_mutex);
 
-    for EACH_INDEX(i, renderer->frame_data_count){
-        rb_cpu_gpu_arena_destroy(&renderer->frame_datas[i].frame_heap);
-        rb_cpu_gpu_arena_destroy(&renderer->frame_datas[i].upload_heap);
-        rb_command_pool_destroy(renderer->frame_datas[i].frame_pool);
-        rb_command_pool_destroy(renderer->frame_datas[i].upload_pool);
+    for EACH_INDEX(i, renderer->frame_ctx_count){
+        rb_gpu_arena_destroy(&renderer->frame_ctxs[i].frame_heap);
+        rb_gpu_arena_destroy(&renderer->frame_ctxs[i].upload_heap);
+        rb_command_pool_destroy(renderer->frame_ctxs[i].frame_pool);
+        rb_command_pool_destroy(renderer->frame_ctxs[i].upload_pool);
+        if(rn_g_timestamp_query_max){
+            rb_gpu_arena_destroy(&renderer->frame_ctxs[i].timestamp_heap);
+        }
     }
     rb_gpu_arena_destroy(&renderer->data_heap);
-    for EACH_INDEX(i, RN_TRANSIENT_BUFFER_COUNT){
-        rb_gpu_arena_destroy(&renderer->scratch_heaps[i]);
-        rb_cpu_gpu_arena_destroy(&renderer->readback_heaps[i]);
-    }
     rb_gpu_heap_destroy(renderer->texture_descriptor_heap);
     rb_gpu_heap_destroy(renderer->sampler_descriptor_heap);
     mutex_release(&renderer->upload_mutex);
@@ -180,30 +185,191 @@ void
 rn_texture_destroy(RN_RenderCtx *renderer, RB_Texture handle)
 {
     if(handle.h == renderer->null_texture.h){ return; } // failed loads fall back to it
-    rn_resource_cleanup_list_remove_texture(renderer, handle);
+    rn_live_handles_remove(renderer, &renderer->live_textures, handle.h);
     rb_delete_queue_defer_texture(&renderer->delete_queue, rn_retire_value(renderer), handle);
 }
 
-DOT_ENGINE_API void
-rn_pipeline_destroy(RN_RenderCtx *renderer, RB_Pipeline handle)
+void
+rn_pipeline_destroy(RN_RenderCtx *renderer, RN_Pipeline handle)
 {
-    rb_delete_queue_defer_pipeline(&renderer->delete_queue, rn_retire_value(renderer), handle);
+    if(!RB_HANDLE_VALID(handle)){
+        return;
+    }
+    RN_PipelineSlot *slot = &renderer->pipeline_slots[handle.h - 1];
+    if(RB_HANDLE_VALID(slot->pipeline)){
+        u64 retire_value = rn_retire_value(renderer);
+        rb_delete_queue_defer_pipeline(&renderer->delete_queue, retire_value, slot->pipeline);
+    }
+    MEMORY_ZERO_STRUCT(slot);
+}
+
+void
+rn_render_view_destroy(RN_RenderCtx *renderer, RB_RenderView handle)
+{
+    rn_live_handles_remove(renderer, &renderer->live_render_views, handle.h);
+    rb_delete_queue_defer_render_view(&renderer->delete_queue, rn_retire_value(renderer), handle);
+}
+
+RB_RenderView
+rn_render_view_create(RN_RenderCtx *renderer, RB_Texture texture, RB_RenderViewDesc desc)
+{
+    RB_RenderView view = rb_render_view_create(texture, desc);
+    if(RB_HANDLE_VALID(view)){
+        rn_live_handles_add(renderer, &renderer->live_render_views, view.h);
+    }
+    return(view);
+}
+
+////////////////////////////////////////////////////////////////
+/// RN_RECORDING
+
+void
+rn_barrier(RN_RenderCtx *renderer, RB_StageFlags before_stage, RB_AccessFlags before_access, RB_StageFlags after_stage, RB_AccessFlags after_access)
+{
+    rb_barrier(renderer->current_cmd, before_stage, before_access, after_stage, after_access);
+}
+
+void
+rn_render_pass_begin(RN_RenderCtx *renderer, RB_RenderingDesc const *desc, RB_RenderingFlags flags)
+{
+    rb_render_pass_begin(renderer->current_cmd, desc, flags);
+}
+
+void
+rn_render_pass_end(RN_RenderCtx *renderer)
+{
+    rb_render_pass_end(renderer->current_cmd);
+}
+
+void
+rn_set_viewport(RN_RenderCtx *renderer, RB_Viewport viewport)
+{
+    rb_set_viewport(renderer->current_cmd, viewport);
+}
+
+void
+rn_set_scissor(RN_RenderCtx *renderer, RB_Extent2D16 scissor)
+{
+    rb_set_scissor(renderer->current_cmd, scissor);
+}
+
+void
+rn_set_depth_stencil_state(RN_RenderCtx *renderer, RB_DepthStencilState const *state)
+{
+    rb_set_depth_stencil_state(renderer->current_cmd, state);
+}
+
+void
+rn_bind_pso(RN_RenderCtx *renderer, RN_Pipeline pso)
+{
+    RB_Pipeline pipeline = rn_pipeline_resolve(renderer, pso);
+    rb_bind_pso(renderer->current_cmd, pipeline);
+}
+
+void
+rn_draw(RN_RenderCtx *renderer, RB_GpuAddress root, u32 vertex_count, u32 instance_count, u32 first_vertex, u32 first_instance)
+{
+    rb_draw(renderer->current_cmd, root, vertex_count, instance_count, first_vertex, first_instance);
+}
+
+void
+rn_draw_indexed(RN_RenderCtx *renderer, RB_GpuAddress root, RB_GpuRange indices, RB_IndexKind index_kind, u32 index_count, u32 instance_count, u32 first_index, i32 vertex_offset, u32 first_instance)
+{
+    rb_draw_indexed(renderer->current_cmd, root, indices, index_kind, index_count, instance_count, first_index, vertex_offset, first_instance);
+}
+
+////////////////////////////////////////////////////////////////
+/// RN_GPU_PROFILE
+
+internal u16
+rn_gpu_timestamp_write(RN_RenderCtx *renderer)
+{
+    RN_FrameCtx *frame_ctx = rn_frame_ctx(renderer);
+    DOT_ASSERT(frame_ctx->timestamp_count < rn_g_timestamp_query_max, "More than %u GPU profile timestamps in one frame, raise rn_g_timestamp_query_max", rn_g_timestamp_query_max);
+    u32 index = frame_ctx->timestamp_count++;
+    rb_write_timestamp(renderer->current_cmd, frame_ctx->timestamp_heap.gpu_base + index * sizeof(u64), RB_StageBit_AllCommands);
+    return(cast(u16)(rn_frame_slot(renderer) * rn_g_timestamp_query_max + index));
+}
+
+void
+rn_gpu_profile_begin(RN_RenderCtx *renderer, String8 name, SourceLocation location, String8 func)
+{
+    DOT_UNUSED(location, func);
+    rb_debug_label_begin(renderer->current_cmd, name);
+#if DOT_ENABLED(TRACY_ENABLE)
+    if(renderer->gpu_profile_enabled && renderer->current_frame_valid){
+        u64 srcloc = ___tracy_alloc_srcloc_name(location.line, location.file.cstr, cast(size_t)location.file.size, func.cstr, cast(size_t)func.size, cast(char const*)name.str, cast(size_t)name.size, 0);
+        u16 query_id = rn_gpu_timestamp_write(renderer);
+        ___tracy_emit_gpu_zone_begin_alloc_serial((struct ___tracy_gpu_zone_begin_data){ .srcloc = srcloc, .queryId = query_id, .context = RN_GPU_PROFILE_CONTEXT });
+    }
+#endif
+}
+
+void
+rn_gpu_profile_end(RN_RenderCtx *renderer)
+{
+#if DOT_ENABLED(TRACY_ENABLE)
+    if(renderer->gpu_profile_enabled && renderer->current_frame_valid){
+        u16 query_id = rn_gpu_timestamp_write(renderer);
+        ___tracy_emit_gpu_zone_end_serial((struct ___tracy_gpu_zone_end_data){ .queryId = query_id, .context = RN_GPU_PROFILE_CONTEXT });
+    }
+#endif
+    rb_debug_label_end(renderer->current_cmd);
 }
 
 internal void
-rn_render_view_destroy(RN_RenderCtx *renderer, RB_RenderView handle)
+rn_gpu_profile_collect(RN_FrameCtx *frame_ctx, u32 slot)
 {
-    rb_delete_queue_defer_render_view(&renderer->delete_queue, rn_retire_value(renderer), handle);
+#if DOT_ENABLED(TRACY_ENABLE)
+    u64 *values = cast(u64*)frame_ctx->timestamp_heap.cpu_base;
+    for(u32 i = 0; i < frame_ctx->timestamp_count; ++i){
+        u16 query_id = cast(u16)(slot * rn_g_timestamp_query_max + i);
+        ___tracy_emit_gpu_time_serial((struct ___tracy_gpu_time_data){ .gpuTime = cast(i64)values[i], .queryId = query_id, .context = RN_GPU_PROFILE_CONTEXT });
+    }
+#else
+    DOT_UNUSED(slot);
+#endif
+    frame_ctx->timestamp_count = 0;
+}
+
+internal void
+rn_gpu_profile_init(RN_RenderCtx *renderer, f32 timestamp_period_ns)
+{
+#if DOT_ENABLED(TRACY_ENABLE)
+    if(timestamp_period_ns <= 0.0f){
+        DOT_WARNING("Device has no timestamps, GPU profile blocks only record debug labels");
+        return;
+    }
+    DOT_ASSERT(renderer->frame_ctx_count * rn_g_timestamp_query_max <= U16_MAX, "Tracy GPU query ids are 16 bit");
+
+    RB_GpuArena *heap = &renderer->frame_ctxs[0].timestamp_heap;
+    rn_upload_begin(renderer);
+    rb_write_timestamp(renderer->upload_cmd, heap->gpu_base, RB_StageBit_AllCommands);
+    rb_timeline_wait(rn_upload_end(renderer));
+    i64 gpu_time = *cast(i64*)heap->cpu_base;
+
+    ___tracy_emit_gpu_new_context_serial((struct ___tracy_gpu_new_context_data){
+        .gpuTime = gpu_time,
+        .period  = timestamp_period_ns,
+        .context = RN_GPU_PROFILE_CONTEXT,
+        .type    = RN_TRACY_GPU_CONTEXT_TYPE_VULKAN,
+    });
+    String8 context_name = str8("GPU");
+    ___tracy_emit_gpu_context_name_serial((struct ___tracy_gpu_context_name_data){ .context = RN_GPU_PROFILE_CONTEXT, .name = cast(char const*)context_name.str, .len = cast(u16)context_name.size });
+    renderer->gpu_profile_enabled = true;
+#else
+    DOT_UNUSED(renderer, timestamp_period_ns);
+#endif
 }
 
 internal void
 rn_frame_targets_destroy(RN_RenderCtx *renderer)
 {
     if(!RB_HANDLE_VALID(renderer->depth_view)){ return; }
-    rb_delete_queue_defer_render_view(&renderer->delete_queue, rn_retire_value(renderer), renderer->depth_view);
-    rb_delete_queue_defer_texture(&renderer->delete_queue, rn_retire_value(renderer), renderer->depth_texture);
-    rb_delete_queue_defer_render_view(&renderer->delete_queue, rn_retire_value(renderer), renderer->hdr_view);
-    rb_delete_queue_defer_texture(&renderer->delete_queue, rn_retire_value(renderer), renderer->hdr_texture);
+    rn_render_view_destroy(renderer, renderer->depth_view);
+    rn_texture_destroy(renderer, renderer->depth_texture);
+    rn_render_view_destroy(renderer, renderer->hdr_view);
+    rn_texture_destroy(renderer, renderer->hdr_texture);
     renderer->depth_view     = (RB_RenderView){0};
     renderer->depth_texture  = (RB_Texture){0};
     renderer->hdr_view       = (RB_RenderView){0};
@@ -257,77 +423,36 @@ rn_frame_targets_resize(RN_RenderCtx *renderer)
 internal u32
 rn_frame_slot(RN_RenderCtx *renderer)
 {
-    return(cast(u32)(renderer->frame_value % renderer->frame_data_count));
+    return(cast(u32)(renderer->frame_value % renderer->frame_ctx_count));
 }
 
-internal RB_GpuRange
+internal RN_FrameCtx *
+rn_frame_ctx(RN_RenderCtx *renderer)
+{
+    return(&renderer->frame_ctxs[rn_frame_slot(renderer)]);
+}
+
+RB_GpuRange
 rn_frame_push_(RN_RenderCtx *renderer, void *data, i64 size)
 {
-    RB_GpuRange range = rb_cpu_gpu_arena_push_atomic_(&renderer->frame_datas[rn_frame_slot(renderer)].frame_heap, data, size);
+    RB_GpuRange range = rb_gpu_arena_push_copy_atomic_(&rn_frame_ctx(renderer)->frame_heap, data, size);
     DOT_ASSERT(range.gpu, "Frame heap exhausted (%M bytes requested)", size);
     return(range);
 }
 
-internal RB_GpuAddress
+RB_GpuAddress
 rn_data_alloc(RN_RenderCtx *renderer, i64 size)
 {
-    RB_GpuRange range = rb_gpu_arena_alloc_atomic(&renderer->data_heap, size);
+    RB_GpuRange range = rb_gpu_arena_reserve_atomic(&renderer->data_heap, size).gpu;
     DOT_ASSERT(range.gpu, "Data heap exhausted (%M bytes requested)", size);
     return(range.gpu);
 }
 
-internal RB_GpuAddress
-rn_scratch_alloc(RN_RenderCtx *renderer, i64 size)
-{
-    RB_GpuRange range = rb_gpu_arena_alloc_atomic(&renderer->scratch_heaps[renderer->transient_index], size);
-    DOT_ASSERT(range.gpu, "Scratch heap exhausted (%M bytes requested), raise rn_g_scratch_heap_size_b", size);
-    return(range.gpu);
-}
-
-internal b32
-rn_scratch_fits(RN_RenderCtx *renderer, i64 size)
-{
-    RB_GpuArena *heap = &renderer->scratch_heaps[renderer->transient_index];
-    return(heap->used + ALIGN_POW2(size, cast(i64)RB_GPU_ARENA_ALIGN) <= heap->size);
-}
-
-internal void
-rn_scratch_reset(RN_RenderCtx *renderer)
-{
-    renderer->scratch_heaps[renderer->transient_index].used = 0;
-}
-
-internal RB_CpuGpuSpan
-rn_readback_reserve(RN_RenderCtx *renderer, i64 size)
-{
-    RB_CpuGpuSpan span = rb_cpu_gpu_arena_reserve_atomic(&renderer->readback_heaps[renderer->transient_index], size);
-    DOT_ASSERT(span.cpu, "Readback heap exhausted (%M bytes requested), raise rn_g_readback_heap_size_b", size);
-    return(span);
-}
-
-internal b32
-rn_readback_fits(RN_RenderCtx *renderer, i64 size)
-{
-    return(rb_cpu_gpu_arena_fits(&renderer->readback_heaps[renderer->transient_index], size));
-}
-
-internal void
-rn_readback_reset(RN_RenderCtx *renderer)
-{
-    rb_cpu_gpu_arena_reset(&renderer->readback_heaps[renderer->transient_index]);
-}
-
-internal void
-rn_transient_next(RN_RenderCtx *renderer)
-{
-    renderer->transient_index = (renderer->transient_index + 1) % RN_TRANSIENT_BUFFER_COUNT;
-}
-
-internal void
+void
 rn_upload_begin(RN_RenderCtx *renderer)
 {
     mutex_lock(&renderer->upload_mutex);
-    renderer->upload_cmd = rb_commands_begin(renderer->frame_datas[rn_frame_slot(renderer)].upload_pool);
+    renderer->upload_cmd = rb_commands_begin(rn_frame_ctx(renderer)->upload_pool);
 }
 
 internal RB_TimelinePoint
@@ -339,7 +464,7 @@ rn_upload_submit_(RN_RenderCtx *renderer)
     renderer->upload_value += 1;
     RB_TimelinePoint completion = { renderer->upload_timeline, renderer->upload_value };
     rb_submit(&(RB_SubmitDesc){ .command_buffers = &renderer->upload_cmd, .command_buffer_count = 1, .completion = completion });
-    renderer->frame_datas[rn_frame_slot(renderer)].last_submit = completion;
+    rn_frame_ctx(renderer)->last_submit = completion;
     return(completion);
 }
 
@@ -347,30 +472,29 @@ internal RB_TimelinePoint
 rn_upload_submit(RN_RenderCtx *renderer)
 {
     RB_TimelinePoint completion = rn_upload_submit_(renderer);
-    renderer->upload_cmd = rb_commands_begin(renderer->frame_datas[rn_frame_slot(renderer)].upload_pool);
+    renderer->upload_cmd = rb_commands_begin(rn_frame_ctx(renderer)->upload_pool);
     return(completion);
 }
 
 internal void
 rn_upload_flush(RN_RenderCtx *renderer)
 {
-    RN_FrameData *frame_data = &renderer->frame_datas[rn_frame_slot(renderer)];
+    RN_FrameCtx *frame_ctx = rn_frame_ctx(renderer);
     rb_timeline_wait(rn_upload_submit_(renderer));
-    rb_cpu_gpu_arena_reset(&frame_data->upload_heap);
-    renderer->upload_cmd = rb_commands_begin(frame_data->upload_pool);
+    rb_gpu_arena_reset(&frame_ctx->upload_heap);
+    renderer->upload_cmd = rb_commands_begin(frame_ctx->upload_pool);
 }
 
 // A full staging heap flushes the batch so far, waits for it, and continues in a new command buffer.
 internal RB_CpuGpuSpan
 rn_upload_reserve(RN_RenderCtx *renderer, i64 size)
 {
-    RN_FrameData *frame_data = &renderer->frame_datas[rn_frame_slot(renderer)];
-    RB_CpuGpuArena *heap = &frame_data->upload_heap;
+    RB_GpuArena *heap = &rn_frame_ctx(renderer)->upload_heap;
     DOT_ASSERT(size <= heap->size, "Upload of %M bytes exceeds the upload heap, raise rn_g_upload_heap_size_b", size);
-    if(!rb_cpu_gpu_arena_fits(heap, size)){
-        DOT_PROFILE_BLOCK("Upload heap full, waiting on GPU"){ rn_upload_flush(renderer); }
+    if(!rb_gpu_arena_fits(heap, size)){
+        DOT_PROFILE_BLOCK("Upload flush"){ rn_upload_flush(renderer); }
     }
-    return(rb_cpu_gpu_arena_reserve_atomic(heap, size));
+    return(rb_gpu_arena_reserve_atomic(heap, size));
 }
 
 internal RB_GpuRange
@@ -393,7 +517,7 @@ rn_upload_copy_texture(RN_RenderCtx *renderer, RB_GpuRange staging, RB_Texture d
     rb_copy_memory_to_texture(renderer->upload_cmd, staging, dst, copy);
 }
 
-internal void
+void
 rn_upload_memory(RN_RenderCtx *renderer, RB_GpuAddress dst, void *src, i64 size)
 {
     rn_upload_copy_memory(renderer, rn_upload_stage_(renderer, src, size), dst);
@@ -405,7 +529,7 @@ rn_upload_texture(RN_RenderCtx *renderer, RB_Texture dst, void *src, i64 size, R
     rn_upload_copy_texture(renderer, rn_upload_stage_(renderer, src, size), dst, copy);
 }
 
-internal RB_TimelinePoint
+RB_TimelinePoint
 rn_upload_end(RN_RenderCtx *renderer)
 {
     RB_TimelinePoint completion = rn_upload_submit_(renderer);
@@ -417,13 +541,13 @@ rn_upload_end(RN_RenderCtx *renderer)
 internal RB_Texture
 rn_texture_create(RN_RenderCtx *renderer, RB_TextureDesc *texture_desc, void *data, RB_Texture *fallback)
 {
-    RB_SizeAlign size_align = rb_texture_size_align(texture_desc);
+    SizeAlign size_align = rb_texture_size_align(texture_desc);
     i64 offset = rb_texture_heap_arena_place(&renderer->texture_heap, size_align);
 
     rn_upload_begin(renderer);
     RB_Texture h = rb_texture_create(renderer->upload_cmd, texture_desc, renderer->texture_heap.heap, offset);
     if(RB_HANDLE_VALID(h)){
-        rn_resource_cleanup_list_push_texture(renderer, h);
+        rn_live_handles_add(renderer, &renderer->live_textures, h.h);
         if(data){
             const RB_TextureFormatInfo format_info = rb_texture_format_info_from_format(texture_desc->format_kind);
             u8 *src = cast(u8*)data;
@@ -449,146 +573,21 @@ rn_texture_create(RN_RenderCtx *renderer, RB_TextureDesc *texture_desc, void *da
     return(h);
 }
 
-// (jd) NOTE: Renderer shouldn't be doing the loading
-internal f32
-rn_mip_texel_read_(u8 *texel, u8 size_bytes)
-{
-    switch(size_bytes){
-    case 1:  return(cast(f32) *texel);
-    case 2:  return(cast(f32) *cast(u16*)texel);
-    default: return(*cast(f32*)texel);
-    }
-}
-
-internal void
-rn_mip_texel_write_(u8 *texel, u8 size_bytes, f32 value)
-{
-    switch(size_bytes){
-    case 1:  *texel           = cast(u8)(value + 0.5f);  break;
-    case 2:  *cast(u16*)texel = cast(u16)(value + 0.5f); break;
-    default: *cast(f32*)texel = value;                   break;
-    }
-}
-
-internal void *
-rn_mip_chain_build(Arena *arena, void *mip0, int width, int height, int comp, u8 size_bytes, u8 mip_levels)
-{
-    i64 texel_bytes = cast(i64) comp * size_bytes;
-    i64 total = 0;
-    for(u8 mip = 0; mip < mip_levels; ++mip){
-        total += texel_bytes * DOT_MAX(width >> mip, 1) * DOT_MAX(height >> mip, 1);
-    }
-    u8 *chain = PUSH_ARRAY(arena, u8, cast(u64) total);
-    MEMORY_COPY(chain, mip0, cast(u64)(texel_bytes * width * height));
-
-    u8 *src = chain;
-    int src_w = width;
-    int src_h = height;
-    for(u8 mip = 1; mip < mip_levels; ++mip){
-        int dst_w = DOT_MAX(src_w / 2, 1);
-        int dst_h = DOT_MAX(src_h / 2, 1);
-        u8 *dst = src + texel_bytes * src_w * src_h;
-        for(int y = 0; y < dst_h; ++y){
-            int y0 = DOT_MIN(y * 2, src_h - 1);
-            int y1 = DOT_MIN(y * 2 + 1, src_h - 1);
-            for(int x = 0; x < dst_w; ++x){
-                int x0 = DOT_MIN(x * 2, src_w - 1);
-                int x1 = DOT_MIN(x * 2 + 1, src_w - 1);
-                for(int c = 0; c < comp; ++c){
-                    i64 component = cast(i64) c * size_bytes;
-                    f32 sum = rn_mip_texel_read_(src + (cast(i64) y0 * src_w + x0) * texel_bytes + component, size_bytes)
-                            + rn_mip_texel_read_(src + (cast(i64) y0 * src_w + x1) * texel_bytes + component, size_bytes)
-                            + rn_mip_texel_read_(src + (cast(i64) y1 * src_w + x0) * texel_bytes + component, size_bytes)
-                            + rn_mip_texel_read_(src + (cast(i64) y1 * src_w + x1) * texel_bytes + component, size_bytes);
-                    rn_mip_texel_write_(dst + (cast(i64) y * dst_w + x) * texel_bytes + component, size_bytes, sum * 0.25f);
-                }
-            }
-        }
-        src   = dst;
-        src_w = dst_w;
-        src_h = dst_h;
-    }
-    return(chain);
-}
-
 internal void *
 rn_stbi_alloc(void *user, size_t size)
 {
-    return(PUSH_SIZE(cast(Arena *)user, size));
+    Arena *arena = cast(Arena*)user;
+    return(PUSH_SIZE(arena, size));
 }
 
 internal void *
 rn_stbi_realloc(void *user, void *ptr, size_t old_size, size_t new_size)
 {
-    return(arena_realloc(cast(Arena *)user, ptr, old_size, new_size));
+    Arena *arena = cast(Arena*)user;
+    return(arena_realloc(arena, ptr, old_size, new_size));
 }
 
 RN_BindlessTexture
-rn_texture_load_from_path(RN_RenderCtx *renderer, String8 name, String8 path, u8 mip_levels)
-{
-    DOT_LOG("Creating texture with name %S, from path %S: ", name, path);
-    TempArena temp = temp_arena_start(renderer->transient_arena);
-    String8 file_data = {0};
-    DOT_PROFILE_BLOCK("Texture read"){ file_data = os_read_entire_file(temp.arena, path); }
-
-    void *data = NULL;
-    u8 size_bytes = 0;
-    b32 is_hdr = cast(b32)stbi_is_hdr_from_memory(file_data.str, cast(int)file_data.size);
-    b32 is_16_bit = is_hdr || stbi_is_16_bit_from_memory(file_data.str, cast(int)file_data.size);
-    int width = 0;
-    int height = 0;
-    int comp = 0;
-    stbi_allocator alloc = {.alloc = rn_stbi_alloc, .realloc = rn_stbi_realloc, .user = temp.arena};
-    stbi_allocator_set(&alloc);
-    stbi_info_from_memory(file_data.str, cast(int)file_data.size, &width, &height, &comp);
-    comp = comp == 3 ? STBI_rgb_alpha : comp;
-    DOT_PROFILE_BLOCK("Texture decode"){
-        if(is_hdr){
-            data = stbi_loadf_from_memory(file_data.str, cast(int)file_data.size, &width, (int*)&height, NULL, comp);
-            size_bytes = 4;
-        }else if(is_16_bit){
-            data = stbi_load_16_from_memory(file_data.str, cast(int)file_data.size, &width, &height, NULL, comp);
-            size_bytes = 2;
-        }else{
-            data = stbi_load_from_memory(file_data.str, cast(int)file_data.size, &width, &height, NULL, comp);
-            size_bytes = 1;
-        }
-    }
-
-    if(mip_levels == 0){
-        int mip_w = width;
-        int mip_h = height;
-        mip_levels = 1;
-        while(mip_w > 1 || mip_h > 1){
-            mip_w = mip_w > 1 ? mip_w / 2 : 1;
-            mip_h = mip_h > 1 ? mip_h / 2 : 1;
-            mip_levels++;
-        }
-    }
-
-    if(data && mip_levels > 1){
-        DOT_PROFILE_BLOCK("Mip chain build"){ data = rn_mip_chain_build(temp.arena, data, width, height, comp, size_bytes, mip_levels); }
-    }
-
-    RB_TextureDesc desc = {0};
-    desc.dimension_kind = RB_TextureDimensionKind_2D;
-    desc.format_kind    = rb_texture_format_from_info(comp, size_bytes, true);
-    desc.mip_levels     = mip_levels;
-    desc.width          = cast(u16)width;
-    desc.height         = cast(u16)height;
-    desc.depth          = 1;
-    desc.array_layers   = 1;
-    desc.debug_name     = name;
-
-    RN_BindlessTexture result = {0};
-    DOT_PROFILE_BLOCK("Texture upload"){ result = rn_texture_create_bindless(renderer, &desc, data); }
-
-    stbi_allocator_unset();
-    temp_arena_restore(temp);
-    return(result);
-}
-
-internal RN_BindlessTexture
 rn_texture_create_bindless(RN_RenderCtx *renderer, RB_TextureDesc *desc, void *data)
 {
     RN_BindlessTexture result = {0};
@@ -604,13 +603,13 @@ internal RN_BindlessTexture
 rn_texture_create_bindless_in_upload(RN_RenderCtx *renderer, RB_TextureDesc *desc)
 {
     DOT_ASSERT(RB_HANDLE_VALID(renderer->upload_cmd), "Needs an open upload batch (rn_upload_begin)");
-    RB_SizeAlign size_align = rb_texture_size_align(desc);
+    SizeAlign size_align = rb_texture_size_align(desc);
     i64 offset = rb_texture_heap_arena_place(&renderer->texture_heap, size_align);
 
     RN_BindlessTexture result = {0};
     result.handle = rb_texture_create(renderer->upload_cmd, desc, renderer->texture_heap.heap, offset);
     if(RB_HANDLE_VALID(result.handle)){
-        rn_resource_cleanup_list_push_texture(renderer, result.handle);
+        rn_live_handles_add(renderer, &renderer->live_textures, result.handle.h);
     }else{
         result.handle = renderer->null_texture;
     }
@@ -621,24 +620,11 @@ rn_texture_create_bindless_in_upload(RN_RenderCtx *renderer, RB_TextureDesc *des
     return(result);
 }
 
-internal b32
-rn_sampler_desc_match(RB_SamplerDesc *a, RB_SamplerDesc *b)
-{
-    b32 result = a->min_filter     == b->min_filter
-              && a->mag_filter     == b->mag_filter
-              && a->mipmap_filter  == b->mipmap_filter
-              && a->address_mode_u == b->address_mode_u
-              && a->address_mode_v == b->address_mode_v
-              && a->address_mode_w == b->address_mode_w
-              && a->max_anisotropy == b->max_anisotropy;
-    return(result);
-}
-
-internal u32
+u32
 rn_sampler_bindless_slot_create(RN_RenderCtx *renderer, RB_SamplerDesc *desc)
 {
     for(u32 slot = 0; slot < renderer->next_sampler_slot; ++slot){
-        if(rn_sampler_desc_match(&renderer->sampler_slot_descs[slot], desc)){
+        if(rb_sampler_desc_match(&renderer->sampler_slot_descs[slot], desc)){
             return(slot);
         }
     }
@@ -649,34 +635,204 @@ rn_sampler_bindless_slot_create(RN_RenderCtx *renderer, RB_SamplerDesc *desc)
     return(slot);
 }
 
-DOT_ENGINE_API RB_Pipeline
-rn_pipeline_create(RN_RenderCtx *renderer, String8 vs_path, String8 fs_path, RB_RasterDesc *raster)
-{
-    String8 vs_spirv = rn_shader_spirv_get_or_compile(renderer, RB_ShaderStageKind_Vertex, vs_path, (String8){0});
-    String8 fs_spirv = fs_path.size ? rn_shader_spirv_get_or_compile(renderer, RB_ShaderStageKind_Fragment, fs_path, (String8){0}) : (String8){0};
-    RB_Pipeline h = rb_pipeline_graphics_create(vs_spirv, fs_spirv, raster);
-    return(h);
-}
+////////////////////////////////////////////////////////////////
+/// RN_PIPELINES
 
-
-DOT_ENGINE_API RB_Pipeline
-rn_graphics_pipeline_create(RN_RenderCtx *renderer, RN_PSOGraphics *graphics_pso)
+// With only_if_compiled, a stage whose recompile failed leaves the result empty instead of
+// building from the previous SPIR-V
+internal RB_Pipeline
+rn_pipeline_slot_build(RN_RenderCtx *renderer, RN_PipelineSlot *slot, b32 only_if_compiled)
 {
-    String8 vs_spirv = rn_shader_spirv_get_or_compile(renderer, RB_ShaderStageKind_Vertex, graphics_pso->vs_path, (String8){0});
-    String8 fs_spirv = rn_shader_spirv_get_or_compile(renderer, RB_ShaderStageKind_Fragment, graphics_pso->fs_path, (String8){0});
-    RB_Pipeline h = rb_pipeline_graphics_create(vs_spirv, fs_spirv, &graphics_pso->raster_desc);
-    return(h);
-}
-
-DOT_ENGINE_API RB_Pipeline
-rn_compute_pipeline_create(RN_RenderCtx *renderer, String8 cs_path, String8 entry)
-{
-    String8 cs_spirv = rn_shader_spirv_get_or_compile(renderer, RB_ShaderStageKind_Compute, cs_path, entry);
-    RB_Pipeline h = {0};
-    if(cs_spirv.size){
-        h = rb_pipeline_compute_create(cs_spirv);
+    RB_Pipeline pipeline = {0};
+    if(slot->kind == RN_PipelineKind_Graphics){
+        RN_PSOGraphics *graphics = &slot->graphics;
+        RN_ShaderCompileResult vs = rn_shader_spirv_get_or_compile(renderer, RB_ShaderStageKind_Vertex, graphics->vs_path, (String8){0});
+        RN_ShaderCompileResult fs = { .ok = true };
+        if(graphics->fs_path.size){
+            fs = rn_shader_spirv_get_or_compile(renderer, RB_ShaderStageKind_Fragment, graphics->fs_path, (String8){0});
+        }
+        b32 ok = vs.ok && fs.ok;
+        if(ok || !only_if_compiled){
+            pipeline = rb_pipeline_graphics_create(vs.spirv, fs.spirv, &graphics->pso_desc);
+        }
+    }else if(slot->kind == RN_PipelineKind_Compute){
+        RN_PSOCompute *compute = &slot->compute;
+        RN_ShaderCompileResult cs = rn_shader_spirv_get_or_compile(renderer, RB_ShaderStageKind_Compute, compute->cs_path, compute->entry);
+        if(cs.spirv.size && (cs.ok || !only_if_compiled)){
+            pipeline = rb_pipeline_compute_create(cs.spirv);
+        }
     }
-    return(h);
+    return(pipeline);
+}
+
+internal void
+rn_pipeline_slot_sources_modified_ns(RN_RenderCtx *renderer, RN_PipelineSlot *slot, u64 modified_ns[2])
+{
+    modified_ns[0] = 0;
+    modified_ns[1] = 0;
+    if(slot->kind == RN_PipelineKind_Graphics){
+        RN_PSOGraphics *graphics = &slot->graphics;
+        modified_ns[0] = rn_shader_sources_modified_ns(renderer, RB_ShaderStageKind_Vertex, graphics->vs_path, (String8){0});
+        if(graphics->fs_path.size){
+            modified_ns[1] = rn_shader_sources_modified_ns(renderer, RB_ShaderStageKind_Fragment, graphics->fs_path, (String8){0});
+        }
+    }else if(slot->kind == RN_PipelineKind_Compute){
+        RN_PSOCompute *compute = &slot->compute;
+        modified_ns[0] = rn_shader_sources_modified_ns(renderer, RB_ShaderStageKind_Compute, compute->cs_path, compute->entry);
+    }
+}
+
+internal String8
+rn_pipeline_slot_name(RN_PipelineSlot *slot)
+{
+    String8 name = {0};
+    if(slot->kind == RN_PipelineKind_Graphics){
+        name = slot->graphics.pso_desc.debug_name;
+    }else if(slot->kind == RN_PipelineKind_Compute){
+        name = slot->compute.cs_path;
+    }
+    return(name);
+}
+
+internal RN_Pipeline
+rn_pipeline_slot_add(RN_RenderCtx *renderer, RN_PipelineSlot const *source)
+{
+    i64 index = -1;
+    for(i64 i = 0; i < renderer->pipeline_slot_count; ++i){
+        if(renderer->pipeline_slots[i].kind == RN_PipelineKind_None){
+            index = i;
+            break;
+        }
+    }
+    if(index < 0){
+        DOT_ASSERT(renderer->pipeline_slot_count < RN_PIPELINE_SLOTS_MAX, "Out of pipeline slots (%d)", RN_PIPELINE_SLOTS_MAX);
+        index = renderer->pipeline_slot_count;
+        renderer->pipeline_slot_count += 1;
+    }
+
+    RN_PipelineSlot *slot = &renderer->pipeline_slots[index];
+    *slot = *source;
+    slot->pipeline = rn_pipeline_slot_build(renderer, slot, false);
+    rn_pipeline_slot_sources_modified_ns(renderer, slot, slot->sources_modified_ns);
+    RN_Pipeline handle = { .h = cast(u64)index + 1 };
+    return(handle);
+}
+
+internal RB_Pipeline
+rn_pipeline_resolve(RN_RenderCtx *renderer, RN_Pipeline handle)
+{
+    RB_Pipeline pipeline = {0};
+    if(RB_HANDLE_VALID(handle)){
+        pipeline = renderer->pipeline_slots[handle.h - 1].pipeline;
+    }
+    return(pipeline);
+}
+
+// Rebuilds every pipeline whose shader sources or includes changed since its last build. A
+// failed compile keeps the old pipeline and waits for the next change
+internal void
+rn_shader_reload_poll(RN_RenderCtx *renderer)
+{
+#if RN_SHADER_RELOAD
+    u64 now_ns = os_time_ns();
+    if(now_ns < renderer->shader_reload_next_ns){
+        return;
+    }
+    renderer->shader_reload_next_ns = now_ns + TO_MSEC(RN_SHADER_RELOAD_POLL_MS);
+
+    for(i64 i = 0; i < renderer->pipeline_slot_count; ++i){
+        RN_PipelineSlot *slot = &renderer->pipeline_slots[i];
+        if(slot->kind == RN_PipelineKind_None){
+            continue;
+        }
+        u64 modified_ns[2];
+        rn_pipeline_slot_sources_modified_ns(renderer, slot, modified_ns);
+        if(modified_ns[0] == slot->sources_modified_ns[0] && modified_ns[1] == slot->sources_modified_ns[1]){
+            continue;
+        }
+
+        RB_Pipeline rebuilt = rn_pipeline_slot_build(renderer, slot, true);
+        rn_pipeline_slot_sources_modified_ns(renderer, slot, slot->sources_modified_ns);
+        String8 name = rn_pipeline_slot_name(slot);
+        if(!RB_HANDLE_VALID(rebuilt)){
+            DOT_WARNING("Keeping pipeline %S, its shaders failed to rebuild", name);
+            continue;
+        }
+        if(RB_HANDLE_VALID(slot->pipeline)){
+            u64 retire_value = rn_retire_value(renderer);
+            rb_delete_queue_defer_pipeline(&renderer->delete_queue, retire_value, slot->pipeline);
+        }
+        slot->pipeline = rebuilt;
+        DOT_LOG("Reloaded pipeline %S", name);
+    }
+#else
+    DOT_UNUSED(renderer);
+#endif
+}
+
+internal RB_FormatKind
+rn_format_from_target_kind(RN_RenderCtx *renderer, RN_TargetKind target)
+{
+    RB_FormatKind format = RB_FormatKind_None;
+    partial_switch_begin(target){
+    case RN_TargetKind_Hdr:   format = renderer->hdr_format;   break;
+    case RN_TargetKind_Depth: format = renderer->depth_format; break;
+    }partial_switch_end;
+    return(format);
+}
+
+RN_Pipeline
+rn_pipeline_create_from_desc(RN_RenderCtx *renderer, String8 shader_root, RN_PipelineDesc *desc)
+{
+    RN_PSOGraphics graphics_pso = {
+        .vs_path  = desc->vs_path,
+        .fs_path  = desc->fs_path,
+        .pso_desc = desc->pso_desc,
+    };
+    for EACH_INDEX(i, RB_IMAGE_OUTPUTS_MAX){
+        graphics_pso.pso_desc.color_targets[i].format = rn_format_from_target_kind(renderer, desc->color_targets[i]);
+    }
+    graphics_pso.pso_desc.depth_format = rn_format_from_target_kind(renderer, desc->depth_target);
+    return(rn_graphics_pipeline_create(renderer, shader_root, &graphics_pso));
+}
+
+RN_Pipeline
+rn_graphics_pipeline_create(RN_RenderCtx *renderer, String8 shader_root, RN_PSOGraphics *graphics_pso)
+{
+    RN_PipelineSlot slot = {
+        .kind     = RN_PipelineKind_Graphics,
+        .graphics = *graphics_pso,
+    };
+    slot.graphics.vs_path = string8_format(renderer->permanent_arena, "%S%S", shader_root, graphics_pso->vs_path);
+    if(graphics_pso->fs_path.size){
+        slot.graphics.fs_path = string8_format(renderer->permanent_arena, "%S%S", shader_root, graphics_pso->fs_path);
+    }
+    return(rn_pipeline_slot_add(renderer, &slot));
+}
+
+RN_Pipeline
+rn_compute_pipeline_create(RN_RenderCtx *renderer, String8 shader_root, String8 cs_path, String8 entry_point)
+{
+    RN_PipelineSlot slot = {
+        .kind    = RN_PipelineKind_Compute,
+        .compute = {
+            .cs_path = string8_format(renderer->permanent_arena, "%S%S", shader_root, cs_path),
+            .entry   = string8_copy(renderer->permanent_arena, entry_point),
+        },
+    };
+    return(rn_pipeline_slot_add(renderer, &slot));
+}
+
+internal RN_Pipeline
+rn_engine_graphics_pipeline_create(RN_RenderCtx *renderer, RN_PSOGraphics *graphics_pso)
+{
+    return(rn_graphics_pipeline_create(renderer, str8(RN_SHADER_PATH), graphics_pso));
+}
+
+internal RN_Pipeline
+rn_engine_compute_pipeline_create(RN_RenderCtx *renderer, String8 cs_path, String8 entry)
+{
+    return(rn_compute_pipeline_create(renderer, str8(RN_SHADER_PATH), cs_path, entry));
 }
 
 void
@@ -694,7 +850,7 @@ rn_clear_background(RN_RenderCtx *renderer, f32x3 color)
         } }
     };
 
-    rb_render_pass_begin(renderer->current_cmd, desc, RB_RenderingBit_None);
+    rb_render_pass_begin(renderer->current_cmd, &desc, RB_RenderingBit_None);
     rb_render_pass_end(renderer->current_cmd);
 }
 
@@ -713,13 +869,14 @@ rn_tonemap(RN_RenderCtx *renderer)
     desc.color_attachments[0].view     = renderer->current_view;
     desc.color_attachments[0].load_op  = RB_LoadOpKind_DontCare;
     desc.color_attachments[0].store_op = RB_StoreOpKind_Store;
-    rb_render_pass_begin(cmd, desc, RB_RenderingBit_None);
+    rb_render_pass_begin(cmd, &desc, RB_RenderingBit_None);
 
     RB_Extent2D16 rect = { .x = 0, .y = 0, .w = cast(u16)renderer->current_extent.x, .h = cast(u16)renderer->current_extent.y };
     rb_set_viewport(cmd, (RB_Viewport){ .viewport_rect = rect, .max_depth = 1.0f });
     rb_set_scissor(cmd, rect);
     rb_set_depth_stencil_state(cmd, &(RB_DepthStencilState){0});
-    rb_bind_pso(cmd, renderer->tonemap_pipeline);
+    RB_Pipeline tonemap_pipeline = rn_pipeline_resolve(renderer, renderer->tonemap_pipeline);
+    rb_bind_pso(cmd, tonemap_pipeline);
 
     RN_TonemapRoot root = {
         .hdr_slot = renderer->hdr_bindless_slot,
@@ -734,19 +891,21 @@ internal void
 rn_frame_begin(RN_RenderCtx *renderer, i32x2 framebuffer_size)
 {
     rb_delete_queue_tick(&renderer->delete_queue);
+    rn_shader_reload_poll(renderer);
 
     // Under upload_mutex so no upload batch is open on this slot's pools/heaps while they reset.
-    RN_FrameData *frame_data = &renderer->frame_datas[rn_frame_slot(renderer)];
+    RN_FrameCtx *frame_ctx = rn_frame_ctx(renderer);
     MUTEX_SCOPE(&renderer->upload_mutex){
-        if(RB_HANDLE_VALID(frame_data->last_submit.semaphore)){
-            rb_timeline_wait(frame_data->last_submit);
+        if(RB_HANDLE_VALID(frame_ctx->last_submit.semaphore)){
+            rb_timeline_wait(frame_ctx->last_submit);
         }
-        rb_command_pool_reset(frame_data->frame_pool);
-        rb_command_pool_reset(frame_data->upload_pool);
-        rb_cpu_gpu_arena_reset(&frame_data->frame_heap);
-        rb_cpu_gpu_arena_reset(&frame_data->upload_heap);
+        rn_gpu_profile_collect(frame_ctx, rn_frame_slot(renderer));
+        rb_command_pool_reset(frame_ctx->frame_pool);
+        rb_command_pool_reset(frame_ctx->upload_pool);
+        rb_gpu_arena_reset(&frame_ctx->frame_heap);
+        rb_gpu_arena_reset(&frame_ctx->upload_heap);
     }
-    renderer->current_cmd = rb_commands_begin(frame_data->frame_pool);
+    renderer->current_cmd = rb_commands_begin(frame_ctx->frame_pool);
     rb_descriptor_heaps_set(renderer->current_cmd, renderer->texture_descriptor_heap, renderer->sampler_descriptor_heap);
     rb_drawable_extent_set(framebuffer_size);
 
@@ -769,100 +928,128 @@ rn_frame_end(RN_RenderCtx *renderer)
     MUTEX_SCOPE(&renderer->upload_mutex){
         RB_TimelinePoint completion = { renderer->frame_timeline, renderer->frame_value + 1 };
         rb_submit_and_present(&(RB_SubmitDesc){ .command_buffers = &renderer->current_cmd, .command_buffer_count = 1, .completion = completion });
-        renderer->frame_datas[rn_frame_slot(renderer)].last_submit = completion;
+        rn_frame_ctx(renderer)->last_submit = completion;
         renderer->frame_value = completion.value;
     }
 }
 
-// NOTE(JD): Will start to just make enclosing scopes
-// Should extend to be a graph
-internal void
-rn_resource_cleanup_list_push_texture(RN_RenderCtx *renderer, RB_Texture texture_id)
+////////////////////////////////////////////////////////////////
+/// RN_LIVE_RESOURCES
+
+internal RN_LiveHandles
+rn_live_handles_create(Arena *arena, i64 capacity)
 {
-    DOT_UNUSED(renderer, texture_id);
-    // RN_ResourceCleanupCtx *root = TREE_GET_ROOT(&renderer->cleanup_tree);
-    // TODO: We still cannot clear individual resources since this would leave holes in the tree array
-    // ARRAY_PUSH(root->texture_ids, texture_id);
+    RN_LiveHandles list = {
+        .handles  = PUSH_ARRAY(arena, u64, cast(u64)capacity),
+        .capacity = capacity,
+    };
+    return(list);
 }
 
 internal void
-rn_resource_cleanup_list_remove_texture(RN_RenderCtx *renderer, RB_Texture texture_id)
+rn_live_handles_add(RN_RenderCtx *renderer, RN_LiveHandles *list, u64 handle)
 {
-    RN_ResourceCleanupCtx *root = TREE_GET_ROOT(&renderer->cleanup_tree);
-    for EACH_INDEX(i, root->texture_ids.count){
-        if(ARRAY_GET(root->texture_ids, i).h == texture_id.h){
-            root->texture_ids.count -= 1;
-            ARRAY_GET(root->texture_ids, i) = ARRAY_GET(root->texture_ids, root->texture_ids.count);
-            return;
-        }
+    MUTEX_SCOPE(&renderer->live_mutex){
+        DOT_ASSERT(list->count < list->capacity, "Live handle list is full (%" PRId64 ")", list->capacity);
+        list->handles[list->count++] = handle;
     }
 }
 
 internal void
-rn_resource_cleanup_list_pop_last()
+rn_live_handles_remove(RN_RenderCtx *renderer, RN_LiveHandles *list, u64 handle)
 {
-}
-
-internal void
-rn_resource_cleanup_list_pop_at(PoolHandle pop_start)
-{
-    (void)pop_start;
-}
-
-internal void
-rn_resource_cleanup_list_pop_all(RN_RenderCtx *renderer)
-{
-    Scratch t = scratch_begin(0,0);
-    RN_ResourceCleanupTree *tree = &renderer->cleanup_tree;
-    TreeIterator it = TREE_ITER_BEGIN(t.arena, tree, tree->tree_pool.tree_root);
-    for EACH_TREE_NODE(node_h, &it){
-        RN_ResourceCleanupCtx *cleanup_list = TREE_GET(tree, node_h);
-        for EACH_INDEX(i, cleanup_list->texture_ids.count){
-            RB_Texture tex_h = ARRAY_GET(cleanup_list->texture_ids, i);
-            rb_delete_queue_defer_texture(&renderer->delete_queue, rn_retire_value(renderer), tex_h);
-        }
-        cleanup_list->texture_ids.count = 0;
+    MUTEX_SCOPE(&renderer->live_mutex){
+        SWAP_REMOVE(list->handles, &list->count, &handle);
     }
-    scratch_end(t);
 }
 
-internal String8
-rn_shader_spirv_get_or_compile(RN_RenderCtx *renderer, RB_ShaderStageKind stage_kind, String8 path, String8 entry)
+// The device is idle by now, so whatever is left is destroyed right away
+internal void
+rn_live_resources_destroy(RN_RenderCtx *renderer)
+{
+    for(i64 i = 0; i < renderer->live_render_views.count; ++i){
+        rb_render_view_destroy((RB_RenderView){ .h = renderer->live_render_views.handles[i] });
+    }
+    for(i64 i = 0; i < renderer->pipeline_slot_count; ++i){
+        RN_PipelineSlot *slot = &renderer->pipeline_slots[i];
+        if(RB_HANDLE_VALID(slot->pipeline)){
+            rb_pipeline_destroy(slot->pipeline);
+        }
+        MEMORY_ZERO_STRUCT(slot);
+    }
+    for(i64 i = 0; i < renderer->live_textures.count; ++i){
+        rb_texture_destroy((RB_Texture){ .h = renderer->live_textures.handles[i] });
+    }
+    renderer->live_render_views.count = 0;
+    renderer->pipeline_slot_count     = 0;
+    renderer->live_textures.count     = 0;
+}
+
+internal RN_ShaderDesc
+rn_shader_desc_make(RN_RenderCtx *renderer, RB_ShaderStageKind stage_kind, String8 path, String8 entry_point)
 {
     DOT_ASSERT(stage_kind < RB_ShaderStageKind_Count);
-    RN_ShaderCompileOptions options = {
-        .optimization   = cast(RN_ShaderOptimizationLevel)rn_g_shader_optimization_level,
-        .debug_info     = cast(RN_ShaderDebugInfoLevel)rn_g_shader_debug_info_level,
-        .floating_point_kind = cast(RN_ShaderFloatingPointModeKind)rn_g_shader_floating_point_mode,
-        .compile_flags          = rn_g_shader_warnings_as_errors ? RN_ShaderCompileBit_WarningsAsErrors : 0,
+    RN_ShaderDesc desc = {
+        .stage_kind  = stage_kind,
+        .path        = path,
+        .entry_point = entry_point,
+        .options     = {
+            .optimization        = cast(RN_ShaderOptimizationLevel)rn_g_shader_optimization_level,
+            .debug_info          = cast(RN_ShaderDebugInfoLevel)rn_g_shader_debug_info_level,
+            .floating_point_kind = cast(RN_ShaderFloatingPointModeKind)rn_g_shader_floating_point_mode,
+            .compile_flags       = rn_g_shader_warnings_as_errors ? RN_ShaderCompileBit_WarningsAsErrors : 0,
+        },
     };
     if(!renderer->descriptor_heap){
-        options.compile_flags |= RN_ShaderCompileBit_MutableDescriptorSet;
+        desc.options.compile_flags |= RN_ShaderCompileBit_MutableDescriptorSet;
     }
-    u64 shader_hash = rn_shader_cache_hash(stage_kind, path, entry, &options);
-    String8 compiled_path = rn_shader_cache_path_from_hash(renderer->permanent_arena, shader_hash);
+    return(desc);
+}
 
-    b32 need_recompile = os_file_is_newer(path, compiled_path);
+internal u64
+rn_shader_sources_modified_ns(RN_RenderCtx *renderer, RB_ShaderStageKind stage_kind, String8 path, String8 entry_point)
+{
+    RN_ShaderDesc desc = rn_shader_desc_make(renderer, stage_kind, path, entry_point);
+    u64 hash = rn_shader_cache_hash(&desc);
+    Scratch s = scratch_begin(1, &renderer->permanent_arena);
+    RN_ShaderCachePaths paths = rn_shader_cache_paths_from_hash(s.arena, hash);
+    u64 modified_ns = rn_shader_cache_sources_modified_ns(&desc, &paths);
+    scratch_end(s);
+    return(modified_ns);
+}
+
+internal RN_ShaderCompileResult
+rn_shader_spirv_get_or_compile(RN_RenderCtx *renderer, RB_ShaderStageKind stage_kind, String8 path, String8 entry_point)
+{
+    RN_ShaderDesc desc = rn_shader_desc_make(renderer, stage_kind, path, entry_point);
+    u64 hash = rn_shader_cache_hash(&desc);
+    RN_ShaderCachePaths paths = rn_shader_cache_paths_from_hash(renderer->permanent_arena, hash);
+
+    b32 need_recompile = rn_shader_cache_is_stale(&desc, &paths);
     b32 compilation_success = false;
     if(need_recompile){
-        DOT_LOG("Recompiling %S %S", path, entry);
-        DOT_PROFILE_BLOCK("Shader compile"){ compilation_success = rn_shader_compile_from_path(stage_kind, &options, path, entry, compiled_path); }
+        DOT_LOG("Recompiling %S %S", path, entry_point);
+        DOT_PROFILE_BLOCK("Shader compile"){ compilation_success = rn_shader_compile_from_path(renderer->slang, &desc, &paths); }
         if(!compilation_success){
-            DOT_WARNING("Failed to compile shader %S %S", path, entry);
+            DOT_WARNING("Failed to compile shader %S %S", path, entry_point);
         }
     }
 
-    RN_ShaderCachedData *shader_stage = hm_get_or_create(renderer->permanent_arena, &renderer->shader_cache, compiled_path);
+    RN_ShaderCachedData *shader_stage = hm_get_or_create(renderer->permanent_arena, &renderer->shader_cache, paths.spirv_path);
 
     b32 just_created = !rn_shader_module_is_initialized(shader_stage);
     b32 should_update_shader = (need_recompile && compilation_success) || just_created;
     if(should_update_shader){
-        shader_stage->compiled_path = compiled_path;
+        shader_stage->compiled_path = paths.spirv_path;
         shader_stage->path = path;
-        shader_stage->byte_code = os_read_entire_file(renderer->permanent_arena, compiled_path);
+        shader_stage->byte_code = os_read_entire_file(renderer->permanent_arena, paths.spirv_path);
         if(shader_stage->byte_code.size == 0){
-            DOT_WARNING("Failed to read shader %S compilation %S", path, compiled_path);
+            DOT_WARNING("Failed to read shader %S compilation %S", path, paths.spirv_path);
         }
     }
-    return(shader_stage->byte_code);
+    RN_ShaderCompileResult result = {
+        .spirv = shader_stage->byte_code,
+        .ok    = !need_recompile || compilation_success,
+    };
+    return(result);
 }

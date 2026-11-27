@@ -4,17 +4,19 @@
 enum { RB_GPU_ARENA_ALIGN = 16 };
 
 ///////////////////////////////////////////////////////////
-/// Write combined upload
 ///
+/// Gpu arena
 
-typedef struct RB_CpuGpuArena
+// cpu_base is NULL for GpuOnly memory
+typedef struct RB_GpuArena
 {
     RB_GpuHeap    heap;
+    RB_MemoryKind kind;
     RB_GpuAddress gpu_base;
     u8           *cpu_base;
     i64           used;
     i64           size;
-}RB_CpuGpuArena;
+}RB_GpuArena;
 
 typedef struct RB_CpuGpuSpan
 {
@@ -22,31 +24,14 @@ typedef struct RB_CpuGpuSpan
     RB_GpuRange gpu;
 }RB_CpuGpuSpan;
 
-internal RB_CpuGpuArena rb_cpu_gpu_arena_create(RB_MemoryKind kind, i64 size);
-internal void           rb_cpu_gpu_arena_destroy(RB_CpuGpuArena *arena);
-internal RB_CpuGpuSpan  rb_cpu_gpu_arena_reserve_atomic(RB_CpuGpuArena *arena, i64 size);
-internal RB_GpuRange    rb_cpu_gpu_arena_push_atomic_(RB_CpuGpuArena *arena, void *data, i64 size);
-internal bool           rb_cpu_gpu_arena_fits(RB_CpuGpuArena *arena, i64 size);
-internal void           rb_cpu_gpu_arena_reset(RB_CpuGpuArena *arena);
+internal RB_GpuArena   rb_gpu_arena_create(RB_MemoryKind kind, i64 size);
+internal void          rb_gpu_arena_destroy(RB_GpuArena *arena);
+internal RB_CpuGpuSpan rb_gpu_arena_reserve_atomic(RB_GpuArena *arena, i64 size);
+internal RB_GpuRange   rb_gpu_arena_push_copy_atomic_(RB_GpuArena *arena, void *data, i64 size);
+internal bool          rb_gpu_arena_fits(RB_GpuArena *arena, i64 size);
+internal void          rb_gpu_arena_reset(RB_GpuArena *arena);
 
-#define rb_cpu_gpu_arena_push_atomic(arena, value) rb_cpu_gpu_arena_push_atomic_((arena), &(value), sizeof(value))
-
-///////////////////////////////////////////////////////////
-///
-/// Gpu Only memory
-
-typedef struct RB_GpuArena
-{
-    RB_GpuHeap    heap;
-    RB_GpuAddress gpu_base;
-    i64           used;
-    i64           size;
-}RB_GpuArena;
-
-internal RB_GpuArena rb_gpu_arena_create(i64 size);
-internal void        rb_gpu_arena_destroy(RB_GpuArena *arena);
-
-internal RB_GpuRange rb_gpu_arena_alloc_atomic(RB_GpuArena *arena, i64 size);
+#define rb_gpu_arena_push_copy_atomic(arena, value) rb_gpu_arena_push_copy_atomic_((arena), &(value), sizeof(value))
 
 typedef struct RB_TextureHeapArena
 {
@@ -56,7 +41,7 @@ typedef struct RB_TextureHeapArena
 }RB_TextureHeapArena;
 
 internal RB_TextureHeapArena rb_texture_heap_arena_create(i64 size);
-internal i64                 rb_texture_heap_arena_place(RB_TextureHeapArena *arena, RB_SizeAlign size_align);
+internal i64                 rb_texture_heap_arena_place(RB_TextureHeapArena *arena, SizeAlign size_align);
 internal void                rb_texture_heap_arena_destroy(RB_TextureHeapArena *arena);
 
 ///////////////////////////////////////////////////////////
@@ -105,5 +90,11 @@ internal void rb_delete_queue_defer_render_view(RB_DeleteQueue *q, u64 retire_va
 
 internal void rb_delete_queue_tick(RB_DeleteQueue *q);
 internal void rb_delete_queue_drain(RB_DeleteQueue *q);
+
+///////////////////////////////////////////////////////////
+///
+/// Descs
+
+internal bool rb_sampler_desc_match(RB_SamplerDesc const *a, RB_SamplerDesc const *b);
 
 #endif // !RB_BACKEND_UTILITY_H

@@ -40,7 +40,7 @@ typedef struct OS_File
 typedef struct OS_FileProperties
 {
     u64  size;
-    u64  modified; // OS specific units, only comparable with each other
+    u64  modified_ns;
     bool exists;
 }OS_FileProperties;
 

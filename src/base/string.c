@@ -8,7 +8,7 @@ string8(u8 *s, u64 size)
 internal b32
 char_is_whitespace(u8 c)
 {
-    return c == ' ' || c - '\t' < 5;
+    return c == ' ' || cast(u8)(c - '\t') < 5;
 }
 
 internal b32
@@ -102,6 +102,32 @@ string8_skip_last_slash(String8 string)
         string.str = ptr;
     }
     return string;
+}
+
+internal String8
+string8_trim_whitespace(String8 string)
+{
+    while(string.size > 0 && char_is_whitespace(string.str[0])){
+        string.str  += 1;
+        string.size -= 1;
+    }
+    while(string.size > 0 && char_is_whitespace(string.str[string.size - 1])){
+        string.size -= 1;
+    }
+    return(string);
+}
+
+internal String8
+string8_file_stem(String8 path)
+{
+    String8 name = string8_skip_last_slash(path);
+    for(i64 c = 0; c < name.size; ++c){
+        if(name.str[c] == '.'){
+            name.size = c;
+            break;
+        }
+    }
+    return(name);
 }
 
 internal String8

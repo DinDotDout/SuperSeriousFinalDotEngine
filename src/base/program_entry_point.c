@@ -84,7 +84,7 @@ main(int argc, char *argv[])
         flags[i] = string8_from_cstring(argv[i]);
     }
 
-    os_init(); // Install handlers and to whatever we need to set up
+    os_init();
     int ret = entry_point(argc, flags);
     return ret;
 }

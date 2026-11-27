@@ -1,27 +1,84 @@
-global RN_Slang rn_g_slang;
-
 internal u64
-rn_shader_cache_hash(RB_ShaderStageKind stage_kind, String8 path, String8 entry_point, RN_ShaderCompileOptions const *options)
+rn_shader_cache_hash(RN_ShaderDesc const *desc)
 {
     RN_ShaderCacheKey key = {
-        .stage_kind          = cast(u32)stage_kind,
-        .optimization        = cast(u32)options->optimization,
-        .debug_info          = cast(u32)options->debug_info,
-        .floating_point_kind = cast(u32)options->floating_point_kind,
-        .compile_flags       = options->compile_flags,
-        .path_size           = cast(u32)path.size,
-        .entry_size          = cast(u32)entry_point.size,
+        .stage_kind          = cast(u32)desc->stage_kind,
+        .optimization        = cast(u32)desc->options.optimization,
+        .debug_info          = cast(u32)desc->options.debug_info,
+        .floating_point_kind = cast(u32)desc->options.floating_point_kind,
+        .compile_flags       = desc->options.compile_flags,
+        .path_size           = cast(u32)desc->path.size,
+        .entry_size          = cast(u32)desc->entry_point.size,
     };
     u64 hash = hash_xxh3_u64(&key, sizeof(key));
-    hash = hash_xxh3_u64_seed(path.str, cast(u64)path.size, hash);
-    hash = hash_xxh3_u64_seed(entry_point.str, cast(u64)entry_point.size, hash);
+    hash = hash_xxh3_u64_seed(desc->path.str, cast(u64)desc->path.size, hash);
+    hash = hash_xxh3_u64_seed(desc->entry_point.str, cast(u64)desc->entry_point.size, hash);
     return(hash);
 }
 
-internal String8
-rn_shader_cache_path_from_hash(Arena *arena, u64 hash)
+internal RN_ShaderCachePaths
+rn_shader_cache_paths_from_hash(Arena *arena, u64 hash)
 {
-    return(string8_format(arena, DOT_COMPILED_SHADER_PATH"%016"PRIx64".spv", hash));
+    RN_ShaderCachePaths paths = {
+        .spirv_path = string8_format(arena, DOT_COMPILED_SHADER_PATH"%016"PRIx64".spv", hash),
+        .deps_path  = string8_format(arena, DOT_COMPILED_SHADER_PATH"%016"PRIx64".deps", hash),
+    };
+    return(paths);
+}
+
+internal b32
+rn_shader_cache_is_stale(RN_ShaderDesc const *desc, RN_ShaderCachePaths const *paths)
+{
+    if(os_file_is_newer(desc->path, paths->spirv_path) || !os_file_exists(paths->deps_path)){
+        return(true);
+    }
+    Scratch s = scratch_begin(0, 0);
+    String8 deps = os_read_entire_file(s.arena, paths->deps_path);
+    String8List dep_paths = string8_split(s.arena, deps, 1, (u8[]){'\n'});
+    b32 stale = false;
+    for(String8Node *node = dep_paths.first; node && !stale; node = node->next){
+        String8 dep_path = string8_copy(s.arena, node->str);
+        stale = os_file_is_newer(dep_path, paths->spirv_path);
+    }
+    scratch_end(s);
+    return(stale);
+}
+
+internal u64
+rn_shader_cache_sources_modified_ns(RN_ShaderDesc const *desc, RN_ShaderCachePaths const *paths)
+{
+    OS_FileProperties source = os_file_properties(desc->path);
+    u64 modified_ns = source.modified_ns;
+    if(!os_file_exists(paths->deps_path)){
+        return(modified_ns);
+    }
+    Scratch s = scratch_begin(0,0);
+
+    String8 deps = os_read_entire_file(s.arena, paths->deps_path);
+    String8List dep_paths = string8_split(s.arena, deps, 1, (u8[]){'\n'});
+    for EACH_NODE(String8Node, node, dep_paths.first){
+        String8 dep_path = string8_copy(s.arena, node->str);
+        OS_FileProperties dep = os_file_properties(dep_path);
+        modified_ns = DOT_MAX(modified_ns, dep.modified_ns);
+    }
+
+    scratch_end(s);
+    return(modified_ns);
+}
+
+internal b32
+rn_shader_cache_deps_write(RN_Slang *slang, SlangCompileRequest *request, String8 deps_path)
+{
+    Scratch s = scratch_begin(0, 0);
+    String8List lines = {0};
+    int dep_count = slang->spGetDependencyFileCount(request);
+    for(int i = 0; i < dep_count; ++i){
+        string8_list_push_node(s.arena, &lines, string8_format(s.arena, "%s\n", slang->spGetDependencyFilePath(request, i)));
+    }
+    String8 deps = string8_list_join(s.arena, &lines);
+    b32 result = os_write_entire_file(deps_path, deps.str, cast(u64)deps.size);
+    scratch_end(s);
+    return(result);
 }
 
 internal b32
@@ -123,30 +180,30 @@ global read_only SlangFloatingPointMode rn_slang_floating_point_mode_table[RN_Sh
 };
 
 internal b32
-rn_slang_load(void)
+rn_slang_load(RN_Slang *slang)
 {
-    if(rn_g_slang.session){
+    if(slang->session){
         return true;
     }
-    rn_g_slang.library = os_library_open(str8(DOT_SLANG_LIBRARY_PATH));
-    if(!rn_g_slang.library){
+    slang->library = os_library_open(str8(DOT_SLANG_LIBRARY_PATH));
+    if(!slang->library){
         return false;
     }
 #define X(ret, name, params) \
-    rn_g_slang.name = cast(ret (*) params)os_library_symbol(rn_g_slang.library, str8(#name)); \
-    if(!rn_g_slang.name){ \
+    slang->name = cast(ret (*) params)os_library_symbol(slang->library, str8(#name)); \
+    if(!slang->name){ \
         DOT_WARNING("Missing Slang symbol %s", #name); \
         return false; \
     }
     RN_SlangProcedureXList(X)
 #undef X
-    rn_g_slang.session = rn_g_slang.spCreateSession(0);
-    if(!rn_g_slang.session){
+    slang->session = slang->spCreateSession(0);
+    if(!slang->session){
         return false;
     }
-    RN_SlangSetDownstreamCompilerPath *set_downstream_path = cast(RN_SlangSetDownstreamCompilerPath*)rn_g_slang.session->vtable[RN_SLANG_GLOBAL_SESSION_SET_DOWNSTREAM_COMPILER_PATH];
-    set_downstream_path(rn_g_slang.session, SLANG_PASS_THROUGH_SPIRV_OPT, DOT_SLANG_LIBRARY_DIR);
-    rn_g_slang.descriptor_heap_capability = rn_g_slang.spFindCapability(rn_g_slang.session, "spvDescriptorHeapEXT");
+    RN_SlangSetDownstreamCompilerPath *set_downstream_path = cast(RN_SlangSetDownstreamCompilerPath*)slang->session->vtable[RN_SLANG_GLOBAL_SESSION_SET_DOWNSTREAM_COMPILER_PATH];
+    set_downstream_path(slang->session, SLANG_PASS_THROUGH_SPIRV_OPT, DOT_SLANG_LIBRARY_DIR);
+    slang->descriptor_heap_capability = slang->spFindCapability(slang->session, "spvDescriptorHeapEXT");
     return true;
 }
 
@@ -158,12 +215,16 @@ rn_slang_target_force_c_layout_set(SlangCompileRequest *request, int target_inde
 }
 
 internal b32
-rn_shader_compile_from_path(RB_ShaderStageKind stage, RN_ShaderCompileOptions const *options, String8 input_path, String8 entry_point, String8 output_path)
+rn_shader_compile_from_path(RN_Slang *slang, RN_ShaderDesc const *desc, RN_ShaderCachePaths const *paths)
 {
+    RN_ShaderCompileOptions const *options = &desc->options;
+    String8 input_path  = desc->path;
+    String8 entry_point = desc->entry_point;
+    RB_ShaderStageKind stage = desc->stage_kind;
     DOT_ASSERT(options->optimization < RN_ShaderOptimizationLevel_Count);
     DOT_ASSERT(options->debug_info < RN_ShaderDebugInfoLevel_Count);
     DOT_ASSERT(options->floating_point_kind < RN_ShaderFloatingPointModeKind_Count);
-    if(!rn_slang_load()){
+    if(!rn_slang_load(slang)){
         return false;
     }
 
@@ -171,44 +232,48 @@ rn_shader_compile_from_path(RB_ShaderStageKind stage, RN_ShaderCompileOptions co
         String8 ext = string8_file_extension(input_path);
         stage = rn_shader_stage_kind_from_ext(ext);
     }
-    DOT_LOG("Compiling %S -> %S", input_path, output_path);
+    DOT_LOG("Compiling %S -> %S", input_path, paths->spirv_path);
 
-    SlangCompileRequest *request = rn_g_slang.spCreateCompileRequest(rn_g_slang.session);
-    int target = rn_g_slang.spAddCodeGenTarget(request, SLANG_SPIRV);
+    SlangCompileRequest *request = slang->spCreateCompileRequest(slang->session);
+    int target = slang->spAddCodeGenTarget(request, SLANG_SPIRV);
+    slang->spAddPreprocessorDefine(request, "DOT_SHADER", "1");
     if(options->compile_flags & RN_ShaderCompileBit_MutableDescriptorSet){
         char const *bindless_args[] = { "-bindless-space-index", DOT_STR(RN_BINDLESS_TEXTURE_SET) };
-        if(rn_g_slang.spProcessCommandLineArguments(request, bindless_args, DOT_ARRAY_COUNT(bindless_args)) < 0){
+        if(slang->spProcessCommandLineArguments(request, bindless_args, DOT_ARRAY_COUNT(bindless_args)) < 0){
             DOT_WARNING("Slang rejected -bindless-space-index %s", DOT_STR(RN_BINDLESS_TEXTURE_SET));
         }
-        rn_g_slang.spAddPreprocessorDefine(request, "DOT_MUTABLE_DESCRIPTOR_SET", "1");
+        slang->spAddPreprocessorDefine(request, "DOT_MUTABLE_DESCRIPTOR_SET", "1");
     }else{
-        rn_g_slang.spAddTargetCapability(request, target, rn_g_slang.descriptor_heap_capability);
+        slang->spAddTargetCapability(request, target, slang->descriptor_heap_capability);
     }
     rn_slang_target_force_c_layout_set(request, target, true);
-    rn_g_slang.spSetTargetFloatingPointMode(request, target, rn_slang_floating_point_mode_table[options->floating_point_kind]);
-    rn_g_slang.spSetOptimizationLevel(request, rn_slang_optimization_level_table[options->optimization]);
-    rn_g_slang.spSetDebugInfoLevel(request, rn_slang_debug_info_level_table[options->debug_info]);
-    rn_g_slang.spSetMatrixLayoutMode(request, SLANG_MATRIX_LAYOUT_COLUMN_MAJOR);
-    rn_g_slang.spAddSearchPath(request, DOT_SHADER_INCLUDE_PATH);
+    slang->spSetTargetFloatingPointMode(request, target, rn_slang_floating_point_mode_table[options->floating_point_kind]);
+    slang->spSetOptimizationLevel(request, rn_slang_optimization_level_table[options->optimization]);
+    slang->spSetDebugInfoLevel(request, rn_slang_debug_info_level_table[options->debug_info]);
+    slang->spSetMatrixLayoutMode(request, SLANG_MATRIX_LAYOUT_COLUMN_MAJOR);
+    slang->spAddSearchPath(request, DOT_SHADER_INCLUDE_PATH);
     if(options->compile_flags & RN_ShaderCompileBit_WarningsAsErrors){
-        rn_g_slang.spSetDiagnosticFlags(request, SLANG_DIAGNOSTIC_FLAG_TREAT_WARNINGS_AS_ERRORS);
+        slang->spSetDiagnosticFlags(request, SLANG_DIAGNOSTIC_FLAG_TREAT_WARNINGS_AS_ERRORS);
     }
 
-    int translation_unit = rn_g_slang.spAddTranslationUnit(request, SLANG_SOURCE_LANGUAGE_SLANG, 0);
-    rn_g_slang.spAddTranslationUnitSourceFile(request, translation_unit, input_path.cstr);
-    rn_g_slang.spAddEntryPoint(request, translation_unit, entry_point.size ? entry_point.cstr : "main", rn_slang_stage_from_shader_stage_kind(stage));
+    int translation_unit = slang->spAddTranslationUnit(request, SLANG_SOURCE_LANGUAGE_SLANG, 0);
+    slang->spAddTranslationUnitSourceFile(request, translation_unit, input_path.cstr);
+    slang->spAddEntryPoint(request, translation_unit, entry_point.size ? entry_point.cstr : "main", rn_slang_stage_from_shader_stage_kind(stage));
 
-    b32 result = rn_g_slang.spCompile(request) >= 0;
+    b32 result = slang->spCompile(request) >= 0;
 
-    char const *diagnostics = rn_g_slang.spGetDiagnosticOutput(request);
+    char const *diagnostics = slang->spGetDiagnosticOutput(request);
     if(diagnostics && diagnostics[0]){
         DOT_LOG("%s", diagnostics);
     }
     if(result){
         size_t size = 0;
-        void const *code = rn_g_slang.spGetEntryPointCode(request, 0, &size);
-        result = code && os_write_entire_file(output_path, code, size);
+        void const *code = slang->spGetEntryPointCode(request, 0, &size);
+        result = code && os_write_entire_file(paths->spirv_path, code, size);
     }
-    rn_g_slang.spDestroyCompileRequest(request);
+    if(result){
+        result = rn_shader_cache_deps_write(slang, request, paths->deps_path);
+    }
+    slang->spDestroyCompileRequest(request);
     return result;
 }

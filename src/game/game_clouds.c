@@ -79,28 +79,7 @@ dot_clouds_init(DOT_CloudsCtx *clouds, RN_RenderCtx *renderer)
         .sun_radius = 0.0002f,
     };
 
-    RB_RasterDesc clouds_raster = {
-        .raster_state.topology  = RB_PrimitiveTopologyKind_TriangleList,
-        .raster_state.cull_mode = RB_CullModeKind_None,
-        .color_targets          = { {
-            .format = renderer->hdr_format,
-            .blend  = {
-                .blend_enabled  = true,
-                .separate_blend = true,
-                .src_color      = RB_BlendFactorKind_One,
-                .dst_color      = RB_BlendFactorKind_SrcAlpha,
-                .blend_op       = RB_BlendOpKind_Add,
-                .src_alpha      = RB_BlendFactorKind_Zero,
-                .dst_alpha      = RB_BlendFactorKind_One,
-                .alpha_blend_op = RB_BlendOpKind_Add,
-            },
-        } },
-        .debug_name = str8("Clouds"),
-    };
-    clouds->pipeline = rn_pipeline_create(renderer,
-        str8(RN_SHADER_PATH"fullscreen.vert"),
-        str8(DOT_GAME_SHADER_PATH"clouds.frag"),
-        &clouds_raster);
+    clouds->pipeline = game_pipeline_create(renderer, &dot_clouds_pipeline_desc);
 
     RB_SamplerDesc repeat_sampler = {
         .min_filter     = RB_SamplerFilterKind_Linear,
@@ -196,7 +175,7 @@ dot_clouds_draw(DOT_CloudsCtx *clouds, RN_RenderCtx *renderer, DOT_Camera *camer
     root.sun                 = *sun;
     root.params              = clouds->params;
 
-    rb_barrier(renderer->current_cmd,
+    rn_barrier(renderer,
         RB_StageBit_ColorOutput | RB_StageBit_DepthStencilTests,
         RB_AccessBit_ColorWrite | RB_AccessBit_DepthStencilWrite,
         RB_StageBit_Fragment | RB_StageBit_ColorOutput,
@@ -212,12 +191,12 @@ dot_clouds_draw(DOT_CloudsCtx *clouds, RN_RenderCtx *renderer, DOT_Camera *camer
             }
         },
     };
-    rb_render_pass_begin(renderer->current_cmd, desc, RB_RenderingBit_None);
-    rb_set_depth_stencil_state(renderer->current_cmd, &(RB_DepthStencilState){0});
-    rb_bind_pso(renderer->current_cmd, clouds->pipeline);
+    rn_render_pass_begin(renderer, &desc, RB_RenderingBit_None);
+    rn_set_depth_stencil_state(renderer, &(RB_DepthStencilState){0});
+    rn_bind_pso(renderer, clouds->pipeline);
 
     renderer->tonemap_bypass = clouds->params.debug_view != DOT_CloudDebugView_Final
                             && clouds->params.debug_view != DOT_CloudDebugView_CloudColor;
-    rb_draw(renderer->current_cmd, rn_frame_push(renderer, root).gpu, 3, 1, 0, 0);
-    rb_render_pass_end(renderer->current_cmd);
+    rn_draw(renderer, rn_frame_push(renderer, root).gpu, 3, 1, 0, 0);
+    rn_render_pass_end(renderer);
 }

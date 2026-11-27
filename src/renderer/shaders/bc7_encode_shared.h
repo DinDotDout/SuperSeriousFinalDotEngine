@@ -12,7 +12,6 @@ Reflect(RN_BC7EncodeRoot, {
     u32              start_block_id;
     u32              num_total_blocks;
     f32              alpha_weight;
-    u32              pad;
 });
 
 #endif // !BC7_ENCODE_SHARED_H

@@ -80,4 +80,29 @@ Reflect(DOT_CloudsRoot, {
     DOT_CloudParams params;
 });
 
+#ifndef DOT_SHADER
+global read_only RN_PipelineDesc dot_clouds_pipeline_desc = {
+    .vs_path       = str8_lit("fullscreen.vert"),
+    .fs_path       = str8_lit("clouds.frag"),
+    .pso_desc      = {
+        .topology               = RB_PrimitiveTopologyKind_TriangleList,
+        .raster_state.cull_mode = RB_CullModeKind_None,
+        .color_targets          = { {
+            .blend = {
+                .blend_enabled  = true,
+                .separate_blend = true,
+                .src_color      = RB_BlendFactorKind_One,
+                .dst_color      = RB_BlendFactorKind_SrcAlpha,
+                .blend_op       = RB_BlendOpKind_Add,
+                .src_alpha      = RB_BlendFactorKind_Zero,
+                .dst_alpha      = RB_BlendFactorKind_One,
+                .alpha_blend_op = RB_BlendOpKind_Add,
+            },
+        } },
+        .debug_name             = str8_lit("Clouds"),
+    },
+    .color_targets = { RN_TargetKind_Hdr },
+};
+#endif // !DOT_SHADER
+
 #endif // !CLOUDS_SHARED_H

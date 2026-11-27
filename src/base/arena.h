@@ -15,13 +15,19 @@
 // that VA range and are the ones that actually commit pages, independently,
 // as they are used.
 
+#ifndef ARENA_DEFAULT_RESERVE_SIZE
+#   define ARENA_DEFAULT_RESERVE_SIZE DOT_MB(64)
+#endif
+#ifndef ARENA_DEFAULT_COMMIT_SIZE
+#   define ARENA_DEFAULT_COMMIT_SIZE  DOT_KB(64)
+#endif
+
 enum
 {
     ARENA_HEADER_SIZE_B     = ARCH_FALSE_SHARING_SIZE,
     ARENA_HEADER_ALIGN      = ARCH_FALSE_SHARING_SIZE,
 
     ARENA_DEFAULT_ALIGNMENT = 8,
-    ARENA_MIN_CAPACITY      = DOT_KB(16),
 };
 
 typedef enum ArenaFlags
@@ -46,19 +52,19 @@ global ArenaDebugScope g_arena_debug_scope_root = {
     .last_child   = &g_arena_debug_scope_root,
 };
 
-typedef struct Arena
+struct Arena
 {
     u64 used;
     u8 *base;
 
     u64 reserved; // Total usable memory
     u64 committed;
-    u64 commit_expand_size;
+    u64 commit_size;
 
     ArenaFlags flags;
 
-    char *name;
-}Arena;
+    String8 name;
+};
 
 DOT_STATIC_ASSERT(ARENA_HEADER_SIZE_B <= OS_REGULAR_PAGE_SIZE, "Arena header doesn't fit min allocation granularity");
 DOT_STATIC_ASSERT(sizeof(Arena) <= ARENA_HEADER_SIZE_B, "Arena header should fit in ARCH_FALSE_SHARING_SIZE to avoid false sharing on thread arenas");
@@ -70,28 +76,25 @@ typedef struct ArenaInitParams
     u8 *buffer;
 
     u64 reserve_size; // Virt reserved memory
-    u64 commit_size; // Forced initial populate
-
-    u64 commit_expand_size; // Commitsize after initial commit
-    b32 large_pages;
+    u64 commit_size; // Initial commit and the step every later commit grows by
+    bool large_pages;
 
     // If true, this arena only reserves virtual memory (committed is forced
     // to reserved so arena_push never grows it). Intended to be a single big
     // VA-space source (eg 64GB) that sub-arenas carve fixed-size ranges out
     // of via .parent; each sub-arena then commits its own memory on demand
     // as it is used, independently of its siblings.
-    b32 sparse;
+    bool sparse;
 
+    String8 name;
+ 
     // Debug
-    char *name;
-    char *reserve_file;
-    int   reserve_line;
+    SourceLocationField(location)
 }ArenaInitParams;
 
 typedef struct ArenaOpParams{
     Arena *arena;
-    char *file;
-    u32 line;
+    SourceLocationField(location)
 }ArenaOpParams;
 
 internal Arena  *arena_create_(ArenaInitParams *);
@@ -101,8 +104,8 @@ internal Arena  *arena_create_from_memory(ArenaInitParams *);
 internal Arena  *arena_create_from_arena(ArenaInitParams *);
 internal Arena  *arena_create_from_os(ArenaInitParams *);
 
-internal u8    *arena_push(ArenaOpParams *, u64 alloc_size, u64 alignment, b32 should_zero);
-internal u8    *arena_push_copy(ArenaOpParams *op, void const *data, u64 size, u64 alignment);
+internal void  *arena_push(ArenaOpParams *, u64 alloc_size, u64 alignment, b32 should_zero);
+internal void  *arena_push_copy(ArenaOpParams *op, void const *data, u64 size, u64 alignment);
 internal void  *arena_realloc(Arena *arena, void *ptr, u64 old_size, u64 new_size); // (jd) Only used by libraries not supporting native arenas
 internal void   arena_reset(ArenaOpParams *);
 internal void   arena_pop_to(ArenaOpParams *, u64 pos);
@@ -114,19 +117,17 @@ internal String8    arena_to_string(Arena *arena);
 
 #define ARENA_DEFAULT_PARAMS(...) \
     &(ArenaInitParams){ \
-        .reserve_size       = ARENA_MIN_CAPACITY,\
+        .reserve_size       = ARENA_DEFAULT_RESERVE_SIZE,\
         .parent             = NULL, \
-        .commit_expand_size = OS_REGULAR_PAGE_SIZE, \
+        .commit_size        = ARENA_DEFAULT_COMMIT_SIZE, \
         .large_pages        = false, \
-        .reserve_file       = __FILE__, \
-        .reserve_line       = __LINE__, \
         .name               = DOT_FILE_LINE, \
+        SourceLocationInit(location) \
         __VA_ARGS__ \
     }
 #define ARENA_OP_PARAMS(...) \
     &(ArenaOpParams){ \
-        .file       = __FILE__, \
-        .line       = __LINE__, \
+        SourceLocationInit(location) \
         __VA_ARGS__ \
     }
 
@@ -151,7 +152,7 @@ internal String8    arena_to_string(Arena *arena);
 #define PUSH_STRUCT_NO_ZERO(arena, T) (T*)PUSH_ARRAY_NO_ZERO(arena, T, 1)
 #define PUSH_STRUCT(arena, T) (T*)PUSH_ARRAY(arena, T, 1)
 
-#define PUSH_COPY(a, ...) (TYPEOF((__VA_ARGS__)))arena_push_copy(ARENA_OP_PARAMS(.arena = (a)), (__VA_ARGS__), sizeof(*(__VA_ARGS__)), DOT_ALIGNOF(TYPEOF(*(__VA_ARGS__))))
+#define PUSH_COPY(a, ...) (cast_typeof((__VA_ARGS__)) arena_push_copy(ARENA_OP_PARAMS(.arena = (a)), (__VA_ARGS__), sizeof(*(__VA_ARGS__)), DOT_ALIGNOF_EXPR(*(__VA_ARGS__))))
 
 //////////////////////////////////////////////////////////
 /// TempArena

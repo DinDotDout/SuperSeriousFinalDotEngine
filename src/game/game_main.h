@@ -28,7 +28,7 @@ Reflect(DOT_ShadowParams, {
 typedef struct DOT_CloudsCtx
 {
     DOT_CloudParams    params;
-    RB_Pipeline        pipeline;
+    RN_Pipeline        pipeline;
     RN_BindlessTexture weather_map;
     RN_BindlessTexture height_density;
     RN_BindlessTexture noise;
@@ -44,14 +44,14 @@ typedef struct DOT_ShadowCtx
     DOT_ShadowParams   params;
     RN_BindlessTexture map;
     RB_RenderView      view;
-    RB_Pipeline        pipeline;
+    RN_Pipeline        pipeline;
 }DOT_ShadowCtx;
 
 typedef struct DOT_GameState
 {
-    RB_Pipeline   triangle_pipeline;
-    RB_Pipeline   cube_pipeline;
-    RB_Pipeline   model_pipeline;
+    RN_Pipeline   triangle_pipeline;
+    RN_Pipeline   cube_pipeline;
+    RN_Pipeline   model_pipeline;
     RB_GpuAddress triangle_mesh;
     RB_GpuAddress cube_mesh;
     DOT_Model     model;
@@ -60,13 +60,20 @@ typedef struct DOT_GameState
     DOT_SunLight  sun;
     DOT_CloudsCtx clouds;
     DOT_ShadowCtx shadow;
+
+    b32           ui_mode;
 }DOT_GameState;
 
 ////////////////////////////////////////////////////////////////
 /// GAME_FUNCTIONS
 
+internal RN_Pipeline game_pipeline_create(RN_RenderCtx *renderer, RN_PipelineDesc const *desc);
+
+internal void    game_ui(DOT_AppState *app, DOT_UI *ui);
+internal void    game_render(DOT_AppState *app);
+
 internal f32x3   dot_camera_forward(DOT_Camera *camera);
-internal void    dot_camera_update(DOT_Camera *camera, DOT_Window *dot_window, f32 dt);
+internal void    dot_camera_update(DOT_Camera *camera, DOT_Input *input, f32 dt);
 
 internal void    dot_clouds_init(DOT_CloudsCtx *clouds, RN_RenderCtx *renderer);
 internal void    dot_clouds_shutdown(DOT_CloudsCtx *clouds, RN_RenderCtx *renderer);

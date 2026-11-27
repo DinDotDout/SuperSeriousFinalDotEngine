@@ -146,6 +146,8 @@ X(void,                 spAddTranslationUnitSourceFile, (SlangCompileRequest *re
 X(int,                  spAddEntryPoint,                (SlangCompileRequest *request, int translation_unit_index, char const *name, SlangStage stage)) \
 X(SlangResult,          spCompile,                      (SlangCompileRequest *request)) \
 X(char const*,          spGetDiagnosticOutput,          (SlangCompileRequest *request)) \
+X(int,                  spGetDependencyFileCount,       (SlangCompileRequest *request)) \
+X(char const*,          spGetDependencyFilePath,        (SlangCompileRequest *request, int index)) \
 X(void const*,          spGetEntryPointCode,            (SlangCompileRequest *request, int entry_point_index, size_t *out_size))
 
 ////////////////////////////////////////////////////////////////
@@ -192,6 +194,21 @@ typedef struct RN_ShaderCompileOptions
     RN_ShaderCompileFlags      compile_flags;
 }RN_ShaderCompileOptions;
 
+// Everything that decides the compiled output
+typedef struct RN_ShaderDesc
+{
+    RB_ShaderStageKind      stage_kind;
+    String8                 path;
+    String8                 entry_point;
+    RN_ShaderCompileOptions options;
+}RN_ShaderDesc;
+
+typedef struct RN_ShaderCachePaths
+{
+    String8 spirv_path;
+    String8 deps_path;
+}RN_ShaderCachePaths;
+
 typedef struct RN_Slang
 {
     void *library;
@@ -201,6 +218,14 @@ typedef struct RN_Slang
     RN_SlangProcedureXList(X)
 #undef X
 }RN_Slang;
+
+// ok is false only when the shader was stale and its recompile failed, spirv is then the
+// previous build if there is one
+typedef struct RN_ShaderCompileResult
+{
+    String8 spirv;
+    b32     ok;
+}RN_ShaderCompileResult;
 
 typedef struct RN_ShaderCachedData{
     String8 compiled_path;
@@ -223,9 +248,11 @@ typedef struct RN_ShaderCacheKey
 // NOTE: Slang is loaded at runtime from the vendored library through its C API.
 // I don't want to have to deal with glslang either and have multiple shader compilation
 // backends
-internal b32        rn_shader_compile_from_path(RB_ShaderStageKind stage, RN_ShaderCompileOptions const *options, String8 input_path, String8 entry_point, String8 output_path);
-internal u64        rn_shader_cache_hash(RB_ShaderStageKind stage_kind, String8 path, String8 entry_point, RN_ShaderCompileOptions const *options);
-internal String8    rn_shader_cache_path_from_hash(Arena *arena, u64 hash);
+internal b32                 rn_shader_compile_from_path(RN_Slang *slang, RN_ShaderDesc const *desc, RN_ShaderCachePaths const *paths);
+internal u64                 rn_shader_cache_hash(RN_ShaderDesc const *desc);
+internal RN_ShaderCachePaths rn_shader_cache_paths_from_hash(Arena *arena, u64 hash);
+internal b32                 rn_shader_cache_is_stale(RN_ShaderDesc const *desc, RN_ShaderCachePaths const *paths);
+internal u64                 rn_shader_cache_sources_modified_ns(RN_ShaderDesc const *desc, RN_ShaderCachePaths const *paths);
 internal b32        rn_shader_module_is_initialized(RN_ShaderCachedData *shader_module);
 
 #endif // !DOT_SHADER_H

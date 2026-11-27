@@ -12,21 +12,19 @@ internal inline void plugin_init_stub(){ }
 internal inline void plugin_end_stub(){ }
 internal const PluginInitFn plugin_init_stub_pfn    = plugin_init_stub;
 internal const PluginEndFn plugin_end_stub_pfn      = plugin_end_stub;
-struct Plugin{
+struct alignas(16) Plugin{
     const char *name;
-    char *file;
-    u32 line;
+    SourceLocationField(location)
     void *user_data;
     PluginInitFn init;
     PluginEndFn end;
 };
-SECTION_DECLARE(const Plugin, PluginsSection);
+LINKER_SECTION_DECLARE(Plugin);
 
 #define PLUGIN_REGISTER(n, ...) \
-    SECTION_ITEM(PluginsSection) static const Plugin DOT_CONCAT(__DOT_Plugin_, n) = { \
+    LINKER_SECTION_ITEM(Plugin) const dot_g_plugin_##n = { \
         .name = #n, \
-        .file = __FILE__, \
-        .line = __LINE__, \
+        SourceLocationInit(location) \
         .init = plugin_init_stub_pfn, \
         .end = plugin_end_stub_pfn, \
         __VA_ARGS__ \
@@ -34,16 +32,16 @@ SECTION_DECLARE(const Plugin, PluginsSection);
 
 internal inline
 void plugins_init(void) {
-    for EACH_SECTION_ITEM(PluginsSection, const Plugin, p){
-        DOT_LOG_FL(p->file, p->line, "PLUGIN: %s->Init()", p->name);
+    for EACH_LINKER_SECTION_ITEM(Plugin, p){
+        DOT_LOG_LOCATION(SourceLocationGet(p->location),"PLUGIN: %s->Init()", p->name);
         p->init();
     }
 }
 
 internal inline
 void plugins_shutdown(){
-    for EACH_SECTION_ITEM(PluginsSection, const Plugin, p){
-        DOT_LOG_FL(p->file, p->line, "PLUGIN: %s->End()", p->name);
+    for EACH_LINKER_SECTION_ITEM(Plugin, p){
+        DOT_LOG_LOCATION(SourceLocationGet(p->location),"PLUGIN: %s->End()", p->name);
         p->end();
     }
 }

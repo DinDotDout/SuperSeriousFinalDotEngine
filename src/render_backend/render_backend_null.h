@@ -30,24 +30,23 @@ internal void                   rb_null_command_pool_reset(RB_CommandPool pool){
 internal RB_CommandBuffer       rb_null_commands_begin(RB_CommandPool pool){ return((RB_CommandBuffer){0}); }
 internal void                   rb_null_submit(RB_SubmitDesc *desc){}
 internal void                   rb_null_submit_and_present(RB_SubmitDesc *desc){}
-internal void                   rb_null_render_pass_begin(RB_CommandBuffer cmd, RB_RenderingDesc desc, RB_RenderingFlags flags){}
+internal void                   rb_null_render_pass_begin(RB_CommandBuffer cmd, RB_RenderingDesc const *desc, RB_RenderingFlags flags){}
 internal void                   rb_null_render_pass_end(RB_CommandBuffer cmd){}
 internal void                   rb_null_set_viewport(RB_CommandBuffer cmd, RB_Viewport viewport){}
 internal void                   rb_null_set_scissor(RB_CommandBuffer cmd, RB_Extent2D16 scissor){}
-internal void                   rb_null_set_depth_stencil_state(RB_CommandBuffer cmd, RB_DepthStencilState state){}
+internal void                   rb_null_set_depth_stencil_state(RB_CommandBuffer cmd, const RB_DepthStencilState *state){}
 internal void                   rb_null_barrier(RB_CommandBuffer cmd, RB_StageFlags before_stage, RB_AccessFlags before_access, RB_StageFlags after_stage, RB_AccessFlags after_access){}
 internal void                   rb_null_gpu_heap_di32x2estroy(RB_GpuHeap heap){}
 internal RB_GpuAddress          rb_null_gpu_heap_address(RB_GpuHeap heap){ return(0); }
 internal void*                  rb_null_gpu_heap_cpu_address(RB_GpuHeap heap){ return(NULL); }
 internal void                   rb_null_gpu_heap_write(RB_GpuHeap heap, i64 offset, void *data, i64 size){}
-internal void                   rb_null_resource_cleanup_list_push(void){}
-internal void                   rb_null_resource_cleanup_list_pop_at(PoolHandle idx){}
-internal void                   rb_null_resource_cleanup_list_pop_last(void){}
 internal void                   rb_null_copy_memory(RB_CommandBuffer cmd, RB_GpuRange src, RB_GpuRange dst){}
 internal void                   rb_null_copy_memory_to_texture(RB_CommandBuffer cmd, RB_GpuRange src, RB_Texture dst, RB_TextureCopyDesc copy){}
 internal void                   rb_null_copy_texture_to_memory(RB_CommandBuffer cmd, RB_Texture src, RB_GpuRange dst, RB_TextureCopyDesc copy){}
 internal void                   rb_null_write_timestamp(RB_CommandBuffer cmd, RB_GpuAddress dst, RB_StageFlags stage){}
-internal RB_SizeAlign           rb_null_texture_size_align(RB_TextureDesc *desc){ return((RB_SizeAlign){0}); }
+internal void                   rb_null_debug_label_begin(RB_CommandBuffer cmd, String8 name){}
+internal void                   rb_null_debug_label_end(RB_CommandBuffer cmd){}
+internal SizeAlign           rb_null_texture_size_align(RB_TextureDesc *desc){ return((SizeAlign){0}); }
 
 // (jd) Empty handles
 internal RB_TextureHeap         rb_null_texture_heap_create(i64 bytes){ return((RB_TextureHeap){0}); }
@@ -58,10 +57,10 @@ internal void                   rb_null_texture_destroy(RB_Texture h){}
 
 internal RB_RenderView          rb_null_render_view_create(RB_Texture texture, RB_RenderViewDesc desc){ return((RB_RenderView){0}); }
 internal void                   rb_null_render_view_destroy(RB_RenderView view){}
-internal RB_Pipeline            rb_null_pipeline_mesh_create(String8 ts_spirv, String8 ms_spirv, String8 fs_spirv, RB_RasterDesc *raster){ return((RB_Pipeline){0}); }
+internal RB_Pipeline            rb_null_pipeline_mesh_create(String8 ts_spirv, String8 ms_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc){ return((RB_Pipeline){0}); }
 
 internal RB_Pipeline            rb_null_pipeline_compute_create(String8 cs_spirv){ return((RB_Pipeline){0}); }
-internal RB_Pipeline            rb_null_pipeline_graphics_create(String8 vs_spirv, String8 fs_spirv, RB_RasterDesc *raster) { return((RB_Pipeline){0}); }
+internal RB_Pipeline            rb_null_pipeline_graphics_create(String8 vs_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc) { return((RB_Pipeline){0}); }
 internal void                   rb_null_pipeline_destroy(RB_Pipeline pipeline){}
 
 internal RB_GpuHeap             rb_null_gpu_heap_create(RB_MemoryKind kind, i64 bytes){ RB_GpuHeap h = {0}; return(h); }

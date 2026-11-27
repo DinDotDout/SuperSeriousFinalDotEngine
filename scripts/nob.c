@@ -28,6 +28,8 @@ static b32    g_no_assets;
 static b32    g_profile;
 static b32    g_build_cpp_deps;
 static b32    g_gen_wayland;
+static b32    g_hot_reload;
+static b32    g_game_only;
 
 static const FlagEntry g_flag_table[] = {
     { "-log_error",      "Log None",                                      .writes = { {&nob_minimal_log_level, NOB_ERROR} } },
@@ -48,6 +50,8 @@ static const FlagEntry g_flag_table[] = {
     { "-profile",        "Link the vendored Tracy client",                .writes = { {&g_profile, true} } },
     { "-build_cpp_deps", "Rebuild the vendored C++ libraries, then exit", .writes = { {&g_build_cpp_deps, true} } },
     { "-gen_wayland",    "Regenerate the Wayland protocol code, then exit", .writes = { {&g_gen_wayland, true} } },
+    { "-hot_reload",     "Build the game as a reloadable module (not with -final)", .writes = { {&g_hot_reload, true} } },
+    { "-game_only",      "With -hot_reload: rebuild only the game module",  .writes = { {&g_game_only, true} } },
 };
 
 static const Download downloads[] = {
@@ -146,6 +150,14 @@ main(int argc, char **argv)
 
     if(g_target.opt == OptimizationLevelKind_Final){
         g_unity_build = true;
+        if(g_hot_reload){
+            nob_log(NOB_WARNING, "-hot_reload is ignored in -final builds, the game is linked in");
+            g_hot_reload = false;
+        }
+    }
+    if(g_game_only && !g_hot_reload){
+        nob_log(NOB_ERROR, "-game_only needs -hot_reload");
+        return 1;
     }
 
     Exe exe = {
@@ -188,7 +200,7 @@ main(int argc, char **argv)
                 }},
                 .warnings   = {{"/W4"}},
                 .link_flags = {{
-                    "/INCREMENTAL:NO", // incremental linking pads the SECTION_DECLARE "$a/$m/$z" sections and breaks iteration
+                    "/INCREMENTAL:NO", // incremental linking pads the LINKER_SECTION_DECLARE "$a/$m/$z" sections and breaks iteration
                 }},
             },
         },
@@ -208,5 +220,24 @@ main(int argc, char **argv)
         exe.prebuilts[0] = &tracy;
     }
 
-    return(exe_build(&g_target, &exe) ? 0 : 1);
+    if(!g_hot_reload){
+        return(exe_build(&g_target, &exe) ? 0 : 1);
+    }
+
+    str_list_push(&exe.defines, "DOT_HOT_RELOAD=1");
+    if(g_target.os == OsKind_Linux){
+        str_list_push(&exe.compiler[CompilerKind_Clang].link_flags, "-rdynamic"); // the game module resolves DOT_ENGINE_API against the exe
+    }
+
+    Exe game = exe;
+    game.name       = "game";
+    game.kind       = ExeKind_SharedLib;
+    game.import_lib = OUTPUT_FOLDER "dot_engine.lib";
+    memset(game.sources, 0, sizeof(game.sources));
+    exe_add_source(&game, "src/game/game_dll.c", false);
+    str_list_push(&game.defines, "DOT_HOT_RELOAD_MODULE=1");
+    game.os[OsKind_Linux].libs = (StrList){{"m"}};
+
+    if(!g_game_only && !exe_build(&g_target, &exe)) return 1;
+    return(exe_build(&g_target, &game) ? 0 : 1);
 }

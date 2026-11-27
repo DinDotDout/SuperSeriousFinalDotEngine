@@ -1085,13 +1085,11 @@ rb_vk_texture_create(RB_CommandBuffer cmd_h, RB_TextureDesc *desc, RB_TextureHea
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
     DOT_ASSERT(desc, "Missing texture desc");
 
-    RB_VK_Texture *texture = rb_vk_g_ctx->texture_free;
-    if(texture){
-        SLL_STACK_POP(rb_vk_g_ctx->texture_free);
-        MEMORY_ZERO_STRUCT(texture);
-    }else{
-        texture = PUSH_STRUCT(rb_vk_g_ctx->permanent_arena, RB_VK_Texture);
+    RB_VK_Texture *texture = SLL_STACK_POP(rb_vk_g_ctx->texture_free);
+    if(!texture){
+        texture = PUSH_STRUCT_NO_ZERO(rb_vk_g_ctx->permanent_arena, RB_VK_Texture);
     }
+    MEMORY_ZERO_STRUCT(texture);
     VkImageCreateInfo image_create_info = rb_vk_image_create_info_from_texture_desc(desc);
     texture->vk_extent3d        = image_create_info.extent;
     texture->mip_levels         = desc->mip_levels;
@@ -1516,13 +1514,11 @@ rb_vk_shader_module_create(String8 spirv)
 internal RB_VK_Pipeline *
 rb_vk_pipeline_alloc(void)
 {
-    RB_VK_Pipeline *pipeline = rb_vk_g_ctx->pipeline_free;
-    if(pipeline){
-        SLL_STACK_POP(rb_vk_g_ctx->pipeline_free);
-        MEMORY_ZERO_STRUCT(pipeline);
-    }else{
-        pipeline = PUSH_STRUCT(rb_vk_g_ctx->permanent_arena, RB_VK_Pipeline);
+    RB_VK_Pipeline *pipeline = SLL_STACK_POP(rb_vk_g_ctx->pipeline_free);
+    if(!pipeline){
+        pipeline = PUSH_STRUCT_NO_ZERO(rb_vk_g_ctx->permanent_arena, RB_VK_Pipeline);
     }
+    MEMORY_ZERO_STRUCT(pipeline);
     return(pipeline);
 }
 
@@ -1547,20 +1543,20 @@ rb_vk_pipeline_layout(void)
 }
 
 internal VkPipeline
-rb_vk_pipeline_raster_create(VkPipelineShaderStageCreateInfo *stages, u32 stage_count, b32 mesh, RB_RasterDesc *raster)
+rb_vk_pipeline_raster_create(VkPipelineShaderStageCreateInfo *stages, u32 stage_count, b32 mesh, RB_PSOGraphicsDesc *desc)
 {
     VkFormat color_formats[RB_IMAGE_OUTPUTS_MAX];
     u32 color_target_count = 0;
-    for(; color_target_count < RB_IMAGE_OUTPUTS_MAX && raster->color_targets[color_target_count].format != RB_FormatKind_None;  ++color_target_count){
-        color_formats[color_target_count] = rb_vk_format_from_format_kind(raster->color_targets[color_target_count].format);
+    for(; color_target_count < RB_IMAGE_OUTPUTS_MAX && desc->color_targets[color_target_count].format != RB_FormatKind_None;  ++color_target_count){
+        color_formats[color_target_count] = rb_vk_format_from_format_kind(desc->color_targets[color_target_count].format);
     }
-    b32 has_depth_or_stencil = raster->depth_format != RB_FormatKind_None || raster->stencil_format != RB_FormatKind_None;
+    b32 has_depth_or_stencil = desc->depth_format != RB_FormatKind_None || desc->stencil_format != RB_FormatKind_None;
     DOT_ASSERT(color_target_count > 0 || has_depth_or_stencil, "Must provide a color target or a depth/stencil format");
 
-    VkFormat depth_format = raster->depth_format == RB_FormatKind_None
-        ? VK_FORMAT_UNDEFINED : rb_vk_format_from_format_kind(raster->depth_format);
-    VkFormat stencil_format = raster->stencil_format == RB_FormatKind_None
-        ? VK_FORMAT_UNDEFINED : rb_vk_format_from_format_kind(raster->stencil_format);
+    VkFormat depth_format = desc->depth_format == RB_FormatKind_None
+        ? VK_FORMAT_UNDEFINED : rb_vk_format_from_format_kind(desc->depth_format);
+    VkFormat stencil_format = desc->stencil_format == RB_FormatKind_None
+        ? VK_FORMAT_UNDEFINED : rb_vk_format_from_format_kind(desc->stencil_format);
 
     VkPipelineRenderingCreateInfo rendering_info = {0};
     rendering_info.sType                   = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
@@ -1573,7 +1569,7 @@ rb_vk_pipeline_raster_create(VkPipelineShaderStageCreateInfo *stages, u32 stage_
     vertex_input_info.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
 
     VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    switch(raster->raster_state.topology){
+    switch(desc->topology){
     case RB_PrimitiveTopologyKind_TriangleList:  topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST; break;
     case RB_PrimitiveTopologyKind_TriangleStrip: topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP; break;
     case RB_PrimitiveTopologyKind_LineList:      topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST; break;
@@ -1585,9 +1581,9 @@ rb_vk_pipeline_raster_create(VkPipelineShaderStageCreateInfo *stages, u32 stage_
 
     VkPipelineRasterizationStateCreateInfo rasterizer = {0};
     rasterizer.sType       = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-    rasterizer.polygonMode = raster->raster_state.fill_mode == RB_FillModeKind_Wireframe ? VK_POLYGON_MODE_LINE
-        : raster->raster_state.fill_mode == RB_FillModeKind_Point ? VK_POLYGON_MODE_POINT : VK_POLYGON_MODE_FILL;
-    rasterizer.cullMode    = rb_vk_cull_mode_flags_from_cull_mode_kind(raster->raster_state.cull_mode);
+    rasterizer.polygonMode = desc->raster_state.fill_mode == RB_FillModeKind_Wireframe ? VK_POLYGON_MODE_LINE
+        : desc->raster_state.fill_mode == RB_FillModeKind_Point ? VK_POLYGON_MODE_POINT : VK_POLYGON_MODE_FILL;
+    rasterizer.cullMode    = rb_vk_cull_mode_flags_from_cull_mode_kind(desc->raster_state.cull_mode);
 
     rasterizer.frontFace   = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     rasterizer.lineWidth   = 1.0f;
@@ -1601,7 +1597,7 @@ rb_vk_pipeline_raster_create(VkPipelineShaderStageCreateInfo *stages, u32 stage_
 
     VkPipelineColorBlendAttachmentState vk_blend_attachments[RB_IMAGE_OUTPUTS_MAX] = {0};
     for(u32 i = 0; i < color_target_count; ++i){
-        RB_BlendState *bs = &raster->color_targets[i].blend;
+        RB_BlendState *bs = &desc->color_targets[i].blend;
         VkPipelineColorBlendAttachmentState *att = &vk_blend_attachments[i];
         att->colorWriteMask = VK_COLOR_COMPONENT_R_BIT
             | VK_COLOR_COMPONENT_G_BIT
@@ -1674,7 +1670,7 @@ rb_vk_pipeline_raster_create(VkPipelineShaderStageCreateInfo *stages, u32 stage_
 
     VkPipeline vk_pipeline = VK_NULL_HANDLE;
     RB_VK_CHECK(vkCreateGraphicsPipelines(rb_vk_g_ctx->device.vk_device, VK_NULL_HANDLE, 1, &pipeline_info, NULL, &vk_pipeline));
-    rb_vk_resource_set_name(VK_OBJECT_TYPE_PIPELINE, cast(u64)vk_pipeline, raster->debug_name);
+    rb_vk_resource_set_name(VK_OBJECT_TYPE_PIPELINE, cast(u64)vk_pipeline, desc->debug_name);
     return(vk_pipeline);
 }
 
@@ -1690,7 +1686,7 @@ rb_vk_shader_stage_info(VkShaderStageFlagBits stage, VkShaderModule module)
 }
 
 internal RB_Pipeline
-rb_vk_pipeline_graphics_create(String8 vs_spirv, String8 fs_spirv, RB_RasterDesc *raster)
+rb_vk_pipeline_graphics_create(String8 vs_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc)
 {
     RB_VK_Pipeline *pipeline = rb_vk_pipeline_alloc();
     pipeline->vk_bind_point = VK_PIPELINE_BIND_POINT_GRAPHICS;
@@ -1705,7 +1701,7 @@ rb_vk_pipeline_graphics_create(String8 vs_spirv, String8 fs_spirv, RB_RasterDesc
         stages[stage_count]  = rb_vk_shader_stage_info(VK_SHADER_STAGE_FRAGMENT_BIT, modules[stage_count]); ++stage_count;
     }
 
-    pipeline->vk_pipeline = rb_vk_pipeline_raster_create(stages, stage_count, false, raster);
+    pipeline->vk_pipeline = rb_vk_pipeline_raster_create(stages, stage_count, false, desc);
 
     for(u32 i = 0; i < stage_count; ++i){
         vkDestroyShaderModule(rb_vk_g_ctx->device.vk_device, modules[i], NULL);
@@ -1715,7 +1711,7 @@ rb_vk_pipeline_graphics_create(String8 vs_spirv, String8 fs_spirv, RB_RasterDesc
 }
 
 internal RB_Pipeline
-rb_vk_pipeline_mesh_create(String8 ts_spirv, String8 ms_spirv, String8 fs_spirv, RB_RasterDesc *raster)
+rb_vk_pipeline_mesh_create(String8 ts_spirv, String8 ms_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc)
 {
     DOT_ASSERT(rb_vk_g_ctx->device.mesh_shaders, "Mesh pipelines need VK_EXT_mesh_shader, which this GPU doesn't expose");
     RB_VK_Pipeline *pipeline = rb_vk_pipeline_alloc();
@@ -1735,7 +1731,7 @@ rb_vk_pipeline_mesh_create(String8 ts_spirv, String8 ms_spirv, String8 fs_spirv,
         stages[stage_count]  = rb_vk_shader_stage_info(VK_SHADER_STAGE_FRAGMENT_BIT, modules[stage_count]); ++stage_count;
     }
 
-    pipeline->vk_pipeline = rb_vk_pipeline_raster_create(stages, stage_count, true, raster);
+    pipeline->vk_pipeline = rb_vk_pipeline_raster_create(stages, stage_count, true, desc);
 
     for(u32 i = 0; i < stage_count; ++i){
         vkDestroyShaderModule(rb_vk_g_ctx->device.vk_device, modules[i], NULL);
@@ -2020,7 +2016,7 @@ rb_vk_init(Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc)
         .reserve_size = desc->transient_memory_size,);
     // (jd) This is all super messy and error prone. Cleanup
     Arena *ctx_arena = rb_vk_g_ctx->permanent_arena;
-    rb_vk_g_ctx->swapchain_arena = ARENA_CREATE(.parent = ctx_arena, .reserve_size = DOT_KB(16), .name = "Vk Swapchain");
+    rb_vk_g_ctx->swapchain_arena = ARENA_CREATE(.parent = ctx_arena, .reserve_size = DOT_KB(16), .name = str8("Vk Swapchain"));
 
     volkInitialize();
     // rb_vk_g_ctx->vk_allocator = VkAllocatorParams(ctx_arena);
@@ -2310,13 +2306,11 @@ rb_vk_render_view_create(RB_Texture texture_h, RB_RenderViewDesc desc)
     DOT_ASSERT(desc.mip_level < texture->mip_levels, "Render view mip %u out of range", desc.mip_level);
     DOT_ASSERT(desc.slice < texture->array_layers, "Render view slice %u out of range", desc.slice);
 
-    RB_VK_RenderView *view = rb_vk_g_ctx->render_view_free;
-    if(view){
-        SLL_STACK_POP(rb_vk_g_ctx->render_view_free);
-        MEMORY_ZERO_STRUCT(view);
-    }else{
-        view = PUSH_STRUCT(rb_vk_g_ctx->permanent_arena, RB_VK_RenderView);
+    RB_VK_RenderView *view = SLL_STACK_POP(rb_vk_g_ctx->render_view_free);
+    if(!view){
+        view = PUSH_STRUCT_NO_ZERO(rb_vk_g_ctx->permanent_arena, RB_VK_RenderView);
     }
+    MEMORY_ZERO_STRUCT(view);
     view->vk_image  = texture->vk_image;
     view->vk_format = texture->vk_format;
     view->vk_aspect = texture->vk_aspect;
@@ -2464,13 +2458,11 @@ rb_vk_swapchain_frame_acquire(RB_CommandBuffer cmd_h)
 internal RB_CommandPool
 rb_vk_command_pool_create(void)
 {
-    RB_VK_CommandPool *pool = rb_vk_g_ctx->command_pool_free;
-    if(pool){
-        SLL_STACK_POP(rb_vk_g_ctx->command_pool_free);
-        MEMORY_ZERO_STRUCT(pool);
-    }else{
-        pool = PUSH_STRUCT(rb_vk_g_ctx->permanent_arena, RB_VK_CommandPool);
+    RB_VK_CommandPool *pool = SLL_STACK_POP(rb_vk_g_ctx->command_pool_free);
+    if(!pool){
+        pool = PUSH_STRUCT_NO_ZERO(rb_vk_g_ctx->permanent_arena, RB_VK_CommandPool);
     }
+    MEMORY_ZERO_STRUCT(pool);
     VkCommandPoolCreateInfo create_info = {0};
     create_info.sType            = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     create_info.queueFamilyIndex = rb_vk_g_ctx->device.graphics_queue_idx;
@@ -2506,10 +2498,8 @@ rb_vk_commands_begin(RB_CommandPool pool_h)
     RB_VK_CommandPool *pool = RB_HANDLE_UNPACK(RB_VK_CommandPool*, pool_h);
     VkDevice device = rb_vk_g_ctx->device.vk_device;
 
-    RB_VK_CommandBuffer *cmd = pool->next_free;
-    if(cmd){
-        SLL_STACK_POP(pool->next_free);
-    }else{
+    RB_VK_CommandBuffer *cmd = SLL_STACK_POP(pool->next_free);
+    if(!cmd){
         cmd = PUSH_STRUCT(rb_vk_g_ctx->permanent_arena, RB_VK_CommandBuffer);
         VkCommandBufferAllocateInfo alloc_info = {0};
         alloc_info.sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -2678,7 +2668,7 @@ rb_vk_attachment_store_op_from_rb_store_op(RB_StoreOpKind kind)
 }
 
 internal void
-rb_vk_render_pass_begin(RB_CommandBuffer cmd_h, RB_RenderingDesc desc, RB_RenderingFlags flags)
+rb_vk_render_pass_begin(RB_CommandBuffer cmd_h, RB_RenderingDesc const *desc, RB_RenderingFlags flags)
 {
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
     VkCommandBuffer vk_cmd = cmd->vk_cmd;
@@ -2697,7 +2687,7 @@ rb_vk_render_pass_begin(RB_CommandBuffer cmd_h, RB_RenderingDesc desc, RB_Render
     VkRenderingAttachmentInfo color_infos[RB_IMAGE_OUTPUTS_MAX] = {0};
     u32 color_attachement_count = 0;
     for(; color_attachement_count < RB_IMAGE_OUTPUTS_MAX; ++color_attachement_count){
-        RB_ColorAttachment *att = &desc.color_attachments[color_attachement_count];
+        RB_ColorAttachment const *att = &desc->color_attachments[color_attachement_count];
         if(!RB_HANDLE_VALID(att->view)){ break; }
 
         RB_VK_RenderView *view = RB_HANDLE_UNPACK(RB_VK_RenderView*, att->view);
@@ -2713,8 +2703,8 @@ rb_vk_render_pass_begin(RB_CommandBuffer cmd_h, RB_RenderingDesc desc, RB_Render
     }
     cmd->active_color_attachment_count = color_attachement_count;
 
-    RB_VK_RenderView *dview = RB_HANDLE_UNPACK(RB_VK_RenderView*, desc.depth_attachment.view);
-    RB_VK_RenderView *sview = RB_HANDLE_UNPACK(RB_VK_RenderView*, desc.stencil_attachment.view);
+    RB_VK_RenderView *dview = RB_HANDLE_UNPACK(RB_VK_RenderView*, desc->depth_attachment.view);
+    RB_VK_RenderView *sview = RB_HANDLE_UNPACK(RB_VK_RenderView*, desc->stencil_attachment.view);
     cmd->active_depth_attachment   = dview;
     cmd->active_stencil_attachment = sview;
 
@@ -2722,23 +2712,23 @@ rb_vk_render_pass_begin(RB_CommandBuffer cmd_h, RB_RenderingDesc desc, RB_Render
     depth_info.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     depth_info.imageView   = dview ? dview->vk_image_view : VK_NULL_HANDLE;
     depth_info.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-    depth_info.loadOp      = rb_vk_attachment_load_op_from_rb_load_op(desc.depth_attachment.load_op);
-    depth_info.storeOp     = rb_vk_attachment_store_op_from_rb_store_op(desc.depth_attachment.store_op);
-    depth_info.clearValue.depthStencil.depth = desc.depth_attachment.clear_value;
+    depth_info.loadOp      = rb_vk_attachment_load_op_from_rb_load_op(desc->depth_attachment.load_op);
+    depth_info.storeOp     = rb_vk_attachment_store_op_from_rb_store_op(desc->depth_attachment.store_op);
+    depth_info.clearValue.depthStencil.depth = desc->depth_attachment.clear_value;
 
     VkRenderingAttachmentInfo stencil_info = {0};
     stencil_info.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     stencil_info.imageView   = sview ? sview->vk_image_view : VK_NULL_HANDLE;
     stencil_info.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-    stencil_info.loadOp      = rb_vk_attachment_load_op_from_rb_load_op(desc.stencil_attachment.load_op);
-    stencil_info.storeOp     = rb_vk_attachment_store_op_from_rb_store_op(desc.stencil_attachment.store_op);
-    stencil_info.clearValue.depthStencil.stencil = desc.stencil_attachment.clear_value;
+    stencil_info.loadOp      = rb_vk_attachment_load_op_from_rb_load_op(desc->stencil_attachment.load_op);
+    stencil_info.storeOp     = rb_vk_attachment_store_op_from_rb_store_op(desc->stencil_attachment.store_op);
+    stencil_info.clearValue.depthStencil.stencil = desc->stencil_attachment.clear_value;
 
     RB_VK_RenderView *area_view = color_attachement_count ? cmd->active_color_attachments[0] : (dview ? dview : sview);
     DOT_ASSERT(area_view, "A render pass needs at least one attachment");
     VkExtent2D area = area_view->extent;
-    if(desc.render_extent.x || desc.render_extent.y){
-        area = (VkExtent2D){ cast(u32) desc.render_extent.x, cast(u32) desc.render_extent.y };
+    if(desc->render_extent.x || desc->render_extent.y){
+        area = (VkExtent2D){ cast(u32) desc->render_extent.x, cast(u32) desc->render_extent.y };
     }
 
     VkRenderingInfo rendering_info = {0};
@@ -2967,6 +2957,28 @@ rb_vk_write_timestamp(RB_CommandBuffer cmd_h, RB_GpuAddress dst, RB_StageFlags s
 }
 
 internal void
+rb_vk_debug_label_begin(RB_CommandBuffer cmd_h, String8 name)
+{
+    if(!RB_VK_DEBUG_UTILS_ENABLE || !vkCmdBeginDebugUtilsLabelEXT){ return; }
+    RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
+    char label[RB_DEBUG_LABEL_SIZE];
+    dot_debug_name_set(sizeof(label), label, name);
+
+    VkDebugUtilsLabelEXT label_info = {0};
+    label_info.sType      = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT;
+    label_info.pLabelName = label;
+    vkCmdBeginDebugUtilsLabelEXT(cmd->vk_cmd, &label_info);
+}
+
+internal void
+rb_vk_debug_label_end(RB_CommandBuffer cmd_h)
+{
+    if(!RB_VK_DEBUG_UTILS_ENABLE || !vkCmdEndDebugUtilsLabelEXT){ return; }
+    RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
+    vkCmdEndDebugUtilsLabelEXT(cmd->vk_cmd);
+}
+
+internal void
 rb_vk_timestamps_copy(VkCommandBuffer vk_cmd, RB_VK_CommandBuffer *owner)
 {
     for(u32 i = 0; i < owner->timestamp_count; ++i){
@@ -3178,7 +3190,7 @@ rb_vk_end()
     vkDestroyInstance(rb_vk_g_ctx->instance, NULL);
 }
 
-internal RB_SizeAlign
+internal SizeAlign
 rb_vk_texture_size_align(RB_TextureDesc *desc)
 {
     VkImageCreateInfo image_create_info = rb_vk_image_create_info_from_texture_desc(desc);
@@ -3191,7 +3203,7 @@ rb_vk_texture_size_align(RB_TextureDesc *desc)
     mem_reqs2.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2;
     vkGetDeviceImageMemoryRequirements(rb_vk_g_ctx->device.vk_device, &device_image_reqs, &mem_reqs2);
 
-    RB_SizeAlign size_align = {0};
+    SizeAlign size_align = {0};
     size_align.size  = cast(i64)mem_reqs2.memoryRequirements.size;
     size_align.align = cast(i64)mem_reqs2.memoryRequirements.alignment;
     return(size_align);
@@ -3342,13 +3354,11 @@ rb_vk_gpu_heap_create(RB_MemoryKind kind, i64 bytes)
     b8 descriptor_heap = (kind == RB_MemoryKind_TextureDescriptorHeap) || (kind == RB_MemoryKind_SamplerDescriptorHeap);
     b8 host_visible = (kind == RB_MemoryKind_CpuToGpu) || (kind == RB_MemoryKind_Staging) || (kind == RB_MemoryKind_Readback) || descriptor_heap;
 
-    RB_VK_GpuHeap *vk_gpu_heap = rb_vk_g_ctx->head;
-    if(vk_gpu_heap){
-        SLL_STACK_POP(rb_vk_g_ctx->head);
-        MEMORY_ZERO_STRUCT(vk_gpu_heap);
-    }else{
-        vk_gpu_heap = PUSH_STRUCT(rb_vk_g_ctx->permanent_arena, RB_VK_GpuHeap);
+    RB_VK_GpuHeap *vk_gpu_heap = SLL_STACK_POP(rb_vk_g_ctx->head);
+    if(!vk_gpu_heap){
+        vk_gpu_heap = PUSH_STRUCT_NO_ZERO(rb_vk_g_ctx->permanent_arena, RB_VK_GpuHeap);
     }
+    MEMORY_ZERO_STRUCT(vk_gpu_heap);
     vk_gpu_heap->memory_kind    = kind;
     vk_gpu_heap->size    = bytes;
     vk_gpu_heap->backing_kind = RB_VK_GpuHeapBackingKind_Memory;

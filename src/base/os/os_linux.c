@@ -6,7 +6,6 @@ typedef struct OS_Symbolizer
     FILE    *to_child;
     FILE    *from_child;
     bool     alive;
-    bool     have_exe_path;
     sigset_t old_set;
 }OS_Symbolizer;
 
@@ -110,29 +109,25 @@ os_symbolizer_location_split_(String8 location, String8 *file, u32 *line)
 internal void
 os_symbolizer_spawn_(OS_Symbolizer *symbolizer)
 {
-    int in_pipe[2], out_pipe[2];
-    if(pipe(in_pipe) != 0){
-        return;
-    }
-    if(pipe(out_pipe) != 0){
-        close(in_pipe[0]);
-        close(in_pipe[1]);
-        return;
+    int in_pipe[2]  = { -1, -1 };
+    int out_pipe[2] = { -1, -1 };
+    pid_t pid = -1;
+    if(pipe(in_pipe) == 0 && pipe(out_pipe) == 0){
+        pid = fork();
+        if(pid == 0){
+            dup2(in_pipe[0], STDIN_FILENO);
+            dup2(out_pipe[1], STDOUT_FILENO);
+            closefrom(3);
+            execlp("llvm-symbolizer", "llvm-symbolizer", "--functions=linkage", "--inlines", "--no-debuginfod", (char*)NULL);
+            _exit(127);
+        }
     }
 
-    pid_t pid = fork();
-    if(pid == 0){
-        dup2(in_pipe[0], STDIN_FILENO);
-        dup2(out_pipe[1], STDOUT_FILENO);
-        closefrom(3);
-        execlp("llvm-symbolizer", "llvm-symbolizer", "--functions=linkage", "--inlines", "--no-debuginfod", (char*)NULL);
-        _exit(127);
-    }
-    close(in_pipe[0]);
-    close(out_pipe[1]);
+    if(in_pipe[0]  >= 0){ close(in_pipe[0]); }
+    if(out_pipe[1] >= 0){ close(out_pipe[1]); }
     if(pid < 0){
-        close(in_pipe[1]);
-        close(out_pipe[0]);
+        if(in_pipe[1]  >= 0){ close(in_pipe[1]); }
+        if(out_pipe[0] >= 0){ close(out_pipe[0]); }
         return;
     }
 
@@ -150,8 +145,10 @@ os_symbolizer_begin_(OS_Symbolizer *symbolizer)
     pthread_sigmask(SIG_BLOCK, &pipe_set, &symbolizer->old_set);
 
     os_symbolizer_spawn_(symbolizer);
-    symbolizer->alive         = symbolizer->to_child && symbolizer->from_child;
-    symbolizer->have_exe_path = os_executable_path(os_linux_exe_path, sizeof(os_linux_exe_path)).size > 0;
+    symbolizer->alive = symbolizer->to_child && symbolizer->from_child;
+    if(!os_linux_exe_path[0]){
+        os_executable_path(os_linux_exe_path, sizeof(os_linux_exe_path));
+    }
 }
 
 internal void
@@ -162,7 +159,7 @@ os_symbolizer_resolve_(OS_Symbolizer *symbolizer, u64 address, OS_StacktraceFram
     if(!dladdr1(cast(void*)address, &info, cast(void**)&map, RTLD_DL_LINKMAP) || !info.dli_fname){
         return;
     }
-    char const *module_path = (symbolizer->have_exe_path && map && map->l_name[0] == 0) ? os_linux_exe_path : info.dli_fname;
+    char const *module_path = (os_linux_exe_path[0] && map && map->l_name[0] == 0) ? os_linux_exe_path : info.dli_fname;
     os_stacktrace_frame_module_set_(frame, string8_from_cstring(cast(char*)module_path));
 
     if(symbolizer->alive && map){

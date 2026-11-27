@@ -213,9 +213,14 @@ os_file_properties(String8 path)
     OS_FileProperties result = {0};
     struct stat st;
     if(stat(path.cstr, &st) == 0){
-        result.exists   = true;
-        result.size     = cast(u64)st.st_size;
-        result.modified = cast(u64)st.st_mtime;
+#if DOT_OS_MAC
+        struct timespec modified = st.st_mtimespec;
+#else
+        struct timespec modified = st.st_mtim;
+#endif
+        result.exists      = true;
+        result.size        = cast(u64)st.st_size;
+        result.modified_ns = TO_NSEC(cast(u64)modified.tv_sec) + cast(u64)modified.tv_nsec;
     }
     return(result);
 }
@@ -290,9 +295,6 @@ internal void*
 os_library_open(String8 path)
 {
     void *library = dlopen(path.cstr, RTLD_NOW | RTLD_LOCAL);
-    if(!library){
-        DOT_WARNING("Failed to load library %S: %s", path, dlerror());
-    }
     return(library);
 }
 
