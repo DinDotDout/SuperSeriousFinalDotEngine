@@ -190,16 +190,17 @@ typedef struct DOT_Window
 }DOT_Window;
 
 DOT_ENGINE_API i32x2 dot_window_get_size(DOT_Window *window);
-DOT_ENGINE_API void  dot_window_mouse_capture_set(DOT_Window *window, b32 capture);
+DOT_ENGINE_API void  dot_window_set_mouse_capture(DOT_Window *window, b32 capture);
 
 internal void            dot_window_set_system(i32 kind);
 internal void            dot_window_init(DOT_Window *window, String8 window_name);
 internal void            dot_window_shutdown(DOT_Window *window);
 internal void            dot_window_poll_events(DOT_Window *window);
 internal b32             dot_window_should_close(DOT_Window *window);
+internal b32             dot_window_is_minimized(DOT_Window *window);
 internal i32x2           dot_window_get_framebuffer_size(DOT_Window *window);
-internal OS_NativeWindow dot_window_native_get(DOT_Window *window);
-internal String8         dot_window_clipboard_get(void);
-internal void            dot_window_clipboard_set(String8 text);
+internal OS_NativeWindow dot_window_get_native(DOT_Window *window);
+internal String8         dot_window_get_clipboard(void);
+internal void            dot_window_set_clipboard(String8 text);
 
 #endif // !DOT_WINDOW_H

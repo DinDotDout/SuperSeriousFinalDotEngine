@@ -11,9 +11,17 @@
 #include "shaders/shader_shared.h"
 #include "shader.h"
 #include "renderer.h"
-#include "shaders/tonemap_shared.h"
 #include "shaders/bc7_encode_shared.h"
 #include "shaders/bc5_encode_shared.h"
 #include "shaders/mip_downsample_shared.h"
+#include "modules/shaders/sun_shared.h"
+#include "passes.h"
+#include "modules/shaders/model_shared.h"
+#include "modules/shaders/clouds_shared.h"
+#include "modules/shaders/tonemap_shared.h"
+#include "modules/shadow.h"
+#include "modules/opaque.h"
+#include "modules/clouds.h"
+#include "modules/tonemap.h"
 
 #endif // !RENDERER_INCLUDE_H

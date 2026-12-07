@@ -1,6 +1,6 @@
 // Atomic 16-byte bump, returns the offset or -1 when exhausted
 internal i64
-rb_gpu_bump_atomic_(i64 *used, i64 capacity, i64 size)
+rb_gpu_bump_atomic(i64 *used, i64 capacity, i64 size)
 {
     i64 reserved = ALIGN_POW2(size, cast(i64)RB_GPU_ARENA_ALIGN);
     i64 end = ins_atomic_i64_add_eval(used, reserved);
@@ -10,9 +10,9 @@ rb_gpu_bump_atomic_(i64 *used, i64 capacity, i64 size)
 internal RB_GpuArena
 rb_gpu_arena_create(RB_MemoryKind kind, i64 size)
 {
-    DOT_ASSERT(size > 0, "Size must be bigger than 0");
-    DOT_ASSERT(kind == RB_MemoryKind_GpuOnly || kind == RB_MemoryKind_CpuToGpu || kind == RB_MemoryKind_Staging || kind == RB_MemoryKind_Readback,
-        "Gpu arena needs a buffer memory kind (%d)", kind);
+    Assert(size > 0, "Size must be bigger than 0");
+    Assert(kind == RB_MemoryKind_GpuOnly || kind == RB_MemoryKind_CpuToGpu || kind == RB_MemoryKind_Staging || kind == RB_MemoryKind_Readback,
+        "Gpu arena needs a buffer memory kind ({})", fmt_int(kind));
     RB_GpuArena arena = {0};
     arena.kind     = kind;
     arena.size     = size;
@@ -24,13 +24,14 @@ rb_gpu_arena_create(RB_MemoryKind kind, i64 size)
     return(arena);
 }
 
-internal RB_CpuGpuSpan
-rb_gpu_arena_reserve_atomic(RB_GpuArena *arena, i64 size)
+internal RB_CpuGpuRange
+rb_gpu_arena_push_atomic(RB_GpuArena *arena, i64 size)
 {
-    DOT_ASSERT(size > 0);
-    RB_CpuGpuSpan span = {0};
-    i64 offset = rb_gpu_bump_atomic_(&arena->used, arena->size, size);
-    if(offset >= 0){
+    Assert(size > 0);
+    RB_CpuGpuRange span = {0};
+    i64 offset = rb_gpu_bump_atomic(&arena->used, arena->size, size);
+    b32 fits   = offset >= 0;
+    if(fits){
         span.cpu      = arena->cpu_base ? arena->cpu_base + offset : NULL;
         span.gpu.gpu  = arena->gpu_base + cast(u64)offset;
         span.gpu.size = size;
@@ -39,11 +40,11 @@ rb_gpu_arena_reserve_atomic(RB_GpuArena *arena, i64 size)
 }
 
 internal RB_GpuRange
-rb_gpu_arena_push_copy_atomic_(RB_GpuArena *arena, void *data, i64 size)
+rb_gpu_arena_push_data_atomic(RB_GpuArena *arena, void *data, i64 size)
 {
-    DOT_ASSERT(data);
-    DOT_ASSERT(arena->cpu_base, "Copy push into a GpuOnly arena");
-    RB_CpuGpuSpan span = rb_gpu_arena_reserve_atomic(arena, size);
+    Assert(data);
+    Assert(arena->cpu_base, "Copy push into a GpuOnly arena");
+    RB_CpuGpuRange span = rb_gpu_arena_push_atomic(arena, size);
     if(span.gpu.gpu){
         MEMORY_COPY(span.cpu, data, cast(u64)size);
     }
@@ -69,127 +70,432 @@ rb_gpu_arena_destroy(RB_GpuArena *arena)
     MEMORY_ZERO_STRUCT(arena);
 }
 
-internal RB_TextureHeapArena
-rb_texture_heap_arena_create(i64 size)
+////////////////////////////////////////////////////////////////
+/// TLSF
+
+internal RB_TlsfLevels
+rb_tlsf_levels_from_size(i64 size)
 {
-    RB_TextureHeapArena arena = {0};
-    arena.size = size;
-    arena.heap = rb_texture_heap_create(size);
-    return(arena);
+    RB_TlsfLevels levels = {0};
+    i64 highest_bit = u64_highest_set_bit(cast(u64)size);
+    if(highest_bit < RB_TLSF_SECOND_LEVEL_LOG2){
+        levels.second = size;
+    }else{
+        levels.first  = highest_bit - RB_TLSF_SECOND_LEVEL_LOG2 + 1;
+        levels.second = (size >> (highest_bit - RB_TLSF_SECOND_LEVEL_LOG2)) - RB_TLSF_SECOND_LEVEL_COUNT;
+    }
+    return(levels);
+}
+
+// Rounds up to the next size class, so every block in the returned list is big enough
+internal RB_TlsfLevels
+rb_tlsf_search_levels_from_size(i64 size)
+{
+    i64 highest_bit = u64_highest_set_bit(cast(u64)size);
+    if(highest_bit >= RB_TLSF_SECOND_LEVEL_LOG2){
+        size += (1ll << (highest_bit - RB_TLSF_SECOND_LEVEL_LOG2)) - 1;
+    }
+    RB_TlsfLevels levels = rb_tlsf_levels_from_size(size);
+    return(levels);
 }
 
 internal i64
-rb_texture_heap_arena_place(RB_TextureHeapArena *arena, SizeAlign size_align)
+rb_tlsf_block_get(RB_Tlsf *tlsf)
 {
-    i64 offset = ALIGN_POW2(arena->used, size_align.align);
-    DOT_ASSERT(offset + size_align.size <= arena->size, "Texture heap exhausted");
-    arena->used = offset + size_align.size;
-    return(offset);
+    i64 index = 0;
+    if(tlsf->unused_block_head){
+        index = tlsf->unused_block_head;
+        tlsf->unused_block_head = tlsf->blocks[index].next_free;
+    }else{
+        Assert(tlsf->block_count < tlsf->block_capacity, "TLSF out of blocks ({})", fmt_int(tlsf->block_capacity));
+        index = tlsf->block_count;
+        tlsf->block_count += 1;
+    }
+    MEMORY_ZERO_STRUCT(&tlsf->blocks[index]);
+    return(index);
 }
 
 internal void
-rb_texture_heap_arena_destroy(RB_TextureHeapArena *arena)
+rb_tlsf_block_release(RB_Tlsf *tlsf, i64 index)
 {
-    rb_texture_heap_destroy(arena->heap);
-    MEMORY_ZERO_STRUCT(arena);
+    MEMORY_ZERO_STRUCT(&tlsf->blocks[index]);
+    tlsf->blocks[index].next_free = tlsf->unused_block_head;
+    tlsf->unused_block_head = index;
+}
+
+internal void
+rb_tlsf_free_list_insert(RB_Tlsf *tlsf, i64 index)
+{
+    RB_TlsfBlock *block  = &tlsf->blocks[index];
+    RB_TlsfLevels levels = rb_tlsf_levels_from_size(block->size);
+    i64 head = tlsf->free_heads[levels.first][levels.second];
+
+    block->prev_free = 0;
+    block->next_free = head;
+    if(head){
+        tlsf->blocks[head].prev_free = index;
+    }
+    tlsf->free_heads[levels.first][levels.second] = index;
+
+    tlsf->first_level_bitmap                 |= 1ull << levels.first;
+    tlsf->second_level_bitmaps[levels.first] |= 1ull << levels.second;
+}
+
+internal void
+rb_tlsf_free_list_remove(RB_Tlsf *tlsf, i64 index)
+{
+    RB_TlsfBlock *block  = &tlsf->blocks[index];
+    RB_TlsfLevels levels = rb_tlsf_levels_from_size(block->size);
+
+    if(block->prev_free){
+        tlsf->blocks[block->prev_free].next_free = block->next_free;
+    }else{
+        tlsf->free_heads[levels.first][levels.second] = block->next_free;
+    }
+    if(block->next_free){
+        tlsf->blocks[block->next_free].prev_free = block->prev_free;
+    }
+    block->prev_free = 0;
+    block->next_free = 0;
+
+    if(!tlsf->free_heads[levels.first][levels.second]){
+        tlsf->second_level_bitmaps[levels.first] &= ~(1ull << levels.second);
+        if(!tlsf->second_level_bitmaps[levels.first]){
+            tlsf->first_level_bitmap &= ~(1ull << levels.first);
+        }
+    }
+}
+
+// Returns a free block of at least size bytes, or 0
+internal i64
+rb_tlsf_free_block_find(RB_Tlsf *tlsf, i64 size)
+{
+    RB_TlsfLevels levels = rb_tlsf_search_levels_from_size(size);
+    if(levels.first >= RB_TLSF_FIRST_LEVEL_COUNT){
+        return(0);
+    }
+
+    u64 second_level_map = tlsf->second_level_bitmaps[levels.first] & (~0ull << levels.second);
+    if(!second_level_map){
+        if(levels.first + 1 >= RB_TLSF_FIRST_LEVEL_COUNT){
+            return(0);
+        }
+        u64 first_level_map = tlsf->first_level_bitmap & (~0ull << (levels.first + 1));
+        if(!first_level_map){
+            return(0);
+        }
+        levels.first     = u64_lowest_set_bit(first_level_map);
+        second_level_map = tlsf->second_level_bitmaps[levels.first];
+    }
+    levels.second = u64_lowest_set_bit(second_level_map);
+    return(tlsf->free_heads[levels.first][levels.second]);
+}
+
+// Cuts the first size bytes off a block, the rest becomes a new free block after it
+internal void
+rb_tlsf_block_split(RB_Tlsf *tlsf, i64 index, i64 size)
+{
+    i64 rest_index = rb_tlsf_block_get(tlsf);
+    RB_TlsfBlock *block = &tlsf->blocks[index];
+    RB_TlsfBlock *rest  = &tlsf->blocks[rest_index];
+
+    rest->offset        = block->offset + size;
+    rest->size          = block->size - size;
+    rest->prev_physical = index;
+    rest->next_physical = block->next_physical;
+    if(block->next_physical){
+        tlsf->blocks[block->next_physical].prev_physical = rest_index;
+    }
+    block->size          = size;
+    block->next_physical = rest_index;
+
+    rb_tlsf_free_list_insert(tlsf, rest_index);
+}
+
+internal RB_Tlsf
+rb_tlsf_create(Arena *arena, i64 size, i64 block_capacity)
+{
+    Assert(size > 0 && block_capacity > 1);
+    RB_Tlsf tlsf = {0};
+    tlsf.size           = size;
+    tlsf.blocks         = push_array(arena, RB_TlsfBlock, cast(u64)block_capacity);
+    tlsf.block_capacity = block_capacity;
+    tlsf.block_count    = 1; // block 0 is none
+
+    i64 first_block = rb_tlsf_block_get(&tlsf);
+    tlsf.blocks[first_block].size = size;
+    rb_tlsf_free_list_insert(&tlsf, first_block);
+    return(tlsf);
+}
+
+internal RB_TlsfAllocation
+rb_tlsf_alloc(RB_Tlsf *tlsf, SizeAlign size_align)
+{
+    Assert(size_align.size > 0);
+    Assert(size_align.align > 0 && IS_POW2(size_align.align), "Alignment must be a power of 2 ({})", fmt_int(size_align.align));
+    RB_TlsfAllocation allocation = {0};
+
+    i64 search_size = size_align.size + size_align.align - 1;
+    i64 index       = rb_tlsf_free_block_find(tlsf, search_size);
+    if(!index){
+        return(allocation);
+    }
+    rb_tlsf_free_list_remove(tlsf, index);
+
+    RB_TlsfBlock *block = &tlsf->blocks[index];
+    i64 padding = ALIGN_POW2(block->offset, size_align.align) - block->offset;
+    if(padding){
+        i64 padding_index = index;
+        rb_tlsf_block_split(tlsf, padding_index, padding);
+        index = tlsf->blocks[padding_index].next_physical;
+        rb_tlsf_free_list_remove(tlsf, index);
+        rb_tlsf_free_list_insert(tlsf, padding_index);
+        block = &tlsf->blocks[index];
+    }
+    if(block->size > size_align.size){
+        rb_tlsf_block_split(tlsf, index, size_align.size);
+        block = &tlsf->blocks[index];
+    }
+    block->is_allocated = true;
+
+    allocation.offset = block->offset;
+    allocation.size   = block->size;
+    allocation.block  = index;
+    return(allocation);
+}
+
+internal void
+rb_tlsf_free(RB_Tlsf *tlsf, RB_TlsfAllocation allocation)
+{
+    i64 index = allocation.block;
+    Assert(index > 0 && index < tlsf->block_count, "Invalid TLSF block ({})", fmt_int(index));
+    RB_TlsfBlock *block = &tlsf->blocks[index];
+    Assert(block->is_allocated && block->offset == allocation.offset, "TLSF allocation freed twice or stale");
+    block->is_allocated = false;
+
+    i64 prev_index   = block->prev_physical;
+    b32 prev_is_free = prev_index && !tlsf->blocks[prev_index].is_allocated;
+    if(prev_is_free){
+        RB_TlsfBlock *prev = &tlsf->blocks[prev_index];
+        rb_tlsf_free_list_remove(tlsf, prev_index);
+        prev->size          += block->size;
+        prev->next_physical  = block->next_physical;
+        if(block->next_physical){
+            tlsf->blocks[block->next_physical].prev_physical = prev_index;
+        }
+        rb_tlsf_block_release(tlsf, index);
+        index = prev_index;
+        block = prev;
+    }
+
+    i64 next_index   = block->next_physical;
+    b32 next_is_free = next_index && !tlsf->blocks[next_index].is_allocated;
+    if(next_is_free){
+        RB_TlsfBlock *next = &tlsf->blocks[next_index];
+        rb_tlsf_free_list_remove(tlsf, next_index);
+        block->size          += next->size;
+        block->next_physical  = next->next_physical;
+        if(next->next_physical){
+            tlsf->blocks[next->next_physical].prev_physical = index;
+        }
+        rb_tlsf_block_release(tlsf, next_index);
+    }
+
+    rb_tlsf_free_list_insert(tlsf, index);
+}
+
+////////////////////////////////////////////////////////////////
+/// Gpu TLSF heap
+
+internal RB_GpuTlsfHeap
+rb_gpu_tlsf_heap_create(Arena *arena, i64 size, i64 block_capacity)
+{
+    Assert(size > 0, "Size must be bigger than 0");
+    RB_GpuTlsfHeap tlsf_heap = {0};
+    tlsf_heap.heap     = rb_gpu_heap_create(RB_MemoryKind_GpuOnly, size);
+    tlsf_heap.gpu_base = rb_gpu_heap_address(tlsf_heap.heap);
+    tlsf_heap.tlsf     = rb_tlsf_create(arena, size, block_capacity);
+    return(tlsf_heap);
+}
+
+internal RB_GpuTlsfAllocation
+rb_gpu_tlsf_heap_alloc(RB_GpuTlsfHeap *tlsf_heap, i64 size)
+{
+    Assert(size > 0);
+    SizeAlign size_align = { .size = size, .align = RB_GPU_ARENA_ALIGN };
+    RB_GpuTlsfAllocation allocation = {0};
+    allocation.tlsf_allocation = rb_tlsf_alloc(&tlsf_heap->tlsf, size_align);
+    b32 heap_has_room = allocation.tlsf_allocation.block != 0;
+    if(heap_has_room){
+        allocation.address = tlsf_heap->gpu_base + cast(u64)allocation.tlsf_allocation.offset;
+    }
+    return(allocation);
+}
+
+internal void
+rb_gpu_tlsf_heap_destroy(RB_GpuTlsfHeap *tlsf_heap)
+{
+    rb_gpu_heap_destroy(tlsf_heap->heap);
+    MEMORY_ZERO_STRUCT(tlsf_heap);
+}
+
+////////////////////////////////////////////////////////////////
+/// Texture heap
+
+internal RB_TextureHeapArena
+rb_texture_heap_arena_create(Arena *arena, i64 size, i64 block_capacity)
+{
+    RB_TextureHeapArena heap_arena = {0};
+    heap_arena.heap = rb_texture_heap_create(size);
+    heap_arena.tlsf = rb_tlsf_create(arena, size, block_capacity);
+    return(heap_arena);
+}
+
+internal RB_TlsfAllocation
+rb_texture_heap_arena_place(RB_TextureHeapArena *heap_arena, SizeAlign size_align)
+{
+    RB_TlsfAllocation allocation = rb_tlsf_alloc(&heap_arena->tlsf, size_align);
+    Assert(allocation.block, "Texture heap exhausted ({} bytes, align {})", fmt_int(size_align.size), fmt_int(size_align.align));
+    return(allocation);
+}
+
+internal void
+rb_texture_heap_arena_free(RB_TextureHeapArena *heap_arena, RB_TlsfAllocation allocation)
+{
+    rb_tlsf_free(&heap_arena->tlsf, allocation);
+}
+
+internal void
+rb_texture_heap_arena_destroy(RB_TextureHeapArena *heap_arena)
+{
+    rb_texture_heap_destroy(heap_arena->heap);
+    MEMORY_ZERO_STRUCT(heap_arena);
 }
 
 internal RB_DeleteQueue
-rb_delete_queue_create(Arena *arena, RB_TimelineSemaphore timeline, u32 capacity)
+rb_delete_queue_create(RB_TimelineSemaphore timeline, u64 reserve_size)
 {
-    DOT_ASSERT(RB_HANDLE_VALID(timeline) && capacity != 0);
+    Assert(RB_HANDLE_VALID(timeline));
 
     RB_DeleteQueue q = {0};
-    q.timeline = timeline;
-    q.capacity = capacity;
-    q.entries  = PUSH_ARRAY(arena, RB_DeleteQueueEntry, capacity);
+    q.timeline              = timeline;
+    q.recording_frame_value = 1;
+    q.arena                 = arena_create(.reserve_size = reserve_size);
+    q.entries_arena_pos     = q.arena->used;
+    q.entries               = cast(RB_DeleteQueueEntry*)(q.arena->base + q.entries_arena_pos);
+    Assert(cast(uptr)q.entries % DOT_ALIGNOF(RB_DeleteQueueEntry) == 0, "Delete queue entries start unaligned");
     return(q);
 }
 
 internal void
-rb_delete_queue_defer_(RB_DeleteQueue *q, u64 retire_value, RB_DeleteQueueEntryKind kind, RB_DeleteQueueEntry payload)
+rb_delete_queue_destroy(RB_DeleteQueue *q)
 {
-    DOT_ASSERT(q->count < q->capacity, "delete queue capacity exhausted");
-    DOT_ASSERT(q->count == 0 || q->entries[q->tail == 0 ? q->capacity - 1 : q->tail - 1].retire_value <= retire_value,
-        "delete queue retire values must be nondecreasing");
+    Assert(q->count == 0, "Destroying a delete queue with {} entries left, drain it first", fmt_int(q->count));
+    arena_destroy(q->arena);
+    MEMORY_ZERO_STRUCT(q);
+}
 
-    RB_DeleteQueueEntry *entry = &q->entries[q->tail];
+internal void
+rb_delete_queue_defer(RB_DeleteQueue *q, RB_DeleteQueueEntryKind kind, RB_DeleteQueueEntry payload)
+{
+    RB_DeleteQueueEntry *entry = push_struct_no_zero(q->arena, RB_DeleteQueueEntry);
+    Assert(entry == q->entries + q->count, "Something else pushed onto the delete queue arena");
     *entry = payload;
-    entry->retire_value = retire_value;
-    entry->kind          = kind;
+    entry->retire_value = q->recording_frame_value;
+    entry->kind         = kind;
 
-    q->tail = q->tail + 1 == q->capacity ? 0 : q->tail + 1;
     q->count += 1;
 }
 
 internal void
-rb_delete_queue_defer_texture(RB_DeleteQueue *q, u64 retire_value, RB_Texture handle)
+rb_delete_queue_defer_texture(RB_DeleteQueue *q, RB_Texture handle)
 {
-    rb_delete_queue_defer_(q, retire_value, RB_DeleteQueueEntryKind_Texture, (RB_DeleteQueueEntry){.texture = handle});
+    rb_delete_queue_defer(q, RB_DeleteQueueEntryKind_Texture, (RB_DeleteQueueEntry){.texture = handle});
 }
 
 internal void
-rb_delete_queue_defer_pipeline(RB_DeleteQueue *q, u64 retire_value, RB_Pipeline handle)
+rb_delete_queue_defer_pso(RB_DeleteQueue *q, RB_PSO handle)
 {
-    rb_delete_queue_defer_(q, retire_value, RB_DeleteQueueEntryKind_Pipeline, (RB_DeleteQueueEntry){.pipeline = handle});
+    rb_delete_queue_defer(q, RB_DeleteQueueEntryKind_PSO, (RB_DeleteQueueEntry){.pso = handle});
 }
 
 internal void
-rb_delete_queue_defer_gpu_heap(RB_DeleteQueue *q, u64 retire_value, RB_GpuHeap heap)
+rb_delete_queue_defer_gpu_heap(RB_DeleteQueue *q, RB_GpuHeap heap)
 {
-    rb_delete_queue_defer_(q, retire_value, RB_DeleteQueueEntryKind_GpuHeap, (RB_DeleteQueueEntry){.gpu_heap = heap});
+    rb_delete_queue_defer(q, RB_DeleteQueueEntryKind_GpuHeap, (RB_DeleteQueueEntry){.gpu_heap = heap});
 }
 
 internal void
-rb_delete_queue_defer_texture_heap(RB_DeleteQueue *q, u64 retire_value, RB_TextureHeap heap)
+rb_delete_queue_defer_texture_heap(RB_DeleteQueue *q, RB_TextureHeap heap)
 {
-    rb_delete_queue_defer_(q, retire_value, RB_DeleteQueueEntryKind_TextureHeap, (RB_DeleteQueueEntry){.texture_heap = heap});
+    rb_delete_queue_defer(q, RB_DeleteQueueEntryKind_TextureHeap, (RB_DeleteQueueEntry){.texture_heap = heap});
 }
 
 internal void
-rb_delete_queue_defer_render_view(RB_DeleteQueue *q, u64 retire_value, RB_RenderView view)
+rb_delete_queue_defer_render_view(RB_DeleteQueue *q, RB_RenderView view)
 {
-    rb_delete_queue_defer_(q, retire_value, RB_DeleteQueueEntryKind_RenderView, (RB_DeleteQueueEntry){.render_view = view});
+    rb_delete_queue_defer(q, RB_DeleteQueueEntryKind_RenderView, (RB_DeleteQueueEntry){.render_view = view});
 }
 
 internal void
-rb_delete_queue_run_entry_(RB_DeleteQueueEntry *entry)
+rb_delete_queue_defer_tlsf_free(RB_DeleteQueue *q, RB_Tlsf *tlsf, RB_TlsfAllocation allocation)
+{
+    RB_DeferredTlsfFree tlsf_free = { .tlsf = tlsf, .allocation = allocation };
+    rb_delete_queue_defer(q, RB_DeleteQueueEntryKind_TlsfAllocation, (RB_DeleteQueueEntry){.tlsf_free = tlsf_free});
+}
+
+internal void
+rb_delete_queue_run_entry(RB_DeleteQueueEntry *entry)
 {
     switch(entry->kind){
     case RB_DeleteQueueEntryKind_Texture:     rb_texture_destroy(entry->texture);          break;
-    case RB_DeleteQueueEntryKind_Pipeline:    rb_pipeline_destroy(entry->pipeline);        break;
+    case RB_DeleteQueueEntryKind_PSO:         rb_pso_destroy(entry->pso);                  break;
     case RB_DeleteQueueEntryKind_GpuHeap:     rb_gpu_heap_destroy(entry->gpu_heap);        break;
     case RB_DeleteQueueEntryKind_TextureHeap: rb_texture_heap_destroy(entry->texture_heap); break;
     case RB_DeleteQueueEntryKind_RenderView:  rb_render_view_destroy(entry->render_view);   break;
-    default: DOT_ERROR("Invalid delete queue entry kind %d", entry->kind);
+    case RB_DeleteQueueEntryKind_TlsfAllocation: rb_tlsf_free(entry->tlsf_free.tlsf, entry->tlsf_free.allocation); break;
+    default: FatalError("Invalid delete queue entry kind {}", fmt_int(entry->kind));
     }
 }
 
 internal void
-rb_delete_queue_collect_(RB_DeleteQueue *q, u64 completed_value)
+rb_delete_queue_collect(RB_DeleteQueue *q, u64 completed_value)
 {
-    while(q->count != 0){
-        RB_DeleteQueueEntry *entry = &q->entries[q->head];
-        if(entry->retire_value > completed_value){
+    i64 retired_count = 0;
+    while(retired_count < q->count){
+        RB_DeleteQueueEntry *entry = &q->entries[retired_count];
+        b32 gpu_may_still_use = entry->retire_value > completed_value;
+        if(gpu_may_still_use){
             break;
         }
-        rb_delete_queue_run_entry_(entry);
-        q->head  = q->head + 1 == q->capacity ? 0 : q->head + 1;
-        q->count -= 1;
+        rb_delete_queue_run_entry(entry);
+        retired_count += 1;
     }
+    if(retired_count == 0){
+        return;
+    }
+
+    i64 waiting_count = q->count - retired_count;
+    MEMORY_COPY(q->entries, q->entries + retired_count, cast(u64)waiting_count * sizeof(RB_DeleteQueueEntry));
+    q->count = waiting_count;
+    arena_pop_to(q->arena, q->entries_arena_pos + cast(u64)waiting_count * sizeof(RB_DeleteQueueEntry));
 }
 
 internal void
-rb_delete_queue_tick(RB_DeleteQueue *q)
+rb_delete_queue_tick(RB_DeleteQueue *q, u64 recording_frame_value)
 {
-    if(q->count == 0){ return; }
-    rb_delete_queue_collect_(q, rb_timeline_completed_value(q->timeline));
+    Assert(recording_frame_value >= q->recording_frame_value, "delete queue frame values must be nondecreasing");
+    if(q->count != 0){
+        u64 completed_value = rb_timeline_completed_value(q->timeline);
+        rb_delete_queue_collect(q, completed_value);
+    }
+    q->recording_frame_value = recording_frame_value;
 }
 
 internal void
 rb_delete_queue_drain(RB_DeleteQueue *q)
 {
-    rb_delete_queue_collect_(q, U64_MAX);
+    rb_delete_queue_collect(q, U64_MAX);
 }
 
 internal bool

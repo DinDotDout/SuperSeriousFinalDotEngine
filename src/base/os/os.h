@@ -60,15 +60,32 @@ typedef struct OS_NativeWindow
     void *window;
 }OS_NativeWindow;
 
+typedef struct OS_StacktraceItem
+{
+    u32 index;
+    u64 address;
+
+    String8 binary_name;
+    String8 func;
+    String8 file;
+    i64     line;
+    b8      inlined;
+}OS_StacktraceItem;
+
+typedef void OS_StacktraceItemFn(OS_StacktraceItem *item);
+
 ////////////////////////////////////////////////////////////////
 //
 // Setup
 //
-internal void       os_init(void);
-internal void       os_install_handlers(void);
-internal void       os_print_stacktrace(void);
-internal String8    os_executable_path(char *buffer, u64 capacity);
-internal bool       os_working_directory_set(String8 path);
+internal void           os_init(void);
+internal _Noreturn void os_abort(void);
+internal void           os_install_handlers(void);
+internal void           os_stacktrace_walk(u32 skip_frame_count, OS_StacktraceItemFn *item_fn);
+internal String8        os_executable_path(Arena *arena);
+internal b32            os_working_directory_set(String8 path);
+internal b32            os_debugger_attached(void);
+internal b32            os_stderr_color_enable(void);
 
 ////////////////////////////////////////////////////////////////
 //
@@ -76,8 +93,8 @@ internal bool       os_working_directory_set(String8 path);
 //
 internal void*  os_reserve(u64 size);
 internal void*  os_reserve_large(u64 size);
-internal bool   os_commit(void *ptr, u64 size);
-internal bool   os_commit_large(void *ptr, u64 size);
+internal b32   os_commit(void *ptr, u64 size);
+internal b32   os_commit_large(void *ptr, u64 size);
 internal void   os_release(void *ptr, u64 size);
 
 ////////////////////////////////////////////////////////////////
@@ -85,25 +102,26 @@ internal void   os_release(void *ptr, u64 size);
 // Files
 //
 internal OS_File            os_file_open(String8 path, OS_FileAccessFlags flags);
-internal void               os_file_close(OS_File *file);
-internal bool               os_file_is_open(OS_File *file);
-internal u64                os_file_size(OS_File *file);
-internal bool               os_file_read_at(OS_File *file, u64 offset, void *dst, u64 size);
-internal bool               os_file_write_at(OS_File *file, u64 offset, void const *src, u64 size);
+internal void               os_file_close(OS_File file);
+internal b32                os_file_is_open(OS_File file);
+internal u64                os_file_size(OS_File file);
+internal String8            os_file_read_at(OS_File file, u64 offset, void *dst, u64 size);
+internal i64                os_file_write_at(OS_File file, u64 offset, void const *src, u64 size);
 internal OS_FileProperties  os_file_properties(String8 path);
-internal bool               os_file_exists(String8 path);
-internal bool               os_file_is_newer(String8 a, String8 b);
-internal bool               os_file_delete(String8 path);
-internal bool               os_file_move(String8 src, String8 dst);
+internal b32                os_file_exists(String8 path);
+internal b32                os_file_is_newer(String8 a, String8 b);
+internal b32                os_file_delete(String8 path);
+internal b32                os_file_move(String8 src, String8 dst);
 internal String8            os_read_entire_file(Arena *arena, String8 path);
-internal bool               os_write_entire_file(String8 path, void const *data, u64 size);
-internal bool               os_directory_create_if_not_exists(String8 path);
+internal b32                os_write_entire_file(String8 path, void const *data, u64 size);
+internal b32                os_directory_create_if_not_exists(String8 path);
 
 ////////////////////////////////////////////////////////////////
 //
 // Time
 //
 internal u64 os_time_ns(void);
+internal u64 os_time_ns_from_counter(u64 counter);
 internal u64 os_cpu_timer_read(void);
 internal u64 os_cpu_timer_estimate_freq(void);
 
@@ -118,16 +136,16 @@ internal i32    os_pclose(FILE *stream);
 //
 // Dynamic library
 //
-internal void*  os_library_open(String8 path);
-internal void*  os_library_symbol(void *library, String8 name);
+internal void  *os_library_open(String8 path);
+internal void  *os_library_symbol(void *library, String8 name);
 internal void   os_library_close(void *library);
-internal bool   os_library_is_loaded(String8 name);
+internal b32    os_library_is_loaded(String8 name);
 
 ////////////////////////////////////////////////////////////////
 //
 // Windowing
 //
-internal bool       os_window_system_is_native(OS_WindowSystemKind kind);
+internal b32        os_window_system_is_native(OS_WindowSystemKind kind);
 internal String8    os_window_system_name(OS_WindowSystemKind kind);
 
 #endif // !DOT_OS_H

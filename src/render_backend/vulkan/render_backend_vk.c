@@ -28,6 +28,7 @@ typedef enum RB_VK_DeviceFeatureKind
     RB_VK_DeviceFeature_MeshShader,
     RB_VK_DeviceFeature_UnifiedImageLayouts,
     RB_VK_DeviceFeature_MemoryBudget,
+    RB_VK_DeviceFeature_CalibratedTimestamps,
     RB_VK_DeviceFeature_COUNT,
 }RB_VK_DeviceFeatureKind;
 
@@ -112,7 +113,7 @@ global read_only VkDescriptorType rb_vk_g_texture_descriptor_types[] = {
 };
 
 global read_only VkMutableDescriptorTypeListEXT rb_vk_g_texture_descriptor_type_list = {
-    .descriptorTypeCount = DOT_ARRAY_COUNT(rb_vk_g_texture_descriptor_types),
+    .descriptorTypeCount = ArrayCount(rb_vk_g_texture_descriptor_types),
     .pDescriptorTypes    = rb_vk_g_texture_descriptor_types,
 };
 
@@ -137,10 +138,10 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
         .engine_version      = VK_MAKE_VERSION(1,0,0),
         .api_version         = VK_API_VERSION_1_4,
 
-        .extension_count     = DOT_ARRAY_COUNT(rb_vk_g_instance_extensions),
+        .extension_count     = ArrayCount(rb_vk_g_instance_extensions),
         .extensions          = rb_vk_g_instance_extensions,
     },
-    .validation_layer_count = RB_VK_VALIDATION_LAYERS_ENABLE ? DOT_ARRAY_COUNT(rb_vk_g_validation_layers) : 0,
+    .validation_layer_count = RB_VK_VALIDATION_LAYERS_ENABLE ? ArrayCount(rb_vk_g_validation_layers) : 0,
     .validation_layers      = rb_vk_g_validation_layers,
     .device = {
         .core_features = {
@@ -254,6 +255,10 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
                 .extension = str8_lit(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME),
                 .optional = true,
             },
+            [RB_VK_DeviceFeature_CalibratedTimestamps] = {
+                .extension = str8_lit(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME),
+                .optional = true,
+            },
         },
     },
 };
@@ -267,7 +272,7 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
 #   define RB_VK_CHECK(x) \
         do{ \
             VkResult err = x; \
-            if(err < 0){ DOT_ERROR("Detected Vulkan error: %S\n", rb_vk_string8_from_vk_result(err)); } \
+            if(err < 0){ FatalError("Detected Vulkan error: {}", fmt_str8(rb_vk_string8_from_vk_result(err))); } \
         }while (0)
 #endif
 
@@ -339,35 +344,35 @@ rb_vk_all_layers(const RB_VK_VulkanConfig *vk_config)
     Scratch s = scratch_begin(0,0);
     u32 available_layer_count = 0;
     vkEnumerateInstanceLayerProperties(&available_layer_count, NULL);
-    VkLayerProperties *available_layers = PUSH_ARRAY(s.arena, VkLayerProperties, available_layer_count);
+    VkLayerProperties *available_layers = push_array(s.arena, VkLayerProperties, available_layer_count);
     vkEnumerateInstanceLayerProperties(&available_layer_count, available_layers);
     b32 all_found = true;
     for(u64 i = 0; i < vk_config->validation_layer_count; ++i){
         b32 found = false;
         const String8 layer_name = vk_config->validation_layers[i];
         for(u64 j = 0; j < available_layer_count; ++j){
-            if(string8_equal(layer_name, string8_from_cstring(available_layers[j].layerName))){
+            if(str8_equal(layer_name, str8_from_cstring(available_layers[j].layerName))){
                 u32 layer_spec = available_layers[j].specVersion;
                 b32 valid_spec = !(layer_spec < VK_HEADER_VERSION_COMPLETE);
                 if(valid_spec){
                     found = true;
-                    DOT_LOG("Found Layer %S", layer_name);
+                    log_info("Found Layer {}", fmt_str8(layer_name));
                     break;
                 }else{
-                    DOT_WARNING("Layer %S targets Vulkan %u.%u.%u but our headers are %u.%u.%u; " "it cannot forward the extensions we use",
-                        layer_name,
-                        VK_API_VERSION_MAJOR(layer_spec),
-                        VK_API_VERSION_MINOR(layer_spec),
-                        VK_API_VERSION_PATCH(layer_spec),
-                        VK_API_VERSION_MAJOR(VK_HEADER_VERSION_COMPLETE),
-                        VK_API_VERSION_MINOR(VK_HEADER_VERSION_COMPLETE),
-                        VK_API_VERSION_PATCH(VK_HEADER_VERSION_COMPLETE));
+                    log_warning("Layer {} targets Vulkan {}.{}.{} but our headers are {}.{}.{}; " "it cannot forward the extensions we use",
+                        fmt_str8(layer_name),
+                        fmt_uint(VK_API_VERSION_MAJOR(layer_spec)),
+                        fmt_uint(VK_API_VERSION_MINOR(layer_spec)),
+                        fmt_uint(VK_API_VERSION_PATCH(layer_spec)),
+                        fmt_uint(VK_API_VERSION_MAJOR(VK_HEADER_VERSION_COMPLETE)),
+                        fmt_uint(VK_API_VERSION_MINOR(VK_HEADER_VERSION_COMPLETE)),
+                        fmt_uint(VK_API_VERSION_PATCH(VK_HEADER_VERSION_COMPLETE)));
                 }
             }
         }
         if(!found){
             all_found = false;
-            DOT_WARNING("Requested layer %S not found", layer_name);
+            log_warning("Requested layer {} not found", fmt_str8(layer_name));
         }
     }
     scratch_end(s);
@@ -380,7 +385,7 @@ rb_vk_instance_all_required_extensions(const RB_VK_VulkanConfig* vk_config)
     Scratch s = scratch_begin(0,0);
     u32 extension_count;
     vkEnumerateInstanceExtensionProperties(NULL, &extension_count, NULL);
-    VkExtensionProperties *available_extensions = PUSH_ARRAY(s.arena, VkExtensionProperties, extension_count);
+    VkExtensionProperties *available_extensions = push_array(s.arena, VkExtensionProperties, extension_count);
     vkEnumerateInstanceExtensionProperties(NULL, &extension_count, available_extensions);
 
     b32 all_found = true;
@@ -389,15 +394,15 @@ rb_vk_instance_all_required_extensions(const RB_VK_VulkanConfig* vk_config)
         const String8 instance_extension_name = vk_config->instance.extensions[i];
         for(u64 j = 0; j < extension_count; ++j){
             char* name = available_extensions[j].extensionName;
-            if(string8_equal(instance_extension_name, string8_from_cstring(name))){
-                DOT_LOG("Found instance extension \"%S\"", instance_extension_name);
+            if(str8_equal(instance_extension_name, str8_from_cstring(name))){
+                log_info("Found instance extension \"{}\"", fmt_str8(instance_extension_name));
                 found = true;
                 break;
             }
         }
         if(!found){ // Might aswell list all missing dev extensions
             all_found = false;
-            DOT_WARNING("Requested instance extension \"%S\" not found", instance_extension_name);
+            log_warning("Requested instance extension \"{}\" not found", fmt_str8(instance_extension_name));
         }
     }
     scratch_end(s);
@@ -413,7 +418,7 @@ rb_vk_physical_device_all_required_extensions(
     Scratch s = scratch_begin(0,0);
     u32 extension_count;
     vkEnumerateDeviceExtensionProperties(device, NULL, &extension_count, NULL);
-    VkExtensionProperties *available_extensions = PUSH_ARRAY(s.arena, VkExtensionProperties, extension_count);
+    VkExtensionProperties *available_extensions = push_array(s.arena, VkExtensionProperties, extension_count);
     vkEnumerateDeviceExtensionProperties(device, NULL, &extension_count, available_extensions);
 
     b32 all_found = true;
@@ -421,14 +426,14 @@ rb_vk_physical_device_all_required_extensions(
         const RB_VK_DeviceFeature *feature = &vk_config->device.features[i];
         b32 found = feature->extension.size == 0;
         for(u64 j = 0; !found && j < extension_count; ++j){
-            found = string8_equal(feature->extension, string8_from_cstring(available_extensions[j].extensionName));
+            found = str8_equal(feature->extension, str8_from_cstring(available_extensions[j].extensionName));
         }
         feature_enabled[i] = cast(b8) found;
         if(!found && feature->optional){
-            DOT_LOG("    Optional extension %S not found", feature->extension);
+            log_info("    Optional extension {} not found", fmt_str8(feature->extension));
         }else if(!found){
             all_found = false;
-            DOT_WARNING("    Requested extension %S not found", feature->extension);
+            log_warning("    Requested extension {} not found", fmt_str8(feature->extension));
         }
     }
     scratch_end(s);
@@ -467,7 +472,7 @@ rb_vk_physical_device_swapchain_support(
 
     RB_VK_CHECK(vkGetPhysicalDeviceSurfaceFormats2KHR(gpu, &surface_info, &swapchain_support_details.format_count, NULL));
 
-    swapchain_support_details.surface_formats = PUSH_ARRAY(s.arena, VkSurfaceFormat2KHR, swapchain_support_details.format_count);
+    swapchain_support_details.surface_formats = push_array(s.arena, VkSurfaceFormat2KHR, swapchain_support_details.format_count);
     for(u32 it = 0; it < swapchain_support_details.format_count; ++it){
         swapchain_support_details.surface_formats[it] = (VkSurfaceFormat2KHR){
             .sType = VK_STRUCTURE_TYPE_SURFACE_FORMAT_2_KHR,
@@ -477,7 +482,7 @@ rb_vk_physical_device_swapchain_support(
 
     // --- Query Present Modes ---
     vkGetPhysicalDeviceSurfacePresentModesKHR(gpu, surface, &swapchain_support_details.present_modes_count, NULL);
-    swapchain_support_details.present_modes = PUSH_ARRAY(s.arena, VkPresentModeKHR, swapchain_support_details.present_modes_count);
+    swapchain_support_details.present_modes = push_array(s.arena, VkPresentModeKHR, swapchain_support_details.present_modes_count);
     vkGetPhysicalDeviceSurfacePresentModesKHR(gpu, surface, &swapchain_support_details.present_modes_count, swapchain_support_details.present_modes);
 
     b32 has_support = swapchain_support_details.format_count > 0 && swapchain_support_details.present_modes_count > 0;
@@ -485,8 +490,8 @@ rb_vk_physical_device_swapchain_support(
         VkSurfaceCapabilitiesKHR surface_capabilities = swapchain_support_details.surface_capabilities.surfaceCapabilities;
         VkExtent2D surface_extent = surface_capabilities.currentExtent;
         if(surface_extent.width == U32_MAX){ // Should we just do this outside this func?
-            surface_extent.width = DOT_CLAMP(cast(u32)details->frame_buffer_size.x, surface_capabilities.minImageExtent.width, surface_capabilities.maxImageExtent.width);
-            surface_extent.height = DOT_CLAMP(cast(u32)details->frame_buffer_size.y, surface_capabilities.minImageExtent.height, surface_capabilities.maxImageExtent.height);
+            surface_extent.width = DOT_CLAMP(cast(u32)details->requested_extent.x, surface_capabilities.minImageExtent.width, surface_capabilities.maxImageExtent.width);
+            surface_extent.height = DOT_CLAMP(cast(u32)details->requested_extent.y, surface_capabilities.minImageExtent.height, surface_capabilities.maxImageExtent.height);
         }
 
         VkColorSpaceKHR  preferred_colorspace   = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
@@ -530,12 +535,12 @@ rb_vk_pick_best_device(const RB_VK_VulkanConfig *vk_config, VkInstance instance,
     u32 device_count = 0;
     vkEnumeratePhysicalDevices(instance, &device_count, NULL);
     if(device_count == 0){
-        DOT_ERROR("No Vulkan-capable GPUs found");
+        FatalError("No Vulkan-capable GPUs found");
     }
 
-    VkPhysicalDevice* devices = PUSH_ARRAY(s.arena, VkPhysicalDevice, device_count);
+    VkPhysicalDevice* devices = push_array(s.arena, VkPhysicalDevice, device_count);
     vkEnumeratePhysicalDevices(instance, &device_count, devices);
-    DOT_LOG("device count %i", device_count);
+    log_info("device count {}", fmt_uint(device_count));
 
     RB_VK_Device best_device = {0};
     VkPhysicalDeviceProperties best_properties = {0};
@@ -546,20 +551,22 @@ rb_vk_pick_best_device(const RB_VK_VulkanConfig *vk_config, VkInstance instance,
         VkPhysicalDevice dev = devices[i];
         VkPhysicalDeviceProperties device_properties;
         vkGetPhysicalDeviceProperties(dev, &device_properties);
-        DOT_LOG("Checking device %u/%u \"%s\"", i + 1, device_count, device_properties.deviceName);
+        log_info("Checking device {}/{} \"{}\"", fmt_uint(i + 1), fmt_uint(device_count), fmt_cstr(device_properties.deviceName));
         // We to first ensure we have what we want before even rating the device
         b8 feature_enabled[RB_VK_DeviceFeature_COUNT];
         if(!rb_vk_physical_device_all_required_extensions(vk_config, dev, feature_enabled)){
-            DOT_LOG("  Skipping device \"%s\": missing required extensions", device_properties.deviceName);
+            log_info("  Skipping device \"{}\": missing required extensions", fmt_cstr(device_properties.deviceName));
             continue;
         }
-        b32 descriptor_heap = feature_enabled[RB_VK_DeviceFeature_DescriptorHeap] && feature_enabled[RB_VK_DeviceFeature_ShaderUntypedPointers];
-        if(!descriptor_heap && !feature_enabled[RB_VK_DeviceFeature_MutableDescriptorType]){
-            DOT_LOG("  Skipping device \"%s\": needs descriptor heaps or mutable descriptor types for bindless", device_properties.deviceName);
+        b32 has_descriptor_heap      = feature_enabled[RB_VK_DeviceFeature_DescriptorHeap] && feature_enabled[RB_VK_DeviceFeature_ShaderUntypedPointers];
+        b32 has_mutable_descriptors  = feature_enabled[RB_VK_DeviceFeature_MutableDescriptorType];
+        b32 has_bindless_path        = has_descriptor_heap || has_mutable_descriptors;
+        if(!has_bindless_path){
+            log_info("  Skipping device \"{}\": needs descriptor heaps or mutable descriptor types for bindless", fmt_cstr(device_properties.deviceName));
             continue;
         }
         if(!rb_vk_physical_device_swapchain_support(dev, surface, NULL)){
-            DOT_LOG("  Skipping device \"%s\": no swapchain support", device_properties.deviceName);
+            log_info("  Skipping device \"{}\": no swapchain support", fmt_cstr(device_properties.deviceName));
             continue;
         }
 
@@ -568,7 +575,7 @@ rb_vk_pick_best_device(const RB_VK_VulkanConfig *vk_config, VkInstance instance,
 
         u32 queue_count = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(dev, &queue_count, NULL);
-        VkQueueFamilyProperties *queue_properties = PUSH_ARRAY(s.arena, VkQueueFamilyProperties, queue_count);
+        VkQueueFamilyProperties *queue_properties = push_array(s.arena, VkQueueFamilyProperties, queue_count);
         vkGetPhysicalDeviceQueueFamilyProperties(dev, &queue_count, queue_properties);
 
         u32 graphics_idx = U32_MAX;
@@ -597,7 +604,7 @@ rb_vk_pick_best_device(const RB_VK_VulkanConfig *vk_config, VkInstance instance,
             }
         }
         if(graphics_idx == U32_MAX || present_idx == U32_MAX){
-            DOT_LOG("  Skipping device \"%s\": no graphics/present queue family", device_properties.deviceName);
+            log_info("  Skipping device \"{}\": no graphics/present queue family", fmt_cstr(device_properties.deviceName));
             continue;
         }
 
@@ -611,10 +618,10 @@ rb_vk_pick_best_device(const RB_VK_VulkanConfig *vk_config, VkInstance instance,
         if(device_features.geometryShader){
             score += 10;
         }
-        DOT_LOG("  Device \"%s\" suitable; graphics family: %d; present family: %i; score: %i", device_properties.deviceName, graphics_idx, present_idx, score);
+        log_info("  Device \"{}\" suitable; graphics family: {}; present family: {}; score: {}", fmt_cstr(device_properties.deviceName), fmt_uint(graphics_idx), fmt_uint(present_idx), fmt_int(score));
         if(score > best_score){
             best_properties = device_properties;
-            best_device.is_integrated_gpu = is_integrated_gpu;
+            best_device.is_integrated_gpu = cast(b8)is_integrated_gpu;
             best_device.vk_gpu = dev;
             best_device.graphics_queue_idx = graphics_idx;
             best_device.present_queue_idx = present_idx;
@@ -623,12 +630,12 @@ rb_vk_pick_best_device(const RB_VK_VulkanConfig *vk_config, VkInstance instance,
     }
 
     if(best_score < 0){
-        DOT_ERROR("No suitable GPU found");
+        FatalError("No suitable GPU found");
     }
 
-    DOT_LOG("Selected device \"%s\" graphics family: %d; present family: %i; score: %i",
-        best_properties.deviceName, best_device.graphics_queue_idx, best_device.present_queue_idx,
-        best_score);
+    log_info("Selected device \"{}\" graphics family: {}; present family: {}; score: {}",
+        fmt_cstr(best_properties.deviceName), fmt_uint(best_device.graphics_queue_idx), fmt_uint(best_device.present_queue_idx),
+        fmt_int(best_score));
 
     scratch_end(s);
     return best_device;
@@ -641,7 +648,7 @@ internal RB_FormatKind
 rb_vk_format_kind_from_vk_format(VkFormat texture_format)
 {
     partial_switch_begin(texture_format){
-    default: DOT_ERROR("Format not implemented");
+    default: FatalError("Format not implemented");
     case VK_FORMAT_UNDEFINED: return RB_FormatKind_None;
     // 8‑bit formats
     case VK_FORMAT_R8_UNORM             : return RB_FormatKind_R8_Unorm;
@@ -649,29 +656,47 @@ rb_vk_format_kind_from_vk_format(VkFormat texture_format)
     case VK_FORMAT_R8_SRGB              : return RB_FormatKind_R8_Srgb;
 
     case VK_FORMAT_R8G8_UNORM           : return RB_FormatKind_Rg8_Unorm;
+    case VK_FORMAT_R8G8_UINT            : return RB_FormatKind_Rg8_Uint;
     case VK_FORMAT_R8G8_SRGB            : return RB_FormatKind_Rg8_Srgb      ;
     // case VK_FORMAT_R8G8B8_UNORM         : return RB_FormatKind_RGB8_Unorm;
     // case VK_FORMAT_R8G8B8_SRGB          : return RB_FormatKind_RGB8_Srgb;
     case VK_FORMAT_R8G8B8A8_UNORM       : return RB_FormatKind_Rgba8_Unorm;
+    case VK_FORMAT_R8G8B8A8_UINT        : return RB_FormatKind_Rgba8_Uint;
     case VK_FORMAT_R8G8B8A8_SRGB        : return RB_FormatKind_Rgba8_Srgb;
     case VK_FORMAT_B8G8R8A8_UNORM       : return RB_FormatKind_Bgra8_Unorm;
+    case VK_FORMAT_B8G8R8A8_UINT        : return RB_FormatKind_Bgra8_Uint;
     case VK_FORMAT_B8G8R8A8_SRGB        : return RB_FormatKind_Bgra8_Srgb;
     case VK_FORMAT_R4G4B4A4_UNORM_PACK16: return RB_FormatKind_Rgba4_Unorm;
 
     case VK_FORMAT_R5G5B5A1_UNORM_PACK16: return RB_FormatKind_R5g5b5a1_Unorm;
     case VK_FORMAT_R5G6B5_UNORM_PACK16  : return RB_FormatKind_R5g6b5_Unorm ;
+    case VK_FORMAT_A2B10G10R10_UNORM_PACK32: return RB_FormatKind_Rgb10a2_Unorm;
+    // 16 / 32-bit integer and normalized formats
+    case VK_FORMAT_R16_UNORM            : return RB_FormatKind_R16_Unorm;
+    case VK_FORMAT_R16_UINT             : return RB_FormatKind_R16_Uint;
+    case VK_FORMAT_R16G16_UNORM         : return RB_FormatKind_Rg16_Unorm;
+    case VK_FORMAT_R16G16_UINT          : return RB_FormatKind_Rg16_Uint;
+    case VK_FORMAT_R16G16B16A16_UNORM   : return RB_FormatKind_Rgba16_Unorm;
+    case VK_FORMAT_R16G16B16A16_UINT    : return RB_FormatKind_Rgba16_Uint;
+    case VK_FORMAT_R32_UINT             : return RB_FormatKind_R32_Uint;
+    case VK_FORMAT_R32G32_UINT          : return RB_FormatKind_Rg32_Uint;
+    case VK_FORMAT_R32G32B32_UINT       : return RB_FormatKind_Rgb32_Uint;
+    case VK_FORMAT_R32G32B32A32_UINT    : return RB_FormatKind_Rgba32_Uint;
     // HDR / Float formats
     case VK_FORMAT_R16_SFLOAT           : return RB_FormatKind_R16_Float;
     case VK_FORMAT_R16G16_SFLOAT        : return RB_FormatKind_Rg16_Float;
     case VK_FORMAT_R16G16B16A16_SFLOAT  : return RB_FormatKind_Rgba16_Float;
     case VK_FORMAT_R32_SFLOAT           : return RB_FormatKind_R32_Float;
     case VK_FORMAT_R32G32_SFLOAT        : return RB_FormatKind_Rg32_Float;
+    case VK_FORMAT_R32G32B32_SFLOAT     : return RB_FormatKind_Rgb32_Float;
     case VK_FORMAT_R32G32B32A32_SFLOAT  : return RB_FormatKind_Rgba32_Float;
+    case VK_FORMAT_B10G11R11_UFLOAT_PACK32: return RB_FormatKind_Rg11b10_Float;
     // Depth / Stencil formats
     case VK_FORMAT_D16_UNORM            : return RB_FormatKind_D16_Unorm;
     case VK_FORMAT_D24_UNORM_S8_UINT    : return RB_FormatKind_D24_Unorm_S8_Uint;
     case VK_FORMAT_D32_SFLOAT           : return RB_FormatKind_D32_Float;
     case VK_FORMAT_D32_SFLOAT_S8_UINT   : return RB_FormatKind_D32_Float_S8_Uint;
+    case VK_FORMAT_S8_UINT              : return RB_FormatKind_S8_Uint;
     // Block‑compressed formats
     // case VK_FORMAT_BC1_RGBA_UNORM_BLOCK : return RB_FormatKind_BC1;
     // case VK_FORMAT_BC1_RGBA_SRGB_BLOCK  : return RB_FormatKind_BC1_SRGB;
@@ -699,7 +724,7 @@ internal VkFilter
 rb_vk_filter_from_sampler_filter_kind(RB_SamplerFilterKind sampler_filter)
 {
     switch(sampler_filter){
-    default: DOT_ERROR("undefined sampler filter %u", sampler_filter);
+    default: FatalError("undefined sampler filter {}", fmt_uint(sampler_filter));
     case RB_SamplerFilterKind_Nearest: return VK_FILTER_NEAREST;
     case RB_SamplerFilterKind_Linear:  return VK_FILTER_LINEAR;
     case RB_SamplerFilterKind_Cubic:   return VK_FILTER_CUBIC_IMG;
@@ -710,7 +735,7 @@ internal VkBlendOp
 rb_vk_blend_op_from_blend_op_kind(RB_BlendOpKind blend_op)
 {
     switch(blend_op){
-        default: DOT_ERROR("undefined op %u", blend_op);
+        default: FatalError("undefined op {}", fmt_int(blend_op));
         case RB_BlendOpKind_Add:             return VK_BLEND_OP_ADD;
         case RB_BlendOpKind_Subtract:        return VK_BLEND_OP_SUBTRACT;
         case RB_BlendOpKind_ReverseSubtract: return VK_BLEND_OP_REVERSE_SUBTRACT;
@@ -723,7 +748,7 @@ internal VkBlendFactor
 rb_vk_blend_factor_from_blend_factor_kind(RB_BlendFactorKind blend_factor)
 {
     switch(blend_factor){
-    default: DOT_ERROR("undefined blend factor %u", blend_factor);
+    default: FatalError("undefined blend factor {}", fmt_int(blend_factor));
     case RB_BlendFactorKind_Zero:                  return VK_BLEND_FACTOR_ZERO;
     case RB_BlendFactorKind_One:                   return VK_BLEND_FACTOR_ONE;
     case RB_BlendFactorKind_SrcColor:              return VK_BLEND_FACTOR_SRC_COLOR;
@@ -751,7 +776,7 @@ internal VkSamplerMipmapMode
 rb_vk_sampler_mipmap_mode_from_sampler_mipmap_filter_kind(RB_SamplerMipmapFilterKind sample_mipmap_mode)
 {
     switch(sample_mipmap_mode){
-    default: DOT_ERROR("undefined mip map mode %u", sample_mipmap_mode);
+    default: FatalError("undefined mip map mode {}", fmt_uint(sample_mipmap_mode));
     case RB_SamplerMipmapFilterKind_Nearest: return VK_SAMPLER_MIPMAP_MODE_NEAREST;
     case RB_SamplerMipmapFilterKind_Linear:  return VK_SAMPLER_MIPMAP_MODE_LINEAR;
     }
@@ -761,7 +786,7 @@ internal VkSamplerAddressMode
 rb_vk_sampler_address_mode_from_sampler_address_mode_kind(RB_SamplerAddressModeKind address_mode)
 {
     switch(address_mode){
-    default: DOT_ERROR("undefined address mode %u", address_mode);
+    default: FatalError("undefined address mode {}", fmt_uint(address_mode));
     case RB_SamplerAddressModeKind_Repeat:              return VK_SAMPLER_ADDRESS_MODE_REPEAT;
     case RB_SamplerAddressModeKind_MirroredRepeat:      return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
     case RB_SamplerAddressModeKind_ClampToEdge:         return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
@@ -779,8 +804,8 @@ rb_vk_present_mode_from_present_mode_kind(RB_PresentModeKind present_mode)
     case RB_PresentModeKind_Fifo:           return VK_PRESENT_MODE_FIFO_KHR;
     case RB_PresentModeKind_FifoRelaxed:    return VK_PRESENT_MODE_FIFO_RELAXED_KHR;
     // case RB_PresentModeKind_FIFO_Count:
-    default: DOT_WARNING("Unsupported requested present mode %u, defaulting to "
-                  "VK_PRESENT_MODE_FIFO_KHR", present_mode);
+    default: log_warning("Unsupported requested present mode {}, defaulting to "
+                  "VK_PRESENT_MODE_FIFO_KHR", fmt_uint(present_mode));
         return VK_PRESENT_MODE_FIFO_KHR;
     }
 }
@@ -796,7 +821,7 @@ rb_vk_image_type_from_texture_dimension_kind(RB_TextureDimensionKind texture_dim
     case RB_TextureDimensionKind_Cube       : return VK_IMAGE_TYPE_2D;
     case RB_TextureDimensionKind_CubeArray  : return VK_IMAGE_TYPE_2D;
     }
-    DOT_ERROR("Invalid texture dimension");
+    FatalError("Invalid texture dimension");
 }
 
 internal VkImageViewType
@@ -810,7 +835,7 @@ rb_vk_image_view_type_from_texture_dimension_kind(RB_TextureDimensionKind textur
     case RB_TextureDimensionKind_Cube       : return VK_IMAGE_VIEW_TYPE_CUBE;
     case RB_TextureDimensionKind_CubeArray  : return VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
     }
-    DOT_ERROR("Invalid texture dimension kind");
+    FatalError("Invalid texture dimension kind");
 }
 
 internal VkFormat
@@ -877,7 +902,7 @@ rb_vk_format_from_format_kind(RB_FormatKind texture_format)
     case RB_FormatKind_Bc7_Unorm      : return VK_FORMAT_BC7_UNORM_BLOCK;
     case RB_FormatKind_Bc7_Srgb       : return VK_FORMAT_BC7_SRGB_BLOCK;
     }
-    DOT_ERROR("Invalid rn texture format kind");
+    FatalError("Invalid rn texture format kind");
 }
 
 internal VkCullModeFlags
@@ -887,9 +912,9 @@ rb_vk_cull_mode_flags_from_cull_mode_kind(RB_CullModeKind kind)
     case RB_CullModeKind_None:   return VK_CULL_MODE_NONE;
     case RB_CullModeKind_Front:  return VK_CULL_MODE_FRONT_BIT;
     case RB_CullModeKind_Back:   return VK_CULL_MODE_BACK_BIT;
-    case RB_CullModeKind_Always: return VK_CULL_MODE_FRONT_AND_BACK;
+    case RB_CullModeKind_FrontAndBack: return VK_CULL_MODE_FRONT_AND_BACK;
     }
-    DOT_WARNING("Invalid cull mode kind %u, returning VK_CULL_MODE_NONE", kind);
+    log_warning("Invalid cull mode kind {}, returning VK_CULL_MODE_NONE", fmt_uint(kind));
     return VK_CULL_MODE_NONE;
 }
 
@@ -906,7 +931,7 @@ rb_vk_compare_op_from_compare_op_kind(RB_CompareOpKind kind)
     case RB_CompareOpKind_NotEqual:       return VK_COMPARE_OP_NOT_EQUAL;
     case RB_CompareOpKind_GreaterOrEqual: return VK_COMPARE_OP_GREATER_OR_EQUAL;
     }
-    DOT_WARNING("Invalid compare op %u , returning VK_COMPARE_OP_ALWAYS", kind);
+    log_warning("Invalid compare op {} , returning VK_COMPARE_OP_ALWAYS", fmt_int(kind));
     return VK_COMPARE_OP_ALWAYS;
 }
 
@@ -923,7 +948,7 @@ rb_vk_stencil_op_from_stencil_op_kind(RB_StencilOpKind kind)
     case RB_StencilOpKind_IncrementAndWrap:  return VK_STENCIL_OP_INCREMENT_AND_WRAP;
     case RB_StencilOpKind_DecrementAndWrap:  return VK_STENCIL_OP_DECREMENT_AND_WRAP;
     }
-    DOT_WARNING("Invalid stencil op %u, returning VK_STENCIL_OP_KEEP", kind);
+    log_warning("Invalid stencil op {}, returning VK_STENCIL_OP_KEEP", fmt_int(kind));
     return VK_STENCIL_OP_KEEP;
 }
 
@@ -985,7 +1010,7 @@ rb_vk_debug_callback(
 {
     DOT_UNUSED(user_data);
     RB_DebugMessage msg = {
-        .device_kind = RB_DeviceKind_Vk,
+        .backend_kind = RB_BackendKind_Vk,
         .severity    = RB_DebugSeverity_Info,
         .id          = callback_data->messageIdNumber,
         .native      = cast(void*)callback_data,
@@ -997,8 +1022,8 @@ rb_vk_debug_callback(
     if(message_type & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT){  msg.categories |= RB_DebugCategoryBit_Validation; }
     if(message_type & VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT){ msg.categories |= RB_DebugCategoryBit_Performance; }
 
-    if(callback_data->pMessageIdName){  msg.id_name = string8_from_cstring(cast(char*)callback_data->pMessageIdName); }
-    if(callback_data->pMessage){        msg.text = string8_from_cstring(cast(char*)callback_data->pMessage); }
+    if(callback_data->pMessageIdName){  msg.id_name = str8_from_cstring(cast(char*)callback_data->pMessageIdName); }
+    if(callback_data->pMessage){        msg.text = str8_from_cstring(cast(char*)callback_data->pMessage); }
     rb_debug_message_emit(&msg);
     return VK_FALSE;
 }
@@ -1009,7 +1034,7 @@ rb_vk_resource_set_name(VkObjectType type, u64 handle, String8 name)
     if(!RB_VK_DEBUG_UTILS_ENABLE){ return; }
 
     Scratch s = scratch_begin(0,0);
-    String8 tmp = string8_copy(s.arena, name);
+    String8 tmp = str8_copy(s.arena, name);
 
     VkDebugUtilsObjectNameInfoEXT debug_utils_info = {0};
     debug_utils_info.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
@@ -1024,8 +1049,8 @@ rb_vk_resource_set_name(VkObjectType type, u64 handle, String8 name)
 internal void
 rb_vk_assert_outside_suspended_pass(RB_VK_CommandBuffer *cmd)
 {
-    DOT_ASSERT(!cmd->in_render_pass, "Command recorded inside a render pass");
-    DOT_ASSERT(!cmd->ends_suspending, "Command recorded between the segments of a suspended render pass");
+    Assert(!cmd->in_render_pass, "Command recorded inside a render pass");
+    Assert(!cmd->ends_in_suspended_pass, "Command recorded between the segments of a suspended render pass");
     cmd->recorded_outside_pass = true;
 }
 
@@ -1057,11 +1082,11 @@ internal VkImageCreateInfo
 rb_vk_image_create_info_from_texture_desc(RB_TextureDesc *desc)
 {
     b8 is_cube = desc->dimension_kind == RB_TextureDimensionKind_Cube || desc->dimension_kind == RB_TextureDimensionKind_CubeArray;
-    DOT_ASSERT(desc->array_layers >= 1, "Texture '%S' needs array_layers >= 1", desc->debug_name);
-    DOT_ASSERT(desc->dimension_kind != RB_TextureDimensionKind_Cube || desc->array_layers == 6, "Cube texture '%S' needs array_layers == 6", desc->debug_name);
-    DOT_ASSERT(!is_cube || desc->array_layers % 6 == 0, "Cube array texture '%S' needs array_layers to be a multiple of 6", desc->debug_name);
-    DOT_ASSERT(!is_cube || desc->width == desc->height, "Cube texture '%S' needs square faces", desc->debug_name);
-    DOT_ASSERT(desc->dimension_kind != RB_TextureDimensionKind_3D || desc->array_layers == 1, "3D texture '%S' can't have array layers", desc->debug_name);
+    Assert(desc->array_layers >= 1, "Texture '{}' needs array_layers >= 1", fmt_str8(desc->debug_name));
+    Assert(desc->dimension_kind != RB_TextureDimensionKind_Cube || desc->array_layers == 6, "Cube texture '{}' needs array_layers == 6", fmt_str8(desc->debug_name));
+    Assert(!is_cube || desc->array_layers % 6 == 0, "Cube array texture '{}' needs array_layers to be a multiple of 6", fmt_str8(desc->debug_name));
+    Assert(!is_cube || desc->width == desc->height, "Cube texture '{}' needs square faces", fmt_str8(desc->debug_name));
+    Assert(desc->dimension_kind != RB_TextureDimensionKind_3D || desc->array_layers == 1, "3D texture '{}' can't have array layers", fmt_str8(desc->debug_name));
 
     VkImageCreateInfo info = {0};
     info.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -1080,16 +1105,17 @@ rb_vk_image_create_info_from_texture_desc(RB_TextureDesc *desc)
 }
 
 internal RB_Texture
-rb_vk_texture_create(RB_CommandBuffer cmd_h, RB_TextureDesc *desc, RB_TextureHeap heap, i64 offset)
+rb_vk_texture_create(RB_TextureDesc *desc, RB_TextureHeap heap, i64 offset)
 {
-    RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
-    DOT_ASSERT(desc, "Missing texture desc");
+    Assert(desc, "Missing texture desc");
 
-    RB_VK_Texture *texture = SLL_STACK_POP(rb_vk_g_ctx->texture_free);
-    if(!texture){
-        texture = PUSH_STRUCT_NO_ZERO(rb_vk_g_ctx->permanent_arena, RB_VK_Texture);
+    RB_VK_Texture *texture = NULL;
+    MUTEX_SCOPE(rb_vk_g_ctx->texture_mutex){
+        texture = SLL_STACK_POP_Z(rb_vk_g_ctx->texture_free);
+        if(!texture){
+            texture = push_struct_no_zero(rb_vk_g_ctx->permanent_arena, RB_VK_Texture);
+        }
     }
-    MEMORY_ZERO_STRUCT(texture);
     VkImageCreateInfo image_create_info = rb_vk_image_create_info_from_texture_desc(desc);
     texture->vk_extent3d        = image_create_info.extent;
     texture->mip_levels         = desc->mip_levels;
@@ -1103,7 +1129,8 @@ rb_vk_texture_create(RB_CommandBuffer cmd_h, RB_TextureDesc *desc, RB_TextureHea
     VkDevice vk_device = rb_vk_g_ctx->device.vk_device;
     RB_VK_CHECK(vkCreateImage(vk_device, &image_create_info, NULL, &texture->vk_image));
 
-    if(RB_HANDLE_VALID(heap)){
+    b32 placed_in_heap = RB_HANDLE_VALID(heap);
+    if(placed_in_heap){
         RB_VK_CHECK(vkBindImageMemory(vk_device, texture->vk_image, RB_HANDLE_UNPACK(RB_VK_TextureHeap, heap), cast(u64)offset));
         texture->vk_memory = VK_NULL_HANDLE;
     }else{
@@ -1133,16 +1160,53 @@ rb_vk_texture_create(RB_CommandBuffer cmd_h, RB_TextureDesc *desc, RB_TextureHea
         &texture->vk_image_view));
     rb_vk_resource_set_name(VK_OBJECT_TYPE_IMAGE_VIEW, cast(u64)texture->vk_image_view, desc->debug_name);
 
-    rb_vk_assert_outside_suspended_pass(cmd);
-    rb_vk_image_transition(cmd->vk_cmd, texture->vk_image, texture->vk_aspect, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
     RB_Texture h = RB_HANDLE_PACK(RB_Texture, texture);
     return(h);
+}
+
+internal void
+rb_vk_texture_initialize(RB_CommandBuffer cmd_h, RB_Texture *textures, u32 texture_count)
+{
+    if(!texture_count){
+        return;
+    }
+    RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
+    rb_vk_assert_outside_suspended_pass(cmd);
+    Scratch s = scratch_begin(0,0);
+    VkImageMemoryBarrier2 *barriers = push_array(s.arena, VkImageMemoryBarrier2, texture_count);
+    for(u32 i = 0; i < texture_count; ++i){
+        RB_VK_Texture *texture = RB_HANDLE_UNPACK(RB_VK_Texture*, textures[i]);
+        barriers[i] = (VkImageMemoryBarrier2){
+            .sType            = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+            .srcStageMask     = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+            .srcAccessMask    = VK_ACCESS_2_MEMORY_WRITE_BIT,
+            .dstStageMask     = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+            .dstAccessMask    = VK_ACCESS_2_MEMORY_WRITE_BIT | VK_ACCESS_2_MEMORY_READ_BIT,
+            .oldLayout        = VK_IMAGE_LAYOUT_UNDEFINED,
+            .newLayout        = VK_IMAGE_LAYOUT_GENERAL,
+            .image            = texture->vk_image,
+            .subresourceRange = (VkImageSubresourceRange){
+                .aspectMask     = texture->vk_aspect,
+                .baseMipLevel   = 0,
+                .levelCount     = VK_REMAINING_MIP_LEVELS,
+                .baseArrayLayer = 0,
+                .layerCount     = VK_REMAINING_ARRAY_LAYERS,
+            },
+        };
+    }
+    VkDependencyInfo dep_info = {
+        .sType                   = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        .imageMemoryBarrierCount = texture_count,
+        .pImageMemoryBarriers    = barriers,
+    };
+    vkCmdPipelineBarrier2(cmd->vk_cmd, &dep_info);
+    scratch_end(s);
 }
 
 internal RB_VK_DescriptorHeapLayout
 rb_vk_descriptor_heap_layout(RB_MemoryKind kind)
 {
-    VkPhysicalDeviceDescriptorHeapPropertiesEXT *p = &rb_vk_g_ctx->bindless.heap_properties;
+    VkPhysicalDeviceDescriptorHeapPropertiesEXT *p = &rb_vk_g_ctx->bindless_info.heap_properties;
     RB_VK_DescriptorHeapLayout layout = {0};
     if(kind == RB_MemoryKind_TextureDescriptorHeap){
         layout.descriptor_size    = p->imageDescriptorSize;
@@ -1150,7 +1214,7 @@ rb_vk_descriptor_heap_layout(RB_MemoryKind kind)
         layout.reserved_size      = p->minResourceHeapReservedRange;
         layout.heap_alignment     = p->resourceHeapAlignment;
     }else{
-        DOT_ASSERT(kind == RB_MemoryKind_SamplerDescriptorHeap, "Not a descriptor heap kind (%d)", kind);
+        Assert(kind == RB_MemoryKind_SamplerDescriptorHeap, "Not a descriptor heap kind ({})", fmt_int(kind));
         layout.descriptor_size    = p->samplerDescriptorSize;
         layout.reserved_alignment = p->samplerDescriptorAlignment;
         layout.reserved_size      = p->minSamplerHeapReservedRange;
@@ -1163,10 +1227,12 @@ internal VkHostAddressRangeEXT
 rb_vk_descriptor_heap_slot(RB_GpuHeap heap_h, RB_MemoryKind memory_kind, u32 index)
 {
     RB_VK_GpuHeap *heap = RB_HANDLE_UNPACK(RB_VK_GpuHeap*, heap_h);
-    DOT_ASSERT(heap && heap->memory_kind == memory_kind, "Descriptor written into a heap of the wrong memory kind");
+    Assert(heap && heap->memory_kind == memory_kind, "Descriptor written into a heap of the wrong memory kind");
+
     u64 descriptor_size = rb_vk_descriptor_heap_layout(memory_kind).descriptor_size;
     u64 offset = cast(u64) index * descriptor_size;
-    DOT_ASSERT(offset + descriptor_size <= cast(u64) heap->size, "Descriptor index %u out of range", index);
+    Assert(offset + descriptor_size <= cast(u64) heap->size, "Descriptor index {} out of range", fmt_uint(index));
+
     VkHostAddressRangeEXT range = {0};
     range.address = cast(u8*) heap->memory.cpu_base + offset;
     range.size    = descriptor_size;
@@ -1218,7 +1284,7 @@ rb_vk_descriptor_set_layout_single(u32 binding, VkDescriptorType type, u32 max_c
 internal void
 rb_vk_descriptor_set_layout_create(void)
 {
-    RB_VK_DescriptorSetLayout *layout = &rb_vk_g_ctx->bindless.descriptor_set_layout;
+    RB_VK_DescriptorSetLayout *layout = &rb_vk_g_ctx->bindless_info.descriptor_set_layout;
     RB_BindlessLayout *bindless = &rb_vk_g_ctx->desc.bindless_layout;
     VkDevice vk_device = rb_vk_g_ctx->device.vk_device;
 
@@ -1249,7 +1315,7 @@ rb_vk_descriptor_set_layout_create(void)
 
     VkPipelineLayoutCreateInfo pipeline_layout_info = {0};
     pipeline_layout_info.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pipeline_layout_info.setLayoutCount         = DOT_ARRAY_COUNT(set_layouts);
+    pipeline_layout_info.setLayoutCount         = ArrayCount(set_layouts);
     pipeline_layout_info.pSetLayouts            = set_layouts;
     pipeline_layout_info.pushConstantRangeCount = 1;
     pipeline_layout_info.pPushConstantRanges    = &push_range;
@@ -1259,7 +1325,7 @@ rb_vk_descriptor_set_layout_create(void)
 internal void
 rb_vk_descriptor_set_layout_destroy(void)
 {
-    RB_VK_DescriptorSetLayout *layout = &rb_vk_g_ctx->bindless.descriptor_set_layout;
+    RB_VK_DescriptorSetLayout *layout = &rb_vk_g_ctx->bindless_info.descriptor_set_layout;
     VkDevice vk_device = rb_vk_g_ctx->device.vk_device;
     vkDestroyPipelineLayout(vk_device, layout->vk_pipeline_layout, NULL);
     vkDestroyDescriptorSetLayout(vk_device, layout->vk_texture_set_layout, NULL);
@@ -1269,15 +1335,15 @@ rb_vk_descriptor_set_layout_destroy(void)
 internal void
 rb_vk_descriptor_set_heap_create(RB_VK_GpuHeap *heap)
 {
-    RB_VK_DescriptorSetLayout *layout = &rb_vk_g_ctx->bindless.descriptor_set_layout;
+    RB_VK_DescriptorSetLayout *layout = &rb_vk_g_ctx->bindless_info.descriptor_set_layout;
     VkDevice vk_device = rb_vk_g_ctx->device.vk_device;
     b32 textures  = heap->memory_kind == RB_MemoryKind_TextureDescriptorHeap;
     u32 max_count = textures ? layout->texture_max : layout->sampler_max;
-    DOT_ASSERT(heap->size > 0 && heap->size <= cast(i64) max_count, "Descriptor heap of %" PRId64 " slots exceeds the device's %u", heap->size, max_count);
+    Assert(heap->size > 0 && heap->size <= cast(i64) max_count, "Descriptor heap of {} slots exceeds the device's {}", fmt_int(heap->size), fmt_uint(max_count));
     u32 count = cast(u32) heap->size;
 
     if(!textures){
-        heap->descriptor_set.vk_samplers = PUSH_ARRAY(rb_vk_g_ctx->permanent_arena, VkSampler, cast(u64) count);
+        heap->descriptor_set.vk_samplers = push_array(rb_vk_g_ctx->permanent_arena, VkSampler, cast(u64) count);
     }
 
     VkMutableDescriptorTypeCreateInfoEXT mutable_info = rb_vk_texture_mutable_info();
@@ -1330,7 +1396,7 @@ rb_vk_descriptor_set_bind(RB_VK_CommandBuffer *cmd, RB_VK_GpuHeap *heap, u32 set
     VkBindDescriptorSetsInfo bind_info = {0};
     bind_info.sType              = VK_STRUCTURE_TYPE_BIND_DESCRIPTOR_SETS_INFO;
     bind_info.stageFlags         = VK_SHADER_STAGE_ALL;
-    bind_info.layout             = rb_vk_g_ctx->bindless.descriptor_set_layout.vk_pipeline_layout;
+    bind_info.layout             = rb_vk_g_ctx->bindless_info.descriptor_set_layout.vk_pipeline_layout;
     bind_info.firstSet           = set_index;
     bind_info.descriptorSetCount = 1;
     bind_info.pDescriptorSets    = &heap->descriptor_set.vk_set;
@@ -1363,8 +1429,8 @@ internal void
 rb_vk_descriptor_set_texture_write(RB_GpuHeap heap_h, u32 index, RB_VK_Texture *texture, b32 storage)
 {
     RB_VK_GpuHeap *heap = RB_HANDLE_UNPACK(RB_VK_GpuHeap*, heap_h);
-    DOT_ASSERT(heap && heap->memory_kind == RB_MemoryKind_TextureDescriptorHeap, "Descriptor written into a heap of the wrong memory kind");
-    DOT_ASSERT(index < cast(u64) heap->size, "Descriptor index %u out of range", index);
+    Assert(heap && heap->memory_kind == RB_MemoryKind_TextureDescriptorHeap, "Descriptor written into a heap of the wrong memory kind");
+    Assert(index < cast(u64) heap->size, "Descriptor index {} out of range", fmt_uint(index));
 
     VkDescriptorImageInfo image_info = {0};
     image_info.imageView   = texture->vk_image_view;
@@ -1385,9 +1451,9 @@ internal void
 rb_vk_descriptor_set_sampler_write(RB_GpuHeap heap_h, u32 index, RB_SamplerDesc *desc, VkSamplerCreateInfo *sampler_info)
 {
     RB_VK_GpuHeap *heap = RB_HANDLE_UNPACK(RB_VK_GpuHeap*, heap_h);
-    DOT_ASSERT(heap && heap->memory_kind == RB_MemoryKind_SamplerDescriptorHeap, "Descriptor written into a heap of the wrong memory kind");
-    DOT_ASSERT(index < cast(u64) heap->size, "Descriptor index %u out of range", index);
-    DOT_ASSERT(heap->descriptor_set.vk_samplers[index] == VK_NULL_HANDLE, "Sampler slot %u already written", index);
+    Assert(heap && heap->memory_kind == RB_MemoryKind_SamplerDescriptorHeap, "Descriptor written into a heap of the wrong memory kind");
+    Assert(index < cast(u64) heap->size, "Descriptor index {} out of range", fmt_uint(index));
+    Assert(heap->descriptor_set.vk_samplers[index] == VK_NULL_HANDLE, "Sampler slot {} already written", fmt_uint(index));
 
     RB_VK_CHECK(vkCreateSampler(rb_vk_g_ctx->device.vk_device, sampler_info, NULL, &heap->descriptor_set.vk_samplers[index]));
     rb_vk_resource_set_name(VK_OBJECT_TYPE_SAMPLER, cast(u64)heap->descriptor_set.vk_samplers[index], desc->debug_name);
@@ -1411,9 +1477,9 @@ rb_vk_texture_descriptor_write(RB_GpuHeap heap, u32 index, RB_Texture texture_h,
 {
     RB_VK_Texture *texture = RB_HANDLE_UNPACK(RB_VK_Texture*, texture_h);
     b32 storage = kind == RB_TextureDescriptorKind_Storage;
-    DOT_ASSERT(!storage || (texture->vk_usage & VK_IMAGE_USAGE_STORAGE_BIT), "Texture '%s' needs RB_TextureUsageBit_Compute to be a storage texture", texture->debug_name.buff);
+    Assert(!storage || (texture->vk_usage & VK_IMAGE_USAGE_STORAGE_BIT), "Texture '{}' needs RB_TextureUsageBit_Compute to be a storage texture", fmt_cstr(texture->debug_name.buff));
 
-    if(!rb_vk_g_ctx->device.descriptor_heap){
+    if(!rb_vk_g_ctx->device.has_descriptor_heap){
         rb_vk_descriptor_set_texture_write(heap, index, texture, storage);
         return;
     }
@@ -1448,12 +1514,12 @@ rb_vk_sampler_descriptor_write(RB_GpuHeap heap, u32 index, RB_SamplerDesc *desc)
     sampler_info.addressModeW = rb_vk_sampler_address_mode_from_sampler_address_mode_kind(desc->address_mode_w);
     sampler_info.borderColor  = VK_BORDER_COLOR_INT_OPAQUE_WHITE;
     sampler_info.maxLod       = VK_LOD_CLAMP_NONE;
-    if(desc->max_anisotropy > 1.0f && rb_vk_g_ctx->device.sampler_anisotropy){
+    if(desc->max_anisotropy > 1.0f && rb_vk_g_ctx->device.has_sampler_anisotropy){
         sampler_info.anisotropyEnable = VK_TRUE;
         sampler_info.maxAnisotropy    = DOT_MIN(desc->max_anisotropy, rb_vk_g_ctx->device.device_properties->limits.maxSamplerAnisotropy);
     }
 
-    if(!rb_vk_g_ctx->device.descriptor_heap){
+    if(!rb_vk_g_ctx->device.has_descriptor_heap){
         rb_vk_descriptor_set_sampler_write(heap, index, desc, &sampler_info);
         return;
     }
@@ -1466,7 +1532,7 @@ internal VkBindHeapInfoEXT
 rb_vk_descriptor_heap_bind_info(RB_GpuHeap heap_h, RB_MemoryKind memory_kind)
 {
     RB_VK_GpuHeap *heap = RB_HANDLE_UNPACK(RB_VK_GpuHeap*, heap_h);
-    DOT_ASSERT(heap && heap->memory_kind == memory_kind, "Bound a heap of the wrong memory kind as a descriptor heap");
+    Assert(heap && heap->memory_kind == memory_kind, "Bound a heap of the wrong memory kind as a descriptor heap");
     RB_VK_DescriptorHeapLayout layout = rb_vk_descriptor_heap_layout(memory_kind);
     u64 reserved_offset = ALIGN_POW2(cast(u64) heap->size, layout.reserved_alignment);
 
@@ -1483,11 +1549,11 @@ internal void
 rb_vk_descriptor_heaps_set(RB_CommandBuffer cmd_h, RB_GpuHeap texture_heap_h, RB_GpuHeap sampler_heap_h)
 {
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
-    if(!rb_vk_g_ctx->device.descriptor_heap){
+    if(!rb_vk_g_ctx->device.has_descriptor_heap){
         RB_VK_GpuHeap *texture_heap = RB_HANDLE_UNPACK(RB_VK_GpuHeap*, texture_heap_h);
         RB_VK_GpuHeap *sampler_heap = RB_HANDLE_UNPACK(RB_VK_GpuHeap*, sampler_heap_h);
-        DOT_ASSERT(texture_heap && texture_heap->memory_kind == RB_MemoryKind_TextureDescriptorHeap, "Bound a heap of the wrong memory kind as the texture descriptor heap");
-        DOT_ASSERT(sampler_heap && sampler_heap->memory_kind == RB_MemoryKind_SamplerDescriptorHeap, "Bound a heap of the wrong memory kind as the sampler descriptor heap");
+        Assert(texture_heap && texture_heap->memory_kind == RB_MemoryKind_TextureDescriptorHeap, "Bound a heap of the wrong memory kind as the texture descriptor heap");
+        Assert(sampler_heap && sampler_heap->memory_kind == RB_MemoryKind_SamplerDescriptorHeap, "Bound a heap of the wrong memory kind as the sampler descriptor heap");
         rb_vk_descriptor_set_bind(cmd, texture_heap, rb_vk_g_ctx->desc.bindless_layout.texture_set);
         rb_vk_descriptor_set_bind(cmd, sampler_heap, rb_vk_g_ctx->desc.bindless_layout.sampler_set);
         return;
@@ -1511,14 +1577,13 @@ rb_vk_shader_module_create(String8 spirv)
     return(module);
 }
 
-internal RB_VK_Pipeline *
-rb_vk_pipeline_alloc(void)
+internal RB_VK_PSO *
+rb_vk_pso_alloc(void)
 {
-    RB_VK_Pipeline *pipeline = SLL_STACK_POP(rb_vk_g_ctx->pipeline_free);
+    RB_VK_PSO *pipeline = SLL_STACK_POP_Z(rb_vk_g_ctx->pso_free);
     if(!pipeline){
-        pipeline = PUSH_STRUCT_NO_ZERO(rb_vk_g_ctx->permanent_arena, RB_VK_Pipeline);
+        pipeline = push_struct_no_zero(rb_vk_g_ctx->permanent_arena, RB_VK_PSO);
     }
-    MEMORY_ZERO_STRUCT(pipeline);
     return(pipeline);
 }
 
@@ -1526,7 +1591,7 @@ internal VkPipelineCreateFlags2
 rb_vk_pipeline_create_flags(void)
 {
     VkPipelineCreateFlags2 flags = 0;
-    if(rb_vk_g_ctx->device.descriptor_heap){
+    if(rb_vk_g_ctx->device.has_descriptor_heap){
         flags |= VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
     }
     return(flags);
@@ -1536,8 +1601,8 @@ internal VkPipelineLayout
 rb_vk_pipeline_layout(void)
 {
     VkPipelineLayout layout = VK_NULL_HANDLE;
-    if(!rb_vk_g_ctx->device.descriptor_heap){
-        layout = rb_vk_g_ctx->bindless.descriptor_set_layout.vk_pipeline_layout;
+    if(!rb_vk_g_ctx->device.has_descriptor_heap){
+        layout = rb_vk_g_ctx->bindless_info.descriptor_set_layout.vk_pipeline_layout;
     }
     return(layout);
 }
@@ -1551,7 +1616,7 @@ rb_vk_pipeline_raster_create(VkPipelineShaderStageCreateInfo *stages, u32 stage_
         color_formats[color_target_count] = rb_vk_format_from_format_kind(desc->color_targets[color_target_count].format);
     }
     b32 has_depth_or_stencil = desc->depth_format != RB_FormatKind_None || desc->stencil_format != RB_FormatKind_None;
-    DOT_ASSERT(color_target_count > 0 || has_depth_or_stencil, "Must provide a color target or a depth/stencil format");
+    Assert(color_target_count > 0 || has_depth_or_stencil, "Must provide a color target or a depth/stencil format");
 
     VkFormat depth_format = desc->depth_format == RB_FormatKind_None
         ? VK_FORMAT_UNDEFINED : rb_vk_format_from_format_kind(desc->depth_format);
@@ -1629,7 +1694,7 @@ rb_vk_pipeline_raster_create(VkPipelineShaderStageCreateInfo *stages, u32 stage_
     viewport_state.viewportCount = 1;
     viewport_state.scissorCount  = 1;
 
-    VkDynamicState dyn_states[10];
+    VkDynamicState dyn_states[10] = {0};
     u32 dyn_state_count = 0;
     dyn_states[dyn_state_count++] = VK_DYNAMIC_STATE_VIEWPORT;
     dyn_states[dyn_state_count++] = VK_DYNAMIC_STATE_SCISSOR;
@@ -1642,7 +1707,9 @@ rb_vk_pipeline_raster_create(VkPipelineShaderStageCreateInfo *stages, u32 stage_
         dyn_states[dyn_state_count++] = VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK;
         dyn_states[dyn_state_count++] = VK_DYNAMIC_STATE_STENCIL_WRITE_MASK;
         dyn_states[dyn_state_count++] = VK_DYNAMIC_STATE_STENCIL_REFERENCE;
+        Assert(dyn_state_count <= ArrayCount(dyn_states));
     }
+
     VkPipelineDynamicStateCreateInfo dyn_state = {0};
     dyn_state.sType             = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
     dyn_state.dynamicStateCount = dyn_state_count;
@@ -1685,10 +1752,10 @@ rb_vk_shader_stage_info(VkShaderStageFlagBits stage, VkShaderModule module)
     return(info);
 }
 
-internal RB_Pipeline
-rb_vk_pipeline_graphics_create(String8 vs_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc)
+internal RB_PSO
+rb_vk_pso_graphics_create(String8 vs_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc)
 {
-    RB_VK_Pipeline *pipeline = rb_vk_pipeline_alloc();
+    RB_VK_PSO *pipeline = rb_vk_pso_alloc();
     pipeline->vk_bind_point = VK_PIPELINE_BIND_POINT_GRAPHICS;
 
     VkShaderModule modules[2] = {0};
@@ -1706,15 +1773,15 @@ rb_vk_pipeline_graphics_create(String8 vs_spirv, String8 fs_spirv, RB_PSOGraphic
     for(u32 i = 0; i < stage_count; ++i){
         vkDestroyShaderModule(rb_vk_g_ctx->device.vk_device, modules[i], NULL);
     }
-    RB_Pipeline h = RB_HANDLE_PACK(RB_Pipeline, pipeline);
+    RB_PSO h = RB_HANDLE_PACK(RB_PSO, pipeline);
     return(h);
 }
 
-internal RB_Pipeline
-rb_vk_pipeline_mesh_create(String8 ts_spirv, String8 ms_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc)
+internal RB_PSO
+rb_vk_pso_mesh_create(String8 ts_spirv, String8 ms_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc)
 {
-    DOT_ASSERT(rb_vk_g_ctx->device.mesh_shaders, "Mesh pipelines need VK_EXT_mesh_shader, which this GPU doesn't expose");
-    RB_VK_Pipeline *pipeline = rb_vk_pipeline_alloc();
+    Assert(rb_vk_g_ctx->device.has_mesh_shaders, "Mesh pipelines need VK_EXT_mesh_shader, which this GPU doesn't expose");
+    RB_VK_PSO *pipeline = rb_vk_pso_alloc();
     pipeline->vk_bind_point = VK_PIPELINE_BIND_POINT_GRAPHICS;
 
     VkShaderModule modules[3] = {0};
@@ -1736,14 +1803,14 @@ rb_vk_pipeline_mesh_create(String8 ts_spirv, String8 ms_spirv, String8 fs_spirv,
     for(u32 i = 0; i < stage_count; ++i){
         vkDestroyShaderModule(rb_vk_g_ctx->device.vk_device, modules[i], NULL);
     }
-    RB_Pipeline h = RB_HANDLE_PACK(RB_Pipeline, pipeline);
+    RB_PSO h = RB_HANDLE_PACK(RB_PSO, pipeline);
     return(h);
 }
 
-internal RB_Pipeline
-rb_vk_pipeline_compute_create(String8 cs_spirv)
+internal RB_PSO
+rb_vk_pso_compute_create(String8 cs_spirv)
 {
-    RB_VK_Pipeline *pipeline = rb_vk_pipeline_alloc();
+    RB_VK_PSO *pipeline = rb_vk_pso_alloc();
     pipeline->vk_bind_point = VK_PIPELINE_BIND_POINT_COMPUTE;
 
     VkShaderModule module = rb_vk_shader_module_create(cs_spirv);
@@ -1758,17 +1825,17 @@ rb_vk_pipeline_compute_create(String8 cs_spirv)
     pipeline_info.stage  = rb_vk_shader_stage_info(VK_SHADER_STAGE_COMPUTE_BIT, module);
     RB_VK_CHECK(vkCreateComputePipelines(rb_vk_g_ctx->device.vk_device, VK_NULL_HANDLE, 1, &pipeline_info, NULL, &pipeline->vk_pipeline));
     vkDestroyShaderModule(rb_vk_g_ctx->device.vk_device, module, NULL);
-    RB_Pipeline h = RB_HANDLE_PACK(RB_Pipeline, pipeline);
+    RB_PSO h = RB_HANDLE_PACK(RB_PSO, pipeline);
     return(h);
 }
 
 internal void
-rb_vk_pipeline_destroy(RB_Pipeline handle)
+rb_vk_pso_destroy(RB_PSO handle)
 {
-    RB_VK_Pipeline *pipeline = RB_HANDLE_UNPACK(RB_VK_Pipeline*, handle);
+    RB_VK_PSO *pipeline = RB_HANDLE_UNPACK(RB_VK_PSO*, handle);
     if(!pipeline){ return; }
     vkDestroyPipeline(rb_vk_g_ctx->device.vk_device, pipeline->vk_pipeline, NULL);
-    SLL_STACK_PUSH(rb_vk_g_ctx->pipeline_free, pipeline);
+    SLL_STACK_PUSH(rb_vk_g_ctx->pso_free, pipeline);
 }
 
 internal void
@@ -1784,7 +1851,9 @@ rb_vk_texture_destroy(RB_Texture handle)
     if(texture->vk_memory != VK_NULL_HANDLE){
         vkFreeMemory(device, texture->vk_memory, NULL);
     }
-    SLL_STACK_PUSH(rb_vk_g_ctx->texture_free, texture);
+    MUTEX_SCOPE(rb_vk_g_ctx->texture_mutex){
+        SLL_STACK_PUSH(rb_vk_g_ctx->texture_free, texture);
+    }
 }
 
 internal void
@@ -1809,7 +1878,7 @@ rb_vk_swapchain_create(void)
     RB_VK_SwapchainDetails details = {
         .preferred_format = rb_vk_format_from_format_kind(rb_vk_g_ctx->desc.swapchain_format),
         .preferred_present_mode = rb_vk_present_mode_from_present_mode_kind(rb_vk_g_ctx->desc.present_mode),
-        .frame_buffer_size = rb_vk_g_ctx->drawable_extent_requested,
+        .requested_extent = rb_vk_g_ctx->swapchain_extent_requested,
     };
     rb_vk_physical_device_swapchain_support(rb_vk_g_ctx->device.vk_gpu, rb_vk_g_ctx->surface, &details);
 
@@ -1817,7 +1886,8 @@ rb_vk_swapchain_create(void)
     swapchain->image_format = details.best_surface_format.format;
 
     // (jd) NOTE: Window minimized/zero-sized; keep the old swapchain around, we'll retry next frame
-    if(swapchain->extent.width > 0 || swapchain->extent.height > 0){
+    b32 surface_has_area = swapchain->extent.width > 0 && swapchain->extent.height > 0;
+    if(surface_has_area){
         VkSwapchainCreateInfoKHR swapchain_create_info = {0};
         swapchain_create_info.sType            = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
         swapchain_create_info.surface          = rb_vk_g_ctx->surface;
@@ -1835,26 +1905,26 @@ rb_vk_swapchain_create(void)
         swapchain_create_info.oldSwapchain     = old_swapchain;
 
         if(rb_vk_g_ctx->device.graphics_queue_idx != rb_vk_g_ctx->device.present_queue_idx){
-            DOT_ERROR("Different present and graphics queues unsupported");
+            FatalError("Different present and graphics queues unsupported");
             // u32 queues[] = {rb_vk_g_ctx->device.graphics_queue_idx, rb_vk_g_ctx->device.present_queue_idx};
             // swapchain_create_info.imageSharingMode = VK_SHARING_MODE_CONCURRENT;
             // swapchain_create_info.pQueueFamilyIndices = queues;
-            // swapchain_create_info.queueFamilyIndexCount = DOT_ARRAY_COUNT(queues);
+            // swapchain_create_info.queueFamilyIndexCount = ArrayCount(queues);
         }
         RB_VK_CHECK(vkCreateSwapchainKHR(device, &swapchain_create_info, NULL, &swapchain->swapchain));
 
         if(old_swapchain != VK_NULL_HANDLE){
             rb_vk_swapchain_images_destroy();
             vkDestroySwapchainKHR(device, old_swapchain, NULL);
-            ARENA_RESET(rb_vk_g_ctx->swapchain_arena);
+            arena_reset(rb_vk_g_ctx->swapchain_arena);
         }
 
         //  --- Create Image Datas ---
         // (jd) NOTE: Since vk expects a VkImage array we need to s alloc this and copy it over
         vkGetSwapchainImagesKHR(device, swapchain->swapchain, &swapchain->swapchain_image_count, NULL);
-        VkImage *vk_swapchain_images    = PUSH_ARRAY(s.arena, VkImage, swapchain->swapchain_image_count);
-        swapchain->swapchain_images     = PUSH_ARRAY(rb_vk_g_ctx->swapchain_arena, RB_VK_SwapchainImage, swapchain->swapchain_image_count);
-        swapchain->render_views         = PUSH_ARRAY(rb_vk_g_ctx->swapchain_arena, RB_VK_RenderView, swapchain->swapchain_image_count);
+        VkImage *vk_swapchain_images    = push_array(s.arena, VkImage, swapchain->swapchain_image_count);
+        swapchain->swapchain_images     = push_array(rb_vk_g_ctx->swapchain_arena, RB_VK_SwapchainImage, swapchain->swapchain_image_count);
+        swapchain->render_views         = push_array(rb_vk_g_ctx->swapchain_arena, RB_VK_RenderView, swapchain->swapchain_image_count);
         vkGetSwapchainImagesKHR(device, swapchain->swapchain, &swapchain->swapchain_image_count, vk_swapchain_images);
 
         RB_VK_SwapchainImage *swapchain_images = swapchain->swapchain_images;
@@ -1901,7 +1971,7 @@ internal void
 rb_vk_present_contexts_wait(void)
 {
     for(u32 i = 0; i < rb_vk_g_ctx->present_context_count; ++i){
-        RB_VK_CHECK(vkWaitForFences(rb_vk_g_ctx->device.vk_device, 1, &rb_vk_g_ctx->present_contexts[i].presented, VK_TRUE, U64_MAX));
+        RB_VK_CHECK(vkWaitForFences(rb_vk_g_ctx->device.vk_device, 1, &rb_vk_g_ctx->present_contexts[i].present_fence, VK_TRUE, U64_MAX));
     }
 }
 
@@ -1921,7 +1991,7 @@ rb_vk_surface_extent(void)
     if(caps.currentExtent.width != U32_MAX){
         return(caps.currentExtent);
     }
-    i32x2 requested = rb_vk_g_ctx->drawable_extent_requested;
+    i32x2 requested = rb_vk_g_ctx->swapchain_extent_requested;
     if(requested.x <= 0 || requested.y <= 0){
         return((VkExtent2D){0});
     }
@@ -1946,7 +2016,7 @@ rb_vk_surface_extension_name(OS_WindowSystemKind kind)
     case OS_WindowSystemKind_Wayland: return(VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME);
 #endif
     }partial_switch_end;
-    DOT_ERROR("No Vulkan surface support for window system %u", kind);
+    FatalError("No Vulkan surface support for window system {}", fmt_int(kind));
 }
 
 internal VkResult
@@ -1982,52 +2052,53 @@ rb_vk_surface_create(OS_NativeWindow window, VkSurfaceKHR *surface)
     }
 #endif
     }partial_switch_end;
-    DOT_ERROR("No Vulkan surface support for window system %u", window.kind);
+    FatalError("No Vulkan surface support for window system {}", fmt_int(window.kind));
 }
 
 internal void
-rb_vk_drawable_extent_set(i32x2 extent)
+rb_vk_swapchain_extent_set(i32x2 extent)
 {
-    rb_vk_g_ctx->drawable_extent_requested = extent;
+    rb_vk_g_ctx->swapchain_extent_requested = extent;
 }
 
 internal void
 rb_vk_init(Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc)
 {
     Scratch s = scratch_begin(0,0);
-    Arena *backend_arena = ARENA_CREATE(
+    Arena *backend_arena = arena_create(
         .parent = arena,
         .reserve_size = desc->permanent_memory_size);
 
-    rb_vk_g_ctx = PUSH_STRUCT(backend_arena, RB_VK_BackendCtx);
+    rb_vk_g_ctx = push_struct(backend_arena, RB_VK_BackendCtx);
     rb_vk_g_ctx->permanent_arena = backend_arena;
+    rb_vk_g_ctx->texture_mutex   = mutex_alloc();
     rb_vk_g_ctx->native_window = window;
     rb_vk_g_ctx->desc = *desc;
     if(desc->bindless_layout.texture_set == desc->bindless_layout.sampler_set){
-        DOT_ERROR("RB_DeviceDesc.bindless_layout texture and sampler sets are both %u (default initialized?): provide the sets and bindings your shaders use for the bindless texture and sampler arrays",
-            desc->bindless_layout.texture_set);
+        FatalError("RB_DeviceDesc.bindless_layout texture and sampler sets are both {} (default initialized?): provide the sets and bindings your shaders use for the bindless texture and sampler arrays",
+            fmt_uint(desc->bindless_layout.texture_set));
     }
     if(desc->bindless_layout.texture_set >= RB_VK_BINDLESS_SET_COUNT || desc->bindless_layout.sampler_set >= RB_VK_BINDLESS_SET_COUNT){
-        DOT_ERROR("RB_DeviceDesc.bindless_layout sets must be 0 and 1 (texture set %u, sampler set %u)",
-            desc->bindless_layout.texture_set, desc->bindless_layout.sampler_set);
+        FatalError("RB_DeviceDesc.bindless_layout sets must be 0 and 1 (texture set {}, sampler set {})",
+            fmt_uint(desc->bindless_layout.texture_set), fmt_uint(desc->bindless_layout.sampler_set));
     }
-    rb_vk_g_ctx->transient_arena = ARENA_CREATE(
+    rb_vk_g_ctx->transient_arena = arena_create(
         .parent = arena,
         .reserve_size = desc->transient_memory_size,);
     // (jd) This is all super messy and error prone. Cleanup
     Arena *ctx_arena = rb_vk_g_ctx->permanent_arena;
-    rb_vk_g_ctx->swapchain_arena = ARENA_CREATE(.parent = ctx_arena, .reserve_size = DOT_KB(16), .name = str8("Vk Swapchain"));
+    rb_vk_g_ctx->swapchain_arena = arena_create(.parent = ctx_arena, .reserve_size = DOT_KB(16), .name = str8("Vk Swapchain"));
 
     volkInitialize();
     // rb_vk_g_ctx->vk_allocator = VkAllocatorParams(ctx_arena);
     u32 validation_layer_count = rb_vk_g_config.validation_layer_count;
     if(!rb_vk_all_layers(&rb_vk_g_config)){
-        DOT_WARNING("Could not find all requested layers, continuing without validation layers");
+        log_warning("Could not find all requested layers, continuing without validation layers");
         validation_layer_count = 0;
     }
 
     if(!rb_vk_instance_all_required_extensions(&rb_vk_g_config)){
-        DOT_ERROR("Could not find all requested instance extensions");
+        FatalError("Could not find all requested instance extensions");
     }
 
     VkDebugUtilsMessengerCreateInfoEXT debug_utils_info = {0};
@@ -2048,7 +2119,7 @@ rb_vk_init(Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc)
         debug_utils_info_ptr = &debug_utils_info;
     }
     u32 instance_extension_count = rb_vk_g_config.instance.extension_count;
-    const char **instance_extensions = PUSH_ARRAY(s.arena, const char*, instance_extension_count + 1);
+    const char **instance_extensions = push_array(s.arena, const char*, instance_extension_count + 1);
     for(u32 i = 0; i < instance_extension_count; ++i){
         instance_extensions[i] = rb_vk_g_config.instance.extensions[i].cstr;
     }
@@ -2093,13 +2164,13 @@ rb_vk_init(Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc)
     {
         RB_VK_Device *device = &rb_vk_g_ctx->device;
         *device = rb_vk_pick_best_device(&rb_vk_g_config, rb_vk_g_ctx->instance, rb_vk_g_ctx->surface);
-        device->device_properties = PUSH_STRUCT(arena, VkPhysicalDeviceProperties);
+        device->device_properties = push_struct(arena, VkPhysicalDeviceProperties);
 
         vkGetPhysicalDeviceProperties(device->vk_gpu, device->device_properties);
-        DOT_LOG("Vulkan version: %u.%u.%u",
-                  VK_VERSION_MAJOR(device->device_properties->apiVersion),
-                  VK_VERSION_MINOR(device->device_properties->apiVersion),
-                  VK_VERSION_PATCH(device->device_properties->apiVersion));
+        log_info("Vulkan version: {}.{}.{}",
+                  fmt_uint(VK_VERSION_MAJOR(device->device_properties->apiVersion)),
+                  fmt_uint(VK_VERSION_MINOR(device->device_properties->apiVersion)),
+                  fmt_uint(VK_VERSION_PATCH(device->device_properties->apiVersion)));
 
         b32 shared_present_graphics_queues = device->graphics_queue_idx == device->present_queue_idx;
 
@@ -2142,29 +2213,29 @@ rb_vk_init(Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc)
                 features = next;
             }
         }
-        device->mesh_shaders  = feature_enabled[RB_VK_DeviceFeature_MeshShader];
-        device->memory_budget = feature_enabled[RB_VK_DeviceFeature_MemoryBudget];
-        device->device_address_commands = feature_enabled[RB_VK_DeviceFeature_DeviceAddressCommands];
-        if(!device->device_address_commands){
-            DOT_WARNING("VK_KHR_device_address_commands unsupported, falling back to resolving GPU addresses to VkBuffers");
+        device->has_mesh_shaders  = feature_enabled[RB_VK_DeviceFeature_MeshShader];
+        device->has_memory_budget = feature_enabled[RB_VK_DeviceFeature_MemoryBudget];
+        device->has_device_address_commands = feature_enabled[RB_VK_DeviceFeature_DeviceAddressCommands];
+        if(!device->has_device_address_commands){
+            log_warning("VK_KHR_device_address_commands unsupported, falling back to resolving GPU addresses to VkBuffers");
         }
-        device->descriptor_heap = feature_enabled[RB_VK_DeviceFeature_DescriptorHeap] && feature_enabled[RB_VK_DeviceFeature_ShaderUntypedPointers];
-        if(!device->descriptor_heap){
-            DOT_WARNING("VK_EXT_descriptor_heap or VK_KHR_shader_untyped_pointers unsupported, falling back to a mutable descriptor set");
+        device->has_descriptor_heap = feature_enabled[RB_VK_DeviceFeature_DescriptorHeap] && feature_enabled[RB_VK_DeviceFeature_ShaderUntypedPointers];
+        if(!device->has_descriptor_heap){
+            log_warning("VK_EXT_descriptor_heap or VK_KHR_shader_untyped_pointers unsupported, falling back to a mutable descriptor set");
         }
 
         VkPhysicalDeviceFeatures supported_core_features;
         vkGetPhysicalDeviceFeatures(device->vk_gpu, &supported_core_features);
         VkPhysicalDeviceFeatures core_features = rb_vk_g_config.device.core_features;
         core_features.samplerAnisotropy = supported_core_features.samplerAnisotropy;
-        device->sampler_anisotropy = cast(b8)supported_core_features.samplerAnisotropy;
-        if(!device->sampler_anisotropy){
-            DOT_WARNING("samplerAnisotropy unsupported, samplers fall back to trilinear filtering");
+        device->has_sampler_anisotropy = cast(b8)supported_core_features.samplerAnisotropy;
+        if(!device->has_sampler_anisotropy){
+            log_warning("samplerAnisotropy unsupported, samplers fall back to trilinear filtering");
         }
         core_features.textureCompressionBC = supported_core_features.textureCompressionBC;
-        device->texture_compression_bc = cast(b8)supported_core_features.textureCompressionBC;
-        if(!device->texture_compression_bc){
-            DOT_WARNING("textureCompressionBC unsupported, baked textures stay uncompressed");
+        device->has_texture_compression_bc = cast(b8)supported_core_features.textureCompressionBC;
+        if(!device->has_texture_compression_bc){
+            log_warning("textureCompressionBC unsupported, baked textures stay uncompressed");
         }
 
         VkDeviceCreateInfo device_create_info = {
@@ -2185,16 +2256,37 @@ rb_vk_init(Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc)
         {
             u32 family_count = 0;
             vkGetPhysicalDeviceQueueFamilyProperties(device->vk_gpu, &family_count, NULL);
-            VkQueueFamilyProperties *families = PUSH_ARRAY(s.arena, VkQueueFamilyProperties, family_count);
+            VkQueueFamilyProperties *families = push_array(s.arena, VkQueueFamilyProperties, family_count);
             vkGetPhysicalDeviceQueueFamilyProperties(device->vk_gpu, &family_count, families);
             b32 has_timestamps = families[device->graphics_queue_idx].timestampValidBits > 0;
             device->timestamp_query_count = has_timestamps ? desc->timestamp_query_max : 0;
             device->timestamp_period_ns   = device->device_properties->limits.timestampPeriod;
         }
+        if(device->timestamp_query_count && feature_enabled[RB_VK_DeviceFeature_CalibratedTimestamps]){
+#if DOT_OS_WINDOWS
+            device->host_time_domain = VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR;
+#else
+            device->host_time_domain = VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_KHR;
+#endif
+            u32 domain_count = 0;
+            vkGetPhysicalDeviceCalibrateableTimeDomainsKHR(device->vk_gpu, &domain_count, NULL);
+            VkTimeDomainKHR *domains = push_array(s.arena, VkTimeDomainKHR, domain_count);
+            vkGetPhysicalDeviceCalibrateableTimeDomainsKHR(device->vk_gpu, &domain_count, domains);
+            b32 has_device_domain = false;
+            b32 has_host_domain   = false;
+            for(u32 i = 0; i < domain_count; ++i){
+                has_device_domain |= domains[i] == VK_TIME_DOMAIN_DEVICE_KHR;
+                has_host_domain   |= domains[i] == device->host_time_domain;
+            }
+            device->has_calibrated_timestamps = cast(b8)(has_device_domain && has_host_domain);
+        }
+        if(device->timestamp_query_count && !device->has_calibrated_timestamps){
+            log_info("Calibrated timestamps unsupported, GPU profile zones can drift from CPU zones");
+        }
         if(shared_present_graphics_queues){
             device->present_queue = device->graphics_queue;
         } else {
-            DOT_ERROR("Different present and graphics queues unsupported");
+            FatalError("Different present and graphics queues unsupported");
             // vkGetDeviceQueue(device->vk_device, device->graphics_queue_idx, 0, &device->present_queue);
         }
     }
@@ -2218,8 +2310,21 @@ rb_vk_init(Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc)
         if(DOT_BITS_MATCH(props.optimalTilingFeatures, need)){
             rb_vk_g_ctx->depth_format = preferred;
         }else{
-            DOT_WARNING("Depth format %S unsupported, falling back to D16_UNORM", rfl_string8_from_enum(RB_FormatKind, desc->depth_format));
+            log_warning("Depth format {} unsupported, falling back to D16_UNORM", fmt_str8(rfl_string8_from_enum(RB_FormatKind, desc->depth_format)));
             rb_vk_g_ctx->depth_format = VK_FORMAT_D16_UNORM;
+        }
+    }
+
+    {
+        VkFormat preferred = rb_vk_format_from_format_kind(desc->output_color_format);
+        VkFormatProperties props = {0};
+        vkGetPhysicalDeviceFormatProperties(rb_vk_g_ctx->device.vk_gpu, preferred, &props);
+        VkFormatFeatureFlags need = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+        if(DOT_BITS_MATCH(props.optimalTilingFeatures, need)){
+            rb_vk_g_ctx->output_color_format = preferred;
+        }else{
+            log_warning("Output color format {} unsupported, falling back to Rgba16_Float", fmt_str8(rfl_string8_from_enum(RB_FormatKind, desc->output_color_format)));
+            rb_vk_g_ctx->output_color_format = VK_FORMAT_R16G16B16A16_SFLOAT;
         }
     }
 
@@ -2227,7 +2332,7 @@ rb_vk_init(Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc)
         VkDevice device = rb_vk_g_ctx->device.vk_device;
         {
             rb_vk_g_ctx->present_context_count = desc->frame_overlap;
-            rb_vk_g_ctx->present_contexts      = PUSH_ARRAY(ctx_arena, RB_VK_PresentContext, rb_vk_g_ctx->present_context_count);
+            rb_vk_g_ctx->present_contexts      = push_array(ctx_arena, RB_VK_PresentContext, rb_vk_g_ctx->present_context_count);
             for(u32 i = 0; i < rb_vk_g_ctx->present_context_count; ++i){
                 RB_VK_PresentContext *context = &rb_vk_g_ctx->present_contexts[i];
                 RB_VK_CHECK(vkCreateFence(device,
@@ -2235,18 +2340,18 @@ rb_vk_init(Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc)
                         .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
                         .flags = VK_FENCE_CREATE_SIGNALED_BIT,
                     },
-                    NULL, &context->presented));
+                    NULL, &context->present_fence));
 
                 VkSemaphoreCreateInfo semaphore_info = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
-                RB_VK_CHECK(vkCreateSemaphore(device, &semaphore_info, NULL, &context->acquired));
-                RB_VK_CHECK(vkCreateSemaphore(device, &semaphore_info, NULL, &context->rendered));
+                RB_VK_CHECK(vkCreateSemaphore(device, &semaphore_info, NULL, &context->image_acquired_semaphore));
+                RB_VK_CHECK(vkCreateSemaphore(device, &semaphore_info, NULL, &context->render_finished_semaphore));
             }
         }
-        if(rb_vk_g_ctx->device.descriptor_heap){
-            rb_vk_g_ctx->bindless.heap_properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_HEAP_PROPERTIES_EXT;
+        if(rb_vk_g_ctx->device.has_descriptor_heap){
+            rb_vk_g_ctx->bindless_info.heap_properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_HEAP_PROPERTIES_EXT;
             VkPhysicalDeviceProperties2 properties2 = {0};
             properties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
-            properties2.pNext = &rb_vk_g_ctx->bindless.heap_properties;
+            properties2.pNext = &rb_vk_g_ctx->bindless_info.heap_properties;
             vkGetPhysicalDeviceProperties2(rb_vk_g_ctx->device.vk_gpu, &properties2);
         }else{
             rb_vk_descriptor_set_layout_create();
@@ -2260,31 +2365,34 @@ internal RB_DeviceInfo
 rb_vk_device_info(void)
 {
     RB_DeviceInfo rb_info = {0};
+    rb_info.kind = RB_BackendKind_Vk;
     VkPhysicalDeviceProperties *properties = rb_vk_g_ctx->device.device_properties;
-    rb_info.has_integrated_gpu = cast(b8) rb_vk_g_ctx->device.is_integrated_gpu;
+    rb_info.is_integrated_gpu =cast(b8) rb_vk_g_ctx->device.is_integrated_gpu;
     rb_info.vendor_id          = properties->vendorID;
     rb_info.driver_version     = properties->driverVersion;
     rb_info.api_version        = properties->apiVersion;
     rb_info.swapchain_format   = rb_vk_format_kind_from_vk_format(rb_vk_g_ctx->swapchain.image_format);
     rb_info.depth_format       = rb_vk_format_kind_from_vk_format(rb_vk_g_ctx->depth_format);
+    rb_info.output_color_format = rb_vk_format_kind_from_vk_format(rb_vk_g_ctx->output_color_format);
     rb_info.texture_heap_alignment  = rb_vk_g_ctx->device.texture_heap_alignment;
-    if(rb_vk_g_ctx->device.descriptor_heap){
-        rb_info.texture_descriptor_size = rb_vk_g_ctx->bindless.heap_properties.imageDescriptorSize;
-        rb_info.sampler_descriptor_size = rb_vk_g_ctx->bindless.heap_properties.samplerDescriptorSize;
+    if(rb_vk_g_ctx->device.has_descriptor_heap){
+        rb_info.texture_descriptor_size = rb_vk_g_ctx->bindless_info.heap_properties.imageDescriptorSize;
+        rb_info.sampler_descriptor_size = rb_vk_g_ctx->bindless_info.heap_properties.samplerDescriptorSize;
     }else{
         rb_info.texture_descriptor_size = 1;
         rb_info.sampler_descriptor_size = 1;
     }
-    rb_info.descriptor_heap     = rb_vk_g_ctx->device.descriptor_heap;
-    rb_info.timestamp_period_ns = rb_vk_g_ctx->device.timestamp_query_count ? rb_vk_g_ctx->device.timestamp_period_ns : 0.0f;
-    rb_info.mesh_shaders        = rb_vk_g_ctx->device.mesh_shaders;
-    rb_info.texture_compression_bc = rb_vk_g_ctx->device.texture_compression_bc;
-    rb_info.name = string8_from_cstring(properties->deviceName);
+    rb_info.timestamp_period_ns     = rb_vk_g_ctx->device.timestamp_query_count ? rb_vk_g_ctx->device.timestamp_period_ns : 0.0f;
+
+    rb_info.has_descriptor_heap     = rb_vk_g_ctx->device.has_descriptor_heap;
+    rb_info.has_mesh_shaders        = rb_vk_g_ctx->device.has_mesh_shaders;
+    rb_info.has_texture_compression_bc = rb_vk_g_ctx->device.has_texture_compression_bc;
+    rb_info.name = str8_from_cstring(properties->deviceName);
     return(rb_info);
 }
 
 internal i32x2
-rb_vk_drawable_extent(void)
+rb_vk_swapchain_extent(void)
 {
     VkExtent2D extent = rb_vk_g_ctx->swapchain.extent;
     return((i32x2){ .x = cast(i32) extent.width, .y = cast(i32) extent.height });
@@ -2301,16 +2409,15 @@ internal RB_RenderView
 rb_vk_render_view_create(RB_Texture texture_h, RB_RenderViewDesc desc)
 {
     RB_VK_Texture *texture = RB_HANDLE_UNPACK(RB_VK_Texture*, texture_h);
-    DOT_ASSERT(texture->vk_usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT),
-        "Texture '%s' isn't renderable - create it with RB_TextureUsageBit_RenderTarget or a depth/stencil format", texture->debug_name.buff);
-    DOT_ASSERT(desc.mip_level < texture->mip_levels, "Render view mip %u out of range", desc.mip_level);
-    DOT_ASSERT(desc.slice < texture->array_layers, "Render view slice %u out of range", desc.slice);
+    Assert(texture->vk_usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT),
+        "Texture '{}' isn't renderable - create it with RB_TextureUsageBit_RenderTarget or a depth/stencil format", fmt_cstr(texture->debug_name.buff));
+    Assert(desc.mip_level < texture->mip_levels, "Render view mip {} out of range", fmt_uint(desc.mip_level));
+    Assert(desc.slice < texture->array_layers, "Render view slice {} out of range", fmt_uint(desc.slice));
 
-    RB_VK_RenderView *view = SLL_STACK_POP(rb_vk_g_ctx->render_view_free);
+    RB_VK_RenderView *view = SLL_STACK_POP_Z(rb_vk_g_ctx->render_view_free);
     if(!view){
-        view = PUSH_STRUCT_NO_ZERO(rb_vk_g_ctx->permanent_arena, RB_VK_RenderView);
+        view = push_struct_no_zero(rb_vk_g_ctx->permanent_arena, RB_VK_RenderView);
     }
-    MEMORY_ZERO_STRUCT(view);
     view->vk_image  = texture->vk_image;
     view->vk_format = texture->vk_format;
     view->vk_aspect = texture->vk_aspect;
@@ -2341,7 +2448,7 @@ rb_vk_render_view_destroy(RB_RenderView handle)
     if(!RB_HANDLE_VALID(handle)){ return; }
     RB_VK_RenderView *view = RB_HANDLE_UNPACK(RB_VK_RenderView*, handle);
 
-    DOT_ASSERT(!view->swapchain_image, "Swapchain render views are owned by the backend");
+    Assert(!view->swapchain_image, "Swapchain render views are owned by the backend");
     vkDestroyImageView(rb_vk_g_ctx->device.vk_device, view->vk_image_view, NULL);
     SLL_STACK_PUSH(rb_vk_g_ctx->render_view_free, view);
 }
@@ -2394,39 +2501,69 @@ rb_vk_timeline_wait(RB_TimelinePoint point)
     RB_VK_CHECK(vkWaitSemaphores(rb_vk_g_ctx->device.vk_device, &wait_info, U64_MAX));
 }
 
+internal RB_TimestampCalibration
+rb_vk_timestamp_calibrate(void)
+{
+    RB_TimestampCalibration result = {0};
+    RB_VK_Device *device = &rb_vk_g_ctx->device;
+    if(!device->has_calibrated_timestamps){
+        return(result);
+    }
+    VkCalibratedTimestampInfoKHR infos[2] = {
+        { .sType = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR, .timeDomain = VK_TIME_DOMAIN_DEVICE_KHR },
+        { .sType = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR, .timeDomain = device->host_time_domain },
+    };
+    u64 best_deviation = U64_MAX;
+    for(u32 i = 0; i < RB_TIMESTAMP_CALIBRATION_SAMPLES; ++i){
+        u64 timestamps[2];
+        u64 deviation = 0;
+        if(vkGetCalibratedTimestampsKHR(device->vk_device, 2, infos, timestamps, &deviation) != VK_SUCCESS){
+            continue;
+        }
+        if(deviation < best_deviation){
+            best_deviation   = deviation;
+            result.valid     = true;
+            result.gpu_ticks = timestamps[0];
+            result.cpu_ns    = os_time_ns_from_counter(timestamps[1]);
+        }
+    }
+    return(result);
+}
+
 internal RB_SwapchainFrame
 rb_vk_swapchain_frame_acquire(RB_CommandBuffer cmd_h)
 {
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
     RB_VK_Swapchain *swapchain = &rb_vk_g_ctx->swapchain;
     VkDevice device = rb_vk_g_ctx->device.vk_device;
-    DOT_ASSERT(!swapchain->acquired, "Swapchain image already acquired - present it with rb_submit_and_present first");
+    Assert(!swapchain->image_acquired, "Swapchain image already acquired - present it with rb_submit_and_present first");
     rb_vk_assert_outside_suspended_pass(cmd);
 
     VkExtent2D surface_extent = rb_vk_surface_extent();
-    if(surface_extent.width != swapchain->extent.width || surface_extent.height != swapchain->extent.height){
+    b32 surface_resized = surface_extent.width != swapchain->extent.width || surface_extent.height != swapchain->extent.height;
+    if(surface_resized){
         swapchain->recreate_required = true;
     }
 
     RB_VK_PresentContext *context = &rb_vk_g_ctx->present_contexts[rb_vk_g_ctx->next_present_context];
-    RB_VK_CHECK(vkWaitForFences(device, 1, &context->presented, VK_TRUE, U64_MAX));
+    RB_VK_CHECK(vkWaitForFences(device, 1, &context->present_fence, VK_TRUE, U64_MAX));
 
     u32 image_index = 0;
-    bool should_draw = true;
+    bool image_acquired = true;
     for(;;){
         if(swapchain->recreate_required){
             surface_extent = rb_vk_surface_extent();
             if(surface_extent.width == 0 || surface_extent.height == 0){
-                should_draw = false;
+                image_acquired = false;
                 break;
             }
             rb_vk_swapchain_recreate();
         }
         if(swapchain->extent.width == 0 || swapchain->extent.height == 0){
-            should_draw = false;
+            image_acquired = false;
             break;
         }
-        VkResult result = vkAcquireNextImageKHR(device, swapchain->swapchain, U64_MAX, context->acquired, VK_NULL_HANDLE, &image_index);
+        VkResult result = vkAcquireNextImageKHR(device, swapchain->swapchain, U64_MAX, context->image_acquired_semaphore, VK_NULL_HANDLE, &image_index);
         if(result == VK_ERROR_OUT_OF_DATE_KHR){
             swapchain->recreate_required = true;
             continue;
@@ -2436,18 +2573,18 @@ rb_vk_swapchain_frame_acquire(RB_CommandBuffer cmd_h)
         break;
     }
     RB_SwapchainFrame frame = {0};
-    if(should_draw){
-        DOT_ASSERT(image_index < swapchain->swapchain_image_count, "Swapchain returned image %u out of %u", image_index, swapchain->swapchain_image_count);
+    if(image_acquired){
+        Assert(image_index < swapchain->swapchain_image_count, "Swapchain returned image {} out of {}", fmt_uint(image_index), fmt_uint(swapchain->swapchain_image_count));
 
         RB_VK_SwapchainImage *image = &swapchain->swapchain_images[image_index];
         rb_vk_image_transition(cmd->vk_cmd, image->vk_image, VK_IMAGE_ASPECT_COLOR_BIT, image->vk_layout, VK_IMAGE_LAYOUT_GENERAL);
         image->vk_layout = VK_IMAGE_LAYOUT_GENERAL;
 
-        swapchain->image_index         = image_index;
-        swapchain->present_context     = context;
-        swapchain->acquired            = true;
-        swapchain->transition_commands = cmd;
-        cmd->holds_swapchain           = true;
+        swapchain->image_index        = image_index;
+        swapchain->present_context    = context;
+        swapchain->image_acquired     = true;
+        swapchain->acquiring_cmd      = cmd;
+        cmd->acquired_swapchain_image = true;
 
         frame.view   = RB_HANDLE_PACK(RB_RenderView, &swapchain->render_views[image_index]);
         frame.extent = (i32x2){ .x = cast(i32) swapchain->extent.width, .y = cast(i32) swapchain->extent.height };
@@ -2458,11 +2595,10 @@ rb_vk_swapchain_frame_acquire(RB_CommandBuffer cmd_h)
 internal RB_CommandPool
 rb_vk_command_pool_create(void)
 {
-    RB_VK_CommandPool *pool = SLL_STACK_POP(rb_vk_g_ctx->command_pool_free);
+    RB_VK_CommandPool *pool = SLL_STACK_POP_Z(rb_vk_g_ctx->command_pool_free);
     if(!pool){
-        pool = PUSH_STRUCT_NO_ZERO(rb_vk_g_ctx->permanent_arena, RB_VK_CommandPool);
+        pool = push_struct_no_zero(rb_vk_g_ctx->permanent_arena, RB_VK_CommandPool);
     }
-    MEMORY_ZERO_STRUCT(pool);
     VkCommandPoolCreateInfo create_info = {0};
     create_info.sType            = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     create_info.queueFamilyIndex = rb_vk_g_ctx->device.graphics_queue_idx;
@@ -2500,7 +2636,7 @@ rb_vk_commands_begin(RB_CommandPool pool_h)
 
     RB_VK_CommandBuffer *cmd = SLL_STACK_POP(pool->next_free);
     if(!cmd){
-        cmd = PUSH_STRUCT(rb_vk_g_ctx->permanent_arena, RB_VK_CommandBuffer);
+        cmd = push_struct(rb_vk_g_ctx->permanent_arena, RB_VK_CommandBuffer);
         VkCommandBufferAllocateInfo alloc_info = {0};
         alloc_info.sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
         alloc_info.commandPool        = pool->vk_pool;
@@ -2514,7 +2650,7 @@ rb_vk_commands_begin(RB_CommandPool pool_h)
             query_info.queryType  = VK_QUERY_TYPE_TIMESTAMP;
             query_info.queryCount = rb_vk_g_ctx->device.timestamp_query_count;
             RB_VK_CHECK(vkCreateQueryPool(device, &query_info, NULL, &cmd->timestamp_pool));
-            cmd->timestamp_dsts = PUSH_ARRAY(rb_vk_g_ctx->permanent_arena, RB_GpuAddress, rb_vk_g_ctx->device.timestamp_query_count);
+            cmd->timestamp_dsts = push_array(rb_vk_g_ctx->permanent_arena, RB_GpuAddress, rb_vk_g_ctx->device.timestamp_query_count);
         }
         SLL_QUEUE_PUSH(pool->first, pool->last, cmd);
     }
@@ -2530,14 +2666,16 @@ rb_vk_commands_begin(RB_CommandPool pool_h)
     cmd->timestamp_count   = 0;
     cmd->render_pass_count = 0;
     cmd->recorded_outside_pass = false;
-    cmd->begins_resuming   = false;
-    cmd->ends_suspending   = false;
+    cmd->begins_in_resumed_pass   = false;
+    cmd->ends_in_suspended_pass   = false;
     cmd->in_render_pass    = false;
-    cmd->pass_suspending   = false;
-    cmd->holds_swapchain   = false;
+    cmd->open_pass_suspends   = false;
+    cmd->acquired_swapchain_image   = false;
     cmd->active_color_attachment_count = 0;
     cmd->active_depth_attachment       = NULL;
     cmd->active_stencil_attachment     = NULL;
+    cmd->bound_graphics_pso            = NULL;
+    cmd->bound_compute_pso             = NULL;
 
     RB_CommandBuffer h = RB_HANDLE_PACK(RB_CommandBuffer, cmd);
     return(h);
@@ -2672,16 +2810,16 @@ rb_vk_render_pass_begin(RB_CommandBuffer cmd_h, RB_RenderingDesc const *desc, RB
 {
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
     VkCommandBuffer vk_cmd = cmd->vk_cmd;
-    DOT_ASSERT(!cmd->in_render_pass, "Render pass already open");
+    Assert(!cmd->in_render_pass, "Render pass already open");
 
     b32 resuming   = DOT_BITS_ANY(flags, RB_RenderingBit_Resuming);
     b32 suspending = DOT_BITS_ANY(flags, RB_RenderingBit_Suspending);
     if(resuming){
-        DOT_ASSERT(cmd->ends_suspending || (cmd->render_pass_count == 0 && !cmd->recorded_outside_pass),
+        Assert(cmd->ends_in_suspended_pass || (cmd->render_pass_count == 0 && !cmd->recorded_outside_pass),
             "A resuming render pass must directly follow a suspended one");
-        if(cmd->render_pass_count == 0){ cmd->begins_resuming = true; }
+        if(cmd->render_pass_count == 0){ cmd->begins_in_resumed_pass = true; }
     }else{
-        DOT_ASSERT(!cmd->ends_suspending, "A suspended render pass must be followed by a resuming one");
+        Assert(!cmd->ends_in_suspended_pass, "A suspended render pass must be followed by a resuming one");
     }
 
     VkRenderingAttachmentInfo color_infos[RB_IMAGE_OUTPUTS_MAX] = {0};
@@ -2692,7 +2830,7 @@ rb_vk_render_pass_begin(RB_CommandBuffer cmd_h, RB_RenderingDesc const *desc, RB
 
         RB_VK_RenderView *view = RB_HANDLE_UNPACK(RB_VK_RenderView*, att->view);
         cmd->active_color_attachments[color_attachement_count] = view;
-        DOT_ASSERT(!view->swapchain_image || view->swapchain_image->vk_layout == VK_IMAGE_LAYOUT_GENERAL, "Rendering to a swapchain image that wasn't acquired");
+        Assert(!view->swapchain_image || view->swapchain_image->vk_layout == VK_IMAGE_LAYOUT_GENERAL, "Rendering to a swapchain image that wasn't acquired");
 
         color_infos[color_attachement_count].sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
         color_infos[color_attachement_count].imageView   = view->vk_image_view;
@@ -2725,10 +2863,11 @@ rb_vk_render_pass_begin(RB_CommandBuffer cmd_h, RB_RenderingDesc const *desc, RB
     stencil_info.clearValue.depthStencil.stencil = desc->stencil_attachment.clear_value;
 
     RB_VK_RenderView *area_view = color_attachement_count ? cmd->active_color_attachments[0] : (dview ? dview : sview);
-    DOT_ASSERT(area_view, "A render pass needs at least one attachment");
+    Assert(area_view, "A render pass needs at least one attachment");
     VkExtent2D area = area_view->extent;
-    if(desc->render_extent.x || desc->render_extent.y){
-        area = (VkExtent2D){ cast(u32) desc->render_extent.x, cast(u32) desc->render_extent.y };
+    b32 has_explicit_extent = desc->extent.x || desc->extent.y;
+    if(has_explicit_extent){
+        area =(VkExtent2D){ cast(u32) desc->extent.x, cast(u32) desc->extent.y };
     }
 
     VkRenderingInfo rendering_info = {0};
@@ -2743,8 +2882,8 @@ rb_vk_render_pass_begin(RB_CommandBuffer cmd_h, RB_RenderingDesc const *desc, RB
     vkCmdBeginRendering(vk_cmd, &rendering_info);
 
     cmd->in_render_pass     = true;
-    cmd->pass_suspending    = cast(b8) suspending;
-    cmd->ends_suspending    = false;
+    cmd->open_pass_suspends    = cast(b8) suspending;
+    cmd->ends_in_suspended_pass    = false;
     cmd->render_pass_count += 1;
 
     RB_Viewport viewport = {0};
@@ -2759,30 +2898,50 @@ internal void
 rb_vk_render_pass_end(RB_CommandBuffer cmd_h)
 {
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
-    DOT_ASSERT(cmd->in_render_pass, "No render pass open");
+    Assert(cmd->in_render_pass, "No render pass open");
     vkCmdEndRendering(cmd->vk_cmd);
     cmd->in_render_pass  = false;
-    cmd->ends_suspending = cmd->pass_suspending;
+    cmd->ends_in_suspended_pass = cmd->open_pass_suspends;
     cmd->active_color_attachment_count = 0;
     cmd->active_depth_attachment       = NULL;
     cmd->active_stencil_attachment     = NULL;
 }
 
 internal void
-rb_vk_bind_pso(RB_CommandBuffer cmd_h, RB_Pipeline pso_h)
+rb_vk_pso_bind(RB_CommandBuffer cmd_h, RB_PSO pso_h)
 {
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
-    RB_VK_Pipeline *pso = RB_HANDLE_UNPACK(RB_VK_Pipeline*, pso_h);
+    RB_VK_PSO *pso = RB_HANDLE_UNPACK(RB_VK_PSO*, pso_h);
+    b32 is_compute = pso->vk_bind_point == VK_PIPELINE_BIND_POINT_COMPUTE;
+    RB_VK_PSO **bound_pso = is_compute ? &cmd->bound_compute_pso : &cmd->bound_graphics_pso;
+    if(*bound_pso == pso){
+        return;
+    }
     vkCmdBindPipeline(cmd->vk_cmd, pso->vk_bind_point, pso->vk_pipeline);
+    *bound_pso = pso;
+}
+
+internal void
+rb_vk_assert_draw_ready(RB_VK_CommandBuffer *cmd)
+{
+    Assert(cmd->in_render_pass, "Draw recorded outside a render pass");
+    Assert(cmd->bound_graphics_pso, "Draw recorded without a graphics pso bound");
+}
+
+internal void
+rb_vk_assert_dispatch_ready(RB_VK_CommandBuffer *cmd)
+{
+    rb_vk_assert_outside_suspended_pass(cmd);
+    Assert(cmd->bound_compute_pso, "Dispatch recorded without a compute pso bound");
 }
 
 internal void
 rb_vk_root_push(RB_VK_CommandBuffer *cmd, RB_GpuAddress root)
 {
-    if(!rb_vk_g_ctx->device.descriptor_heap){
+    if(!rb_vk_g_ctx->device.has_descriptor_heap){
         VkPushConstantsInfo push_info = {0};
         push_info.sType      = VK_STRUCTURE_TYPE_PUSH_CONSTANTS_INFO;
-        push_info.layout     = rb_vk_g_ctx->bindless.descriptor_set_layout.vk_pipeline_layout;
+        push_info.layout     = rb_vk_g_ctx->bindless_info.descriptor_set_layout.vk_pipeline_layout;
         push_info.stageFlags = VK_SHADER_STAGE_ALL;
         push_info.size       = sizeof(root);
         push_info.pValues    = &root;
@@ -2800,7 +2959,7 @@ internal void
 rb_vk_index_buffer_bind(RB_VK_CommandBuffer *cmd, RB_GpuRange indices, RB_IndexKind index_kind)
 {
     VkIndexType index_type = index_kind == RB_IndexKind_U16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32;
-    if(!rb_vk_g_ctx->device.device_address_commands){
+    if(!rb_vk_g_ctx->device.has_device_address_commands){
         VkDeviceSize offset = 0;
         VkBuffer vk_buffer = rb_vk_buffer_from_gpu_address(indices.gpu, &offset);
         vkCmdBindIndexBuffer(cmd->vk_cmd, vk_buffer, offset, index_type);
@@ -2819,6 +2978,7 @@ internal void
 rb_vk_draw(RB_CommandBuffer cmd_h, RB_GpuAddress root, u32 vertex_count, u32 instance_count, u32 first_vertex, u32 first_instance)
 {
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
+    rb_vk_assert_draw_ready(cmd);
     rb_vk_root_push(cmd, root);
     vkCmdDraw(cmd->vk_cmd, vertex_count, instance_count, first_vertex, first_instance);
 }
@@ -2827,6 +2987,7 @@ internal void
 rb_vk_draw_indexed(RB_CommandBuffer cmd_h, RB_GpuAddress root, RB_GpuRange indices, RB_IndexKind index_kind, u32 index_count, u32 instance_count, u32 first_index, i32 vertex_offset, u32 first_instance)
 {
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
+    rb_vk_assert_draw_ready(cmd);
     rb_vk_root_push(cmd, root);
     rb_vk_index_buffer_bind(cmd, indices, index_kind);
     vkCmdDrawIndexed(cmd->vk_cmd, index_count, instance_count, first_index, vertex_offset, first_instance);
@@ -2836,10 +2997,11 @@ internal void
 rb_vk_draw_indirect(RB_CommandBuffer cmd_h, RB_GpuAddress root, RB_GpuRange args, u32 draw_count, u32 stride)
 {
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
+    rb_vk_assert_draw_ready(cmd);
     rb_vk_root_push(cmd, root);
 
     u32 draw_stride = stride ? stride : sizeof(RB_DrawIndirectArgs);
-    if(!rb_vk_g_ctx->device.device_address_commands){
+    if(!rb_vk_g_ctx->device.has_device_address_commands){
         VkDeviceSize offset = 0;
         VkBuffer vk_buffer = rb_vk_buffer_from_gpu_address(args.gpu, &offset);
         vkCmdDrawIndirect(cmd->vk_cmd, vk_buffer, offset, draw_count, draw_stride);
@@ -2859,11 +3021,12 @@ internal void
 rb_vk_draw_indexed_indirect(RB_CommandBuffer cmd_h, RB_GpuAddress root, RB_GpuRange indices, RB_IndexKind index_kind, RB_GpuRange args, u32 draw_count, u32 stride)
 {
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
+    rb_vk_assert_draw_ready(cmd);
     rb_vk_root_push(cmd, root);
     rb_vk_index_buffer_bind(cmd, indices, index_kind);
 
     u32 draw_stride = stride ? stride : sizeof(RB_DrawIndexedIndirectArgs);
-    if(!rb_vk_g_ctx->device.device_address_commands){
+    if(!rb_vk_g_ctx->device.has_device_address_commands){
         VkDeviceSize offset = 0;
         VkBuffer vk_buffer = rb_vk_buffer_from_gpu_address(args.gpu, &offset);
         vkCmdDrawIndexedIndirect(cmd->vk_cmd, vk_buffer, offset, draw_count, draw_stride);
@@ -2882,8 +3045,9 @@ rb_vk_draw_indexed_indirect(RB_CommandBuffer cmd_h, RB_GpuAddress root, RB_GpuRa
 internal void
 rb_vk_draw_meshlets(RB_CommandBuffer cmd_h, RB_GpuAddress root, u32 group_x, u32 group_y, u32 group_z)
 {
-    DOT_ASSERT(rb_vk_g_ctx->device.mesh_shaders, "Meshlet draws need VK_EXT_mesh_shader");
+    Assert(rb_vk_g_ctx->device.has_mesh_shaders, "Meshlet draws need VK_EXT_mesh_shader");
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
+    rb_vk_assert_draw_ready(cmd);
     rb_vk_root_push(cmd, root);
     vkCmdDrawMeshTasksEXT(cmd->vk_cmd, group_x, group_y, group_z);
 }
@@ -2891,12 +3055,13 @@ rb_vk_draw_meshlets(RB_CommandBuffer cmd_h, RB_GpuAddress root, u32 group_x, u32
 internal void
 rb_vk_draw_meshlets_indirect(RB_CommandBuffer cmd_h, RB_GpuAddress root, RB_GpuRange args, u32 draw_count, u32 stride)
 {
-    DOT_ASSERT(rb_vk_g_ctx->device.mesh_shaders, "Meshlet draws need VK_EXT_mesh_shader");
+    Assert(rb_vk_g_ctx->device.has_mesh_shaders, "Meshlet draws need VK_EXT_mesh_shader");
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
+    rb_vk_assert_draw_ready(cmd);
     rb_vk_root_push(cmd, root);
 
     u32 draw_stride = stride ? stride : sizeof(RB_DrawMeshletsIndirectArgs);
-    if(!rb_vk_g_ctx->device.device_address_commands){
+    if(!rb_vk_g_ctx->device.has_device_address_commands){
         VkDeviceSize offset = 0;
         VkBuffer vk_buffer = rb_vk_buffer_from_gpu_address(args.gpu, &offset);
         vkCmdDrawMeshTasksIndirectEXT(cmd->vk_cmd, vk_buffer, offset, draw_count, draw_stride);
@@ -2916,7 +3081,7 @@ internal void
 rb_vk_dispatch(RB_CommandBuffer cmd_h, RB_GpuAddress root, u32 group_x, u32 group_y, u32 group_z)
 {
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
-    rb_vk_assert_outside_suspended_pass(cmd);
+    rb_vk_assert_dispatch_ready(cmd);
     rb_vk_root_push(cmd, root);
     vkCmdDispatch(cmd->vk_cmd, group_x, group_y, group_z);
 }
@@ -2925,10 +3090,10 @@ internal void
 rb_vk_dispatch_indirect(RB_CommandBuffer cmd_h, RB_GpuAddress root, RB_GpuRange args)
 {
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
-    rb_vk_assert_outside_suspended_pass(cmd);
+    rb_vk_assert_dispatch_ready(cmd);
     rb_vk_root_push(cmd, root);
 
-    if(!rb_vk_g_ctx->device.device_address_commands){
+    if(!rb_vk_g_ctx->device.has_device_address_commands){
         VkDeviceSize offset = 0;
         VkBuffer vk_buffer = rb_vk_buffer_from_gpu_address(args.gpu, &offset);
         vkCmdDispatchIndirect(cmd->vk_cmd, vk_buffer, offset);
@@ -2947,8 +3112,8 @@ rb_vk_write_timestamp(RB_CommandBuffer cmd_h, RB_GpuAddress dst, RB_StageFlags s
 {
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
     if(!cmd->timestamp_pool){ return; }
-    DOT_ASSERT(cmd->timestamp_count < rb_vk_g_ctx->device.timestamp_query_count, "More than RB_DeviceDesc.timestamp_query_max (%u) timestamps in one command buffer", rb_vk_g_ctx->device.timestamp_query_count);
-    DOT_ASSERT((dst & 7) == 0, "Timestamp destination must be 8-byte aligned");
+    Assert(cmd->timestamp_count < rb_vk_g_ctx->device.timestamp_query_count, "More than RB_DeviceDesc.timestamp_query_max ({}) timestamps in one command buffer", fmt_uint(rb_vk_g_ctx->device.timestamp_query_count));
+    Assert((dst & 7) == 0, "Timestamp destination must be 8-byte aligned");
     if(!cmd->in_render_pass){ rb_vk_assert_outside_suspended_pass(cmd); }
 
     cmd->timestamp_dsts[cmd->timestamp_count] = dst;
@@ -2983,7 +3148,7 @@ rb_vk_timestamps_copy(VkCommandBuffer vk_cmd, RB_VK_CommandBuffer *owner)
 {
     for(u32 i = 0; i < owner->timestamp_count; ++i){
         VkQueryResultFlags result_flags = VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT;
-        if(!rb_vk_g_ctx->device.device_address_commands){
+        if(!rb_vk_g_ctx->device.has_device_address_commands){
             VkDeviceSize offset = 0;
             VkBuffer vk_buffer = rb_vk_buffer_from_gpu_address(owner->timestamp_dsts[i], &offset);
             vkCmdCopyQueryPoolResults(vk_cmd, owner->timestamp_pool, i, 1, vk_buffer, offset, sizeof(u64), result_flags);
@@ -3004,12 +3169,12 @@ rb_vk_commands_end_for_submit(RB_CommandBuffer *cmds, u32 count, VkCommandBuffer
     u32 deferred_from = 0;
     for(u32 i = 0; i < count; ++i){
         RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmds[i]);
-        DOT_ASSERT(!cmd->in_render_pass, "Submitting a command buffer with a render pass still open");
-        DOT_ASSERT(cmd->begins_resuming == (i > 0 && (RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmds[i-1]))->ends_suspending),
-            "Command buffer %u: a resuming render pass must be the first pass of the buffer right after the suspending one, in the same submit", i);
-        DOT_ASSERT(!cmd->ends_suspending || i + 1 < count, "The last command buffer of a submit ends with a suspended render pass");
+        Assert(!cmd->in_render_pass, "Submitting a command buffer with a render pass still open");
+        Assert(cmd->begins_in_resumed_pass == (i > 0 && (RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmds[i-1]))->ends_in_suspended_pass),
+            "Command buffer {}: a resuming render pass must be the first pass of the buffer right after the suspending one, in the same submit", fmt_uint(i));
+        Assert(!cmd->ends_in_suspended_pass || i + 1 < count, "The last command buffer of a submit ends with a suspended render pass");
 
-        if(!cmd->ends_suspending){
+        if(!cmd->ends_in_suspended_pass){
             b32 copied = false;
             for(u32 j = deferred_from; j <= i; ++j){
                 RB_VK_CommandBuffer *owner = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmds[j]);
@@ -3045,12 +3210,12 @@ internal void
 rb_vk_submit(RB_SubmitDesc *desc)
 {
     u32 count = desc->command_buffer_count;
-    DOT_ASSERT(count > 0, "Submitting needs at least one command buffer");
+    Assert(count > 0, "Submitting needs at least one command buffer");
     for(u32 i = 0; i < count; ++i){
-        DOT_ASSERT(!RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, desc->command_buffers[i])->holds_swapchain, "A command buffer passed to rb_swapchain_frame_acquire must be submitted with rb_submit_and_present");
+        Assert(!RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, desc->command_buffers[i])->acquired_swapchain_image, "A command buffer passed to rb_swapchain_frame_acquire must be submitted with rb_submit_and_present");
     }
     Scratch scratch = scratch_begin(0,0);
-    VkCommandBufferSubmitInfo *cmd_infos = PUSH_ARRAY(scratch.arena, VkCommandBufferSubmitInfo, count);
+    VkCommandBufferSubmitInfo *cmd_infos = push_array(scratch.arena, VkCommandBufferSubmitInfo, count);
     rb_vk_commands_end_for_submit(desc->command_buffers, count, cmd_infos);
 
     VkSemaphoreSubmitInfo signal_info = {0};
@@ -3073,41 +3238,41 @@ internal void
 rb_vk_submit_and_present(RB_SubmitDesc *desc)
 {
     RB_VK_Swapchain *swapchain = &rb_vk_g_ctx->swapchain;
-    DOT_ASSERT(swapchain->acquired && swapchain->transition_commands && swapchain->present_context, "Presenting without an acquired swapchain image");
+    Assert(swapchain->image_acquired && swapchain->acquiring_cmd && swapchain->present_context, "Presenting without an acquired swapchain image");
     RB_VK_PresentContext *context = swapchain->present_context;
     RB_VK_SwapchainImage *swapchain_image = &swapchain->swapchain_images[swapchain->image_index];
 
     u32 count = desc->command_buffer_count;
-    DOT_ASSERT(count > 0, "Presenting needs at least one command buffer");
+    Assert(count > 0, "Presenting needs at least one command buffer");
 
 #if DOT_ENABLED(DOT_DEBUG)
     b32 contains_swapchain = false;
     for(u32 i = 0; i < count; ++i){
         RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, desc->command_buffers[i]);
-        contains_swapchain |= cmd == swapchain->transition_commands;
+        contains_swapchain |= cmd == swapchain->acquiring_cmd;
     }
-    DOT_ASSERT(contains_swapchain, "The presenting submission must include the command buffer passed to rb_swapchain_frame_acquire");
+    Assert(contains_swapchain, "The presenting submission must include the command buffer passed to rb_swapchain_frame_acquire");
 #endif
 
     RB_VK_CommandBuffer *last = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, desc->command_buffers[count - 1]);
-    DOT_ASSERT(!last->in_render_pass && !last->ends_suspending, "Present needs every render pass ended");
+    Assert(!last->in_render_pass && !last->ends_in_suspended_pass, "Present needs every render pass ended");
     rb_vk_image_transition(last->vk_cmd, swapchain_image->vk_image, VK_IMAGE_ASPECT_COLOR_BIT, swapchain_image->vk_layout, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     swapchain_image->vk_layout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 
     Scratch scratch = scratch_begin(0,0);
-    VkCommandBufferSubmitInfo *cmd_infos = PUSH_ARRAY(scratch.arena, VkCommandBufferSubmitInfo, count);
+    VkCommandBufferSubmitInfo *cmd_infos = push_array(scratch.arena, VkCommandBufferSubmitInfo, count);
     rb_vk_commands_end_for_submit(desc->command_buffers, count, cmd_infos);
 
     VkSemaphoreSubmitInfo wait_info = {
         .sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
-        .semaphore = context->acquired,
+        .semaphore = context->image_acquired_semaphore,
         .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
     };
 
     VkSemaphoreSubmitInfo signal_infos[] = {
         {
             .sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
-            .semaphore = context->rendered,
+            .semaphore = context->render_finished_semaphore,
             .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
         },
         {
@@ -3129,18 +3294,18 @@ rb_vk_submit_and_present(RB_SubmitDesc *desc)
         submit.pSignalSemaphoreInfos    = signal_infos;
         RB_VK_CHECK(vkQueueSubmit2(rb_vk_g_ctx->device.graphics_queue, 1, &submit, VK_NULL_HANDLE));
 
-        RB_VK_CHECK(vkResetFences(rb_vk_g_ctx->device.vk_device, 1, &context->presented));
+        RB_VK_CHECK(vkResetFences(rb_vk_g_ctx->device.vk_device, 1, &context->present_fence));
         VkSwapchainPresentFenceInfoKHR fence_info = {
             .sType          = VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_KHR,
             .swapchainCount = 1,
-            .pFences        = &context->presented,
+            .pFences        = &context->present_fence,
         };
         VkPresentInfoKHR presentInfo = {
 	        .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
 	        .pNext = &fence_info,
 	        .pSwapchains = &swapchain->swapchain,
 	        .swapchainCount = 1,
-	        .pWaitSemaphores = &context->rendered,
+	        .pWaitSemaphores = &context->render_finished_semaphore,
 	        .waitSemaphoreCount = 1,
 	        .pImageIndices = &swapchain->image_index,
 	    };
@@ -3151,10 +3316,10 @@ rb_vk_submit_and_present(RB_SubmitDesc *desc)
 	        RB_VK_CHECK(present_result);
 	    }
 	}
-    swapchain->transition_commands->holds_swapchain = false;
-    swapchain->transition_commands = NULL;
-    swapchain->present_context     = NULL;
-    swapchain->acquired            = false;
+    swapchain->acquiring_cmd->acquired_swapchain_image = false;
+    swapchain->acquiring_cmd   = NULL;
+    swapchain->present_context = NULL;
+    swapchain->image_acquired  = false;
     rb_vk_g_ctx->next_present_context = (rb_vk_g_ctx->next_present_context + 1) % rb_vk_g_ctx->present_context_count;
     scratch_end(scratch);
 }
@@ -3169,16 +3334,16 @@ rb_vk_end()
 
     for(u32 i = 0; i < rb_vk_g_ctx->present_context_count; ++i){
         RB_VK_PresentContext *context = &rb_vk_g_ctx->present_contexts[i];
-        vkDestroyFence(device, context->presented, NULL);
-        vkDestroySemaphore(device, context->acquired, NULL);
-        vkDestroySemaphore(device, context->rendered, NULL);
+        vkDestroyFence(device, context->present_fence, NULL);
+        vkDestroySemaphore(device, context->image_acquired_semaphore, NULL);
+        vkDestroySemaphore(device, context->render_finished_semaphore, NULL);
     }
 
     rb_vk_swapchain_images_destroy();
 
     vkDestroySwapchainKHR(device, rb_vk_g_ctx->swapchain.swapchain, NULL);
     vkDestroySurfaceKHR(rb_vk_g_ctx->instance, rb_vk_g_ctx->surface, NULL);
-    if(!rb_vk_g_ctx->device.descriptor_heap){
+    if(!rb_vk_g_ctx->device.has_descriptor_heap){
         rb_vk_descriptor_set_layout_destroy();
     }
     vkDestroyDevice(rb_vk_g_ctx->device.vk_device, NULL);
@@ -3188,6 +3353,7 @@ rb_vk_end()
         }
     }
     vkDestroyInstance(rb_vk_g_ctx->instance, NULL);
+    mutex_release(rb_vk_g_ctx->texture_mutex);
 }
 
 internal SizeAlign
@@ -3222,7 +3388,7 @@ rb_vk_gpu_memory_properties_from_memory_kind(RB_MemoryKind mem_kind)
     RB_VK_GpuMemoryProperties props = {0};
     props.usage = superset_usage;
     switch(mem_kind){
-    default: DOT_ERROR("Invalid gpu alloc memory kind %d", mem_kind);
+    default: FatalError("Invalid gpu alloc memory kind {}", fmt_int(mem_kind));
     case RB_MemoryKind_GpuOnly:
         props.required  = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
         props.forbidden = rb_vk_g_ctx->device.is_integrated_gpu ? 0 : VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
@@ -3263,13 +3429,14 @@ rb_vk_find_memory_type(u32 type_bits, RB_VK_GpuMemoryProperties properties, u64 
 
     VkPhysicalDeviceMemoryProperties2 memory_properties2 = {0};
     memory_properties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2;
-    memory_properties2.pNext = rb_vk_g_ctx->device.memory_budget ? &budget : NULL;
+    memory_properties2.pNext = rb_vk_g_ctx->device.has_memory_budget ? &budget : NULL;
     vkGetPhysicalDeviceMemoryProperties2(rb_vk_g_ctx->device.vk_gpu, &memory_properties2);
     VkPhysicalDeviceMemoryProperties memory_properties = memory_properties2.memoryProperties;
 
     i64 best = -1;
     for(u32 i = 0; i < memory_properties.memoryTypeCount; ++i){
-        if(type_bits != 0 && (type_bits & (1u << i)) == 0){
+        b32 type_allowed = type_bits == 0 || (type_bits & (1u << i)) != 0;
+        if(!type_allowed){
             continue;
         }
         VkMemoryPropertyFlags flags = memory_properties.memoryTypes[i].propertyFlags;
@@ -3286,7 +3453,7 @@ rb_vk_find_memory_type(u32 type_bits, RB_VK_GpuMemoryProperties properties, u64 
         if(properties.preferred && DOT_BITS_MATCH(flags, properties.preferred)){
             u32 heap_idx = memory_properties.memoryTypes[i].heapIndex;
             VkDeviceSize available = memory_properties.memoryHeaps[heap_idx].size;
-            if(rb_vk_g_ctx->device.memory_budget){
+            if(rb_vk_g_ctx->device.has_memory_budget){
                 VkDeviceSize used     = budget.heapUsage[heap_idx];
                 VkDeviceSize capacity = budget.heapBudget[heap_idx];
                 available = used < capacity ? capacity - used : 0;
@@ -3326,8 +3493,9 @@ internal void
 rb_vk_heap_range_remove(RB_VK_GpuHeap *heap)
 {
     i64 idx = BINARY_SEARCH_FIND(rb_vk_g_ctx->heap_ranges, rb_vk_g_ctx->heap_range_count, &heap->memory.gpu_base, rb_vk_heap_range_compare);
-    if(idx < 0 || rb_vk_g_ctx->heap_ranges[idx].heap != heap){ return; }
-    BINARY_SEARCH_REMOVE_AT(rb_vk_g_ctx->heap_ranges, &rb_vk_g_ctx->heap_range_count, idx);
+    b32 heap_registered = idx >= 0 && rb_vk_g_ctx->heap_ranges[idx].heap == heap;
+    if(!heap_registered){ return; }
+    REMOVE_SWAP(rb_vk_g_ctx->heap_ranges, &rb_vk_g_ctx->heap_range_count, idx);
 }
 
 // (jd) The API only ever hands us a raw RB_GpuAddress, so the legacy commands recover the
@@ -3338,12 +3506,13 @@ rb_vk_buffer_from_gpu_address(RB_GpuAddress address, VkDeviceSize *out_offset)
     i64 idx = BINARY_SEARCH_LAST_LE(rb_vk_g_ctx->heap_ranges, rb_vk_g_ctx->heap_range_count, &address, rb_vk_heap_range_compare);
     if(idx >= 0){
         RB_VK_GpuHeap *heap = rb_vk_g_ctx->heap_ranges[idx].heap;
-        if(address < heap->memory.gpu_base + cast(u64)heap->size){
+        b32 address_in_heap = address < heap->memory.gpu_base + cast(u64)heap->size;
+        if(address_in_heap){
             *out_offset = address - heap->memory.gpu_base;
             return(heap->memory.vk_buffer);
         }
     }
-    DOT_ERROR("GPU address 0x%" PRIx64 " doesn't belong to any live heap", address);
+    FatalError("GPU address 0x{x} doesn't belong to any live heap", fmt_uint(address));
 }
 
 internal RB_GpuHeap
@@ -3351,19 +3520,19 @@ rb_vk_gpu_heap_create(RB_MemoryKind kind, i64 bytes)
 {
     VkDevice vk_device = rb_vk_g_ctx->device.vk_device;
     RB_VK_GpuMemoryProperties props = rb_vk_gpu_memory_properties_from_memory_kind(kind);
-    b8 descriptor_heap = (kind == RB_MemoryKind_TextureDescriptorHeap) || (kind == RB_MemoryKind_SamplerDescriptorHeap);
-    b8 host_visible = (kind == RB_MemoryKind_CpuToGpu) || (kind == RB_MemoryKind_Staging) || (kind == RB_MemoryKind_Readback) || descriptor_heap;
+    b32 is_descriptor_heap = (kind == RB_MemoryKind_TextureDescriptorHeap) || (kind == RB_MemoryKind_SamplerDescriptorHeap);
+    b32 host_visible       = (kind == RB_MemoryKind_CpuToGpu) || (kind == RB_MemoryKind_Staging) || (kind == RB_MemoryKind_Readback) || is_descriptor_heap;
 
-    RB_VK_GpuHeap *vk_gpu_heap = SLL_STACK_POP(rb_vk_g_ctx->head);
+    RB_VK_GpuHeap *vk_gpu_heap = SLL_STACK_POP_Z(rb_vk_g_ctx->head);
     if(!vk_gpu_heap){
-        vk_gpu_heap = PUSH_STRUCT_NO_ZERO(rb_vk_g_ctx->permanent_arena, RB_VK_GpuHeap);
+        vk_gpu_heap = push_struct_no_zero(rb_vk_g_ctx->permanent_arena, RB_VK_GpuHeap);
     }
-    MEMORY_ZERO_STRUCT(vk_gpu_heap);
     vk_gpu_heap->memory_kind    = kind;
     vk_gpu_heap->size    = bytes;
     vk_gpu_heap->backing_kind = RB_VK_GpuHeapBackingKind_Memory;
 
-    if(descriptor_heap && !rb_vk_g_ctx->device.descriptor_heap){
+    b32 backed_by_descriptor_set = is_descriptor_heap && !rb_vk_g_ctx->device.has_descriptor_heap;
+    if(backed_by_descriptor_set){
         vk_gpu_heap->backing_kind = RB_VK_GpuHeapBackingKind_DescriptorSet;
         rb_vk_descriptor_set_heap_create(vk_gpu_heap);
         RB_GpuHeap ret = {0};
@@ -3373,7 +3542,7 @@ rb_vk_gpu_heap_create(RB_MemoryKind kind, i64 bytes)
 
     u64 buffer_size = bytes ? cast(u64)bytes : 1;
     u64 base_alignment = 1;
-    if(descriptor_heap){
+    if(is_descriptor_heap){
         RB_VK_DescriptorHeapLayout layout = rb_vk_descriptor_heap_layout(kind);
         base_alignment = DOT_MAX(layout.heap_alignment, 1);
         buffer_size    = ALIGN_POW2(buffer_size, layout.reserved_alignment) + layout.reserved_size + base_alignment - 1;
@@ -3396,7 +3565,7 @@ rb_vk_gpu_heap_create(RB_MemoryKind kind, i64 bytes)
 
     u32 memory_type_idx = rb_vk_find_memory_type(mem_reqs2.memoryRequirements.memoryTypeBits, props, mem_reqs2.memoryRequirements.size);
     if(memory_type_idx == U32_MAX){
-        DOT_ERROR("No suitable memory type for gpu alloc kind %d", kind);
+        FatalError("No suitable memory type for gpu alloc kind {}", fmt_int(kind));
     }
 
     VkMemoryAllocateFlagsInfo alloc_flags_info = {0};
@@ -3437,7 +3606,7 @@ internal RB_GpuAddress
 rb_vk_gpu_heap_address(RB_GpuHeap heap)
 {
     RB_VK_GpuHeap *vk_gpu_heap = RB_HANDLE_UNPACK(RB_VK_GpuHeap*, heap);
-    DOT_ASSERT(vk_gpu_heap->backing_kind == RB_VK_GpuHeapBackingKind_Memory, "Heap has no GPU address (descriptor set backed)");
+    Assert(vk_gpu_heap->backing_kind == RB_VK_GpuHeapBackingKind_Memory, "Heap has no GPU address (descriptor set backed)");
     return(vk_gpu_heap->memory.gpu_base);
 }
 
@@ -3445,8 +3614,8 @@ internal void*
 rb_vk_gpu_heap_cpu_address(RB_GpuHeap heap)
 {
     RB_VK_GpuHeap *vk_gpu_heap = RB_HANDLE_UNPACK(RB_VK_GpuHeap*, heap);
-    DOT_ASSERT(vk_gpu_heap->backing_kind == RB_VK_GpuHeapBackingKind_Memory, "Heap has no memory (descriptor set backed)");
-    DOT_ASSERT(vk_gpu_heap->memory.cpu_base, "Heap isn't host-visible (only CpuToGpu heaps have a CPU address)");
+    Assert(vk_gpu_heap->backing_kind == RB_VK_GpuHeapBackingKind_Memory, "Heap has no memory (descriptor set backed)");
+    Assert(vk_gpu_heap->memory.cpu_base, "Heap isn't host-visible (only CpuToGpu heaps have a CPU address)");
     return(vk_gpu_heap->memory.cpu_base);
 }
 
@@ -3454,9 +3623,9 @@ internal void
 rb_vk_gpu_heap_write(RB_GpuHeap heap, i64 offset, void *data, i64 size)
 {
     RB_VK_GpuHeap *vk_gpu_heap = RB_HANDLE_UNPACK(RB_VK_GpuHeap*, heap);
-    DOT_ASSERT(vk_gpu_heap->backing_kind == RB_VK_GpuHeapBackingKind_Memory, "Heap has no memory to write (descriptor set backed)");
-    DOT_ASSERT(vk_gpu_heap->memory.cpu_base, "Heap isn't host-visible (only CpuToGpu heaps can be written)");
-    DOT_ASSERT(offset + size <= vk_gpu_heap->memory.alloc_size);
+    Assert(vk_gpu_heap->backing_kind == RB_VK_GpuHeapBackingKind_Memory, "Heap has no memory to write (descriptor set backed)");
+    Assert(vk_gpu_heap->memory.cpu_base, "Heap isn't host-visible (only CpuToGpu heaps can be written)");
+    Assert(offset + size <= vk_gpu_heap->memory.alloc_size);
     MEMORY_COPY(cast(u8*)vk_gpu_heap->memory.cpu_base + offset, data, cast(u64)size);
 }
 
@@ -3469,7 +3638,7 @@ rb_vk_image_memory_alloc(VkImage vk_image)
     RB_VK_GpuMemoryProperties props = rb_vk_gpu_memory_properties_from_memory_kind(RB_MemoryKind_GpuOnly);
     u32 memory_type_idx = rb_vk_find_memory_type(reqs.memoryRequirements.memoryTypeBits, props, reqs.memoryRequirements.size);
     if(memory_type_idx == U32_MAX){
-        DOT_ERROR("No suitable device-local memory type for image");
+        FatalError("No suitable device-local memory type for image");
     }
 
     VkMemoryAllocateInfo alloc_info = {0};
@@ -3542,7 +3711,7 @@ rb_vk_texture_memory_select(void)
 
     u32 type_bits = U32_MAX;
     u64 align     = 16;
-    for(u64 i = 0; i < DOT_ARRAY_COUNT(probes); ++i){
+    for(u64 i = 0; i < ArrayCount(probes); ++i){
         VkImageCreateInfo info = probes[i];
         if(!rb_vk_image_create_info_supported(&info)){ continue; }
 
@@ -3559,13 +3728,13 @@ rb_vk_texture_memory_select(void)
     }
 
     if(type_bits == 0){
-        DOT_ERROR("No single memory type accepts every texture format - color and depth/stencil images cannot share one texture heap on this GPU");
+        FatalError("No single memory type accepts every texture format - color and depth/stencil images cannot share one texture heap on this GPU");
     }
 
     RB_VK_GpuMemoryProperties props = rb_vk_gpu_memory_properties_from_memory_kind(RB_MemoryKind_GpuOnly);
     u32 memory_type_idx = rb_vk_find_memory_type(type_bits, props, 0);
     if(memory_type_idx == U32_MAX){
-        DOT_ERROR("No device-local memory type among those every texture format accepts");
+        FatalError("No device-local memory type among those every texture format accepts");
     }
 
     rb_vk_g_ctx->device.texture_memory_type    = memory_type_idx;
@@ -3575,7 +3744,7 @@ rb_vk_texture_memory_select(void)
 internal RB_TextureHeap
 rb_vk_texture_heap_create(i64 bytes)
 {
-    DOT_ASSERT(rb_vk_g_ctx->device.texture_memory_type != 0 || rb_vk_g_ctx->device.texture_heap_alignment != 0, "Tried to alloc before texture_memory_select ran!");
+    Assert(rb_vk_g_ctx->device.texture_memory_type != 0 || rb_vk_g_ctx->device.texture_heap_alignment != 0, "Tried to alloc before texture_memory_select ran!");
     VkMemoryAllocateInfo alloc_info = {0};
     alloc_info.sType           = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     alloc_info.memoryTypeIndex = rb_vk_g_ctx->device.texture_memory_type;
@@ -3600,9 +3769,9 @@ rb_vk_copy_memory(RB_CommandBuffer cmd_h, RB_GpuRange src, RB_GpuRange dst)
 {
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer *, cmd_h);
     rb_vk_assert_outside_suspended_pass(cmd);
-    DOT_ASSERT(src.size <= dst.size, "copy_memory destination (%" PRId64 " B) smaller than source (%" PRId64 " B)", dst.size, src.size);
+    Assert(src.size <= dst.size, "copy_memory destination ({}) smaller than source ({})", fmt_mem_size(cast(u64)dst.size), fmt_mem_size(cast(u64)src.size));
 
-    if(!rb_vk_g_ctx->device.device_address_commands){
+    if(!rb_vk_g_ctx->device.has_device_address_commands){
         VkDeviceSize src_offset = 0;
         VkDeviceSize dst_offset = 0;
         VkBuffer src_buffer = rb_vk_buffer_from_gpu_address(src.gpu, &src_offset);
@@ -3646,8 +3815,8 @@ rb_vk_texture_copy_region(RB_VK_Texture *texture, RB_GpuRange memory, RB_Texture
     u32 mip_w = DOT_MAX(1u, texture->vk_extent3d.width  >> copy.mip_level);
     u32 mip_h = DOT_MAX(1u, texture->vk_extent3d.height >> copy.mip_level);
     u32 mip_d = DOT_MAX(1u, texture->vk_extent3d.depth  >> copy.mip_level);
-    DOT_ASSERT(copy.mip_level < texture->mip_levels, "Texture copy mip %u out of range", copy.mip_level);
-    DOT_ASSERT(copy.slice < texture->array_layers, "Texture copy slice %u out of range", copy.slice);
+    Assert(copy.mip_level < texture->mip_levels, "Texture copy mip {} out of range", fmt_uint(copy.mip_level));
+    Assert(copy.slice < texture->array_layers, "Texture copy slice {} out of range", fmt_uint(copy.slice));
 
     VkDeviceMemoryImageCopyKHR region = {
         .sType                           = VK_STRUCTURE_TYPE_DEVICE_MEMORY_IMAGE_COPY_KHR,
@@ -3691,7 +3860,7 @@ rb_vk_copy_memory_to_texture(RB_CommandBuffer cmd_h, RB_GpuRange src, RB_Texture
     VkDeviceMemoryImageCopyKHR region = rb_vk_texture_copy_region(texture, src, copy);
     region.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
 
-    if(!rb_vk_g_ctx->device.device_address_commands){
+    if(!rb_vk_g_ctx->device.has_device_address_commands){
         VkDeviceSize offset = 0;
         VkBuffer vk_buffer = rb_vk_buffer_from_gpu_address(src.gpu, &offset);
         VkBufferImageCopy2 buffer_region = rb_vk_texture_buffer_copy_region(&region, offset);
@@ -3721,12 +3890,12 @@ rb_vk_copy_texture_to_memory(RB_CommandBuffer cmd_h, RB_Texture src, RB_GpuRange
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
     rb_vk_assert_outside_suspended_pass(cmd);
     RB_VK_Texture *texture = RB_HANDLE_UNPACK(RB_VK_Texture*, src);
-    DOT_ASSERT(texture->vk_usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT, "Texture '%s' can't be copied from (depth/stencil textures have no transfer usage)", texture->debug_name.buff);
+    Assert(texture->vk_usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT, "Texture '{}' can't be copied from (depth/stencil textures have no transfer usage)", fmt_cstr(texture->debug_name.buff));
 
     VkDeviceMemoryImageCopyKHR region = rb_vk_texture_copy_region(texture, dst, copy);
     region.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
 
-    if(!rb_vk_g_ctx->device.device_address_commands){
+    if(!rb_vk_g_ctx->device.has_device_address_commands){
         VkDeviceSize offset = 0;
         VkBuffer vk_buffer = rb_vk_buffer_from_gpu_address(dst.gpu, &offset);
         VkBufferImageCopy2 buffer_region = rb_vk_texture_buffer_copy_region(&region, offset);

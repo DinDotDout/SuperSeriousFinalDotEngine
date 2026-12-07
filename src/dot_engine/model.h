@@ -9,12 +9,11 @@
 
 enum
 {
-    DOT_MODEL_FILE_VERSION     = 3,
+    DOT_MODEL_FILE_VERSION     = 4,
 
     DOT_MODEL_FILE_ALIGN       = 256,
     DOT_MODEL_FILE_TABLE_ALIGN = 16,
     DOT_MODEL_FILE_MAX_MIPS    = 16,
-    DOT_BAKE_BATCH_COUNT       = 2,
 };
 
 ////////////////////////////////////////////////////////////////
@@ -24,12 +23,12 @@ typedef struct DOT_Submesh
 {
     f32x4x4 transform;
 
-    RB_GpuAddress index_addr;
-    RB_GpuAddress position_addr;
-    RB_GpuAddress normal_addr;
-    RB_GpuAddress tangent_addr;    // 0 if the source mesh had no tangents
-    RB_GpuAddress texcoord_addr;
-    RB_GpuAddress material_addr;
+    RB_GpuPtr(u32)             indices;
+    RB_GpuPtr(f32x3)           positions;
+    RB_GpuPtr(f32x3)           normals;
+    RB_GpuPtr(f32x4)           tangents;    // 0 if the source mesh had no tangents
+    RB_GpuPtr(f32x2)           texcoords;
+    RB_GpuPtr(RN_MaterialData) material;
 
     u32 index_count;
 }DOT_Submesh;
@@ -39,8 +38,13 @@ typedef struct DOT_Model
     u32 submesh_count;
     DOT_Submesh *submeshes;
 
-    u32 texture_count;
-    RB_Texture *textures;
+    // Asset cache entries this model holds a reference on, released by dot_model_destroy
+    u32      mesh_count;
+    Hash128 *mesh_hashes;
+    u32      texture_count;
+    Hash128 *texture_hashes;
+
+    RB_GpuTlsfAllocation materials;
 }DOT_Model;
 
 ////////////////////////////////////////////////////////////////
@@ -81,6 +85,7 @@ typedef struct DOT_ModelFileMesh
     u64 normal_offset;
     u64 texcoord_offset;
     u64 tangent_offset;
+
     u32 index_count;
     u32 vertex_count;
 }DOT_ModelFileMesh;
@@ -94,9 +99,9 @@ typedef struct DOT_ModelFileSubmesh
 
 typedef struct DOT_ModelFileMaterial
 {
-    DOT_MaterialGpu gpu;
-    u32 texture_indices[DOT_PBRTextureKind_Count];
-    u32 sampler_indices[DOT_PBRTextureKind_Count];
+    // In a .dotm texture and sampler slots hold indices into the file's texture and sampler tables (DOT_MODEL_FILE_NONE
+    // when unused), the loader replaces them with proper slots on upload
+    RN_MaterialData material;
 }DOT_ModelFileMaterial;
 
 // Every mip of the texture sits at data_offset in the file and mip_offsets are relative to it.
@@ -123,42 +128,45 @@ typedef struct DOT_ModelFileSampler
     u32 address_mode_v;
 }DOT_ModelFileSampler;
 
+// The header and tables of one .dotm, either read from the file or filled in by a bake
+typedef struct DOT_ModelFileTables
+{
+    DOT_ModelFileHeader    header;
+    DOT_ModelFileMesh     *meshes;
+    DOT_ModelFileSubmesh  *submeshes;
+    DOT_ModelFileMaterial *materials;
+    DOT_ModelFileTexture  *textures;
+    DOT_ModelFileSampler  *samplers;
+}DOT_ModelFileTables;
+
 ////////////////////////////////////////////////////////////////
 /// DOT_ASSET_CACHE
 // GPU resources shared by every loaded model, keyed by the content hash of their mesh or texture data.
-// Also owns the GPU memory model bakes encode textures in, one scratch and one readback arena per bake batch
+
+typedef struct DOT_ModelBaker DOT_ModelBaker;
+
+// ref_count is the number of loaded models using the entry, the entry is freed when it drops to 0
+typedef struct DOT_CachedTexture
+{
+    RN_Texture texture;
+    i64        ref_count;
+}DOT_CachedTexture;
+
+typedef struct DOT_CachedMesh
+{
+    RB_GpuTlsfAllocation data;
+    i64                  ref_count;
+}DOT_CachedMesh;
 
 typedef struct DOT_AssetCache
 {
-    bool          initialized;
-    Arena        *arena;
-    RN_RenderCtx *renderer;
-    HashMap(Hash128, RN_BindlessTexture) textures;
-    HashMap(Hash128, RB_GpuAddress)      meshes;
-    RB_GpuArena   bake_scratch[DOT_BAKE_BATCH_COUNT];
-    RB_GpuArena   bake_readback[DOT_BAKE_BATCH_COUNT];
+    bool            initialized;
+    Arena          *arena;
+    RN_RenderCtx   *renderer;
+    DOT_ModelBaker *baker;
+    HashMap(Hash128, DOT_CachedTexture) textures;
+    HashMap(Hash128, DOT_CachedMesh)    meshes;
 }DOT_AssetCache;
-
-////////////////////////////////////////////////////////////////
-/// DOT_GLTF_FUNCTIONS
-
-internal inline void*
-dot_cgltf_alloc(void *user, cgltf_size size)
-{
-    Arena *arena = cast(Arena*)user;
-    void *result = PUSH_SIZE(arena, size);
-    DOT_LOG("allocating %u onto %p", size, result);
-    return result;
-}
-
-internal inline void
-dot_cgltf_free(void *user, void* ptr)
-{
-    DOT_LOG("freeing memory %p", ptr);
-    DOT_UNUSED(user, ptr);
-}
-
-internal cgltf_data    *dot_gltf_load_from_path(Arena *arena, String8 path);
 
 ////////////////////////////////////////////////////////////////
 /// DOT_MODEL_FUNCTIONS
@@ -166,15 +174,15 @@ internal cgltf_data    *dot_gltf_load_from_path(Arena *arena, String8 path);
 DOT_ENGINE_API DOT_Model    dot_model_load(DOT_AssetCache *cache, String8 gltf_path);
 DOT_ENGINE_API void         dot_model_destroy(DOT_AssetCache *cache, DOT_Model *model);
 internal String8            dot_model_baked_path(Arena *arena, String8 source_path);
-internal DOT_Model          dot_model_bake(DOT_AssetCache *cache, String8 gltf_path, String8 baked_path, bool compress);
 internal DOT_Model          dot_model_load_baked(DOT_AssetCache *cache, String8 baked_path);
+internal DOT_Model          dot_model_from_tables(DOT_AssetCache *cache, DOT_ModelFileTables *tables);
 
 ////////////////////////////////////////////////////////////////
 /// DOT_ASSET_CACHE_FUNCTIONS
 
-internal void dot_asset_cache_init(Arena *arena, RN_RenderCtx *renderer, DOT_AssetCache *cache);
+internal void dot_asset_cache_init(Arena *arena, RN_RenderCtx *renderer, DOT_ModelBaker *baker, DOT_AssetCache *cache);
 internal void dot_asset_cache_end(DOT_AssetCache *cache);
-internal void dot_asset_cache_add_texture(DOT_AssetCache *cache, DOT_ModelFileTexture const *entry, RB_CpuGpuSpan staging);
-internal void dot_asset_cache_add_mesh(DOT_AssetCache *cache, DOT_ModelFileMesh const *entry, RB_CpuGpuSpan staging);
+internal RB_Texture    dot_asset_cache_add_texture(DOT_AssetCache *cache, DOT_ModelFileTexture *entry);
+internal RB_GpuAddress dot_asset_cache_add_mesh(DOT_AssetCache *cache, DOT_ModelFileMesh *entry);
 
 #endif // DOT_MODEL_H!

@@ -1,5 +1,5 @@
 internal String8
-string8(u8 *s, u64 size)
+str8_make(u8 *s, u64 size)
 {
     String8 str = {.str = s, .size = size};
     return str;
@@ -63,11 +63,11 @@ char_hex_value(u8 c)
 }
 
 internal String8
-string8_append_string8(Arena *arena, String8 a, String8 b)
+str8_append_string8(Arena *arena, String8 a, String8 b)
 {
     String8 new_str = {
         .size = a.size+b.size,
-        .str = PUSH_ARRAY_NO_ZERO(arena, u8, new_str.size + 1)
+        .str = push_array_no_zero(arena, u8, new_str.size + 1)
     };
     MEMORY_COPY(new_str.str, a.str, a.size);
     MEMORY_COPY(new_str.str + a.size, b.str, b.size);
@@ -76,16 +76,16 @@ string8_append_string8(Arena *arena, String8 a, String8 b)
 }
 
 internal b32
-string8_starts_with(String8 string, String8 tok)
+str8_starts_with(String8 string, String8 tok)
 {
     if(string.size < tok.size)
         return false;
-    String8 new = string8(string.str, tok.size);
-    return string8_equal(new, tok);
+    String8 new = str8_make(string.str, tok.size);
+    return str8_equal(new, tok);
 }
 
 internal String8
-string8_skip_last_slash(String8 string)
+str8_skip_last_slash(String8 string)
 {
     if(string.size == 0){
         return string;
@@ -105,7 +105,7 @@ string8_skip_last_slash(String8 string)
 }
 
 internal String8
-string8_trim_whitespace(String8 string)
+str8_trim_whitespace(String8 string)
 {
     while(string.size > 0 && char_is_whitespace(string.str[0])){
         string.str  += 1;
@@ -118,9 +118,25 @@ string8_trim_whitespace(String8 string)
 }
 
 internal String8
-string8_file_stem(String8 path)
+str8_prefix(String8 string, i64 size)
 {
-    String8 name = string8_skip_last_slash(path);
+    string.size = DOT_CLAMP(size, 0, string.size);
+    return(string);
+}
+
+internal String8
+str8_skip(String8 string, i64 size)
+{
+    i64 skip_size = DOT_CLAMP(size, 0, string.size);
+    string.str  += skip_size;
+    string.size -= skip_size;
+    return(string);
+}
+
+internal String8
+str8_file_stem(String8 path)
+{
+    String8 name = str8_skip_last_slash(path);
     for(i64 c = 0; c < name.size; ++c){
         if(name.str[c] == '.'){
             name.size = c;
@@ -131,7 +147,7 @@ string8_file_stem(String8 path)
 }
 
 internal String8
-string8_chop_last_slash(String8 string)
+str8_chop_last_slash(String8 string)
 {
     if(string.size == 0){
         return string;
@@ -151,7 +167,7 @@ string8_chop_last_slash(String8 string)
 }
 
 internal String8
-string8_strip_file_extension(String8 string)
+str8_strip_file_extension(String8 string)
 {
     if(string.size <= 0){
         return string;
@@ -171,7 +187,7 @@ string8_strip_file_extension(String8 string)
 }
 
 internal String8
-string8_file_extension(String8 string)
+str8_file_extension(String8 string)
 {
     if(string.size <= 0){
         return string;
@@ -193,11 +209,11 @@ string8_file_extension(String8 string)
 }
 
 internal String8
-string8_copy(Arena *arena, String8 string)
+str8_copy(Arena *arena, String8 string)
 {
   String8 str;
   str.size = string.size;
-  str.str = PUSH_ARRAY_NO_ZERO(arena, u8, str.size + 1);
+  str.str = push_array_no_zero(arena, u8, str.size + 1);
   if(string.size > 0){
       MEMORY_COPY(str.str, string.str, string.size);
   }
@@ -206,7 +222,7 @@ string8_copy(Arena *arena, String8 string)
 }
 
 internal b32
-string8_equal(String8 a, String8 b)
+str8_equal(String8 a, String8 b)
 {
     if(a.size == b.size){
         b32 result = MEMORY_EQUAL(a.str, b.str, a.size);
@@ -215,8 +231,39 @@ string8_equal(String8 a, String8 b)
     return false;
 }
 
+internal i64
+str8_find(String8 haystack, String8 needle)
+{
+    i64 result = -1;
+    if(needle.size == 0 || haystack.size < needle.size){
+        return(result);
+    }
+    for(i64 i = 0; i <= haystack.size - needle.size; ++i){
+        String8 candidate = str8_make(haystack.str + i, cast(u64)needle.size);
+        if(str8_equal(candidate, needle)){
+            result = i;
+            break;
+        }
+    }
+    return(result);
+}
+
+internal i64
+str8_find_last(String8 haystack, String8 needle)
+{
+    i64 result = -1;
+    for(i64 i = haystack.size - needle.size; i >= 0; --i){
+        String8 candidate = str8_make(haystack.str + i, cast(u64)needle.size);
+        if(str8_equal(candidate, needle)){
+            result = i;
+            break;
+        }
+    }
+    return(result);
+}
+
 internal b32
-string8_find_substring(String8 haystack, String8 needle)
+str8_find_substring(String8 haystack, String8 needle)
 {
     if(needle.size == 0 || haystack.size < needle.size){
         return false;
@@ -243,7 +290,7 @@ string8_find_substring(String8 haystack, String8 needle)
 }
 
 internal b32
-string8_contains(String8 haystack, String8 needle)
+str8_contains(String8 haystack, String8 needle)
 {
     if(needle.size == 0 || haystack.size < needle.size){
         return false;
@@ -269,11 +316,11 @@ string8_contains(String8 haystack, String8 needle)
 }
 
 internal b32
-string8_array_contains(u64 size, String8 *arr, String8 b)
+str8_array_contains(u64 size, String8 *arr, String8 b)
 {
     b32 found = false;
     for(u64 i = 0; i < size; ++i){
-        found = string8_equal(arr[i], b);
+        found = str8_equal(arr[i], b);
         if(found){
             break;
         }
@@ -282,7 +329,7 @@ string8_array_contains(u64 size, String8 *arr, String8 b)
 }
 
 internal String8
-string8_from_cstring(char *c)
+str8_from_cstring(char *c)
 {
     String8 result = {.cstr = c, .size = strlen(c)};
     return result;
@@ -291,66 +338,15 @@ string8_from_cstring(char *c)
 internal const char**
 cstr_array_from_string8_array(Arena *arena, u64 size, const String8 src[])
 {
-    const char **dst = PUSH_ARRAY(arena, const char*, size);
+    const char **dst = push_array(arena, const char*, size);
     for(u64 i = 0; i < size; ++i){
         dst[i] = src[i].cstr;
     }
     return dst;
 }
 
-internal String8
-string8_format_va(Arena *arena, char *fmt, va_list args)
-{
-    va_list args2;
-    va_copy(args2, args);
-    u32 needed_bytes = dot_vsnprintf(0, 0, fmt, args) + 1;
-    String8 result = {0};
-    result.str  = PUSH_ARRAY_NO_ZERO(arena, u8, needed_bytes);
-    result.size = dot_vsnprintf((char*)result.str, needed_bytes, fmt, args2);
-    result.str[result.size] = 0;
-    va_end(args2);
-    return result;
-}
-
-internal String8
-string8_format(Arena *arena, char *fmt, ...)
-{
-    va_list args;
-    va_start(args, fmt);
-    String8 result = string8_format_va(arena, fmt, args);
-    va_end(args);
-    return result;
-}
-
-internal char*
-cstr_format_va(Arena *arena, char *fmt, va_list args)
-{
-    va_list args2;
-    va_copy(args2, args);
-
-    u32 needed_bytes = dot_vsnprintf(0, 0, fmt, args) + 1;
-
-    char *result = PUSH_ARRAY_NO_ZERO(arena, char, needed_bytes);
-    dot_vsnprintf(result, needed_bytes, fmt, args2);
-
-    va_end(args2);
-    return result;
-}
-
-internal char*
-cstr_format(Arena *arena, char *fmt, ...)
-{
-    va_list args;
-    va_start(args, fmt);
-
-    char *result = cstr_format_va(arena, fmt, args);
-
-    va_end(args);
-    return result;
-}
-
 internal i64
-string8_compare(String8 a, String8 b)
+str8_compare(String8 a, String8 b)
 {
     for(u32 i = 0; i < DOT_MIN(a.size, b.size); ++i){
         u8 char_a = a.str[i];
@@ -374,8 +370,18 @@ u64_hash_from_string8(String8 string, u64 seed)
     return result;
 }
 
+internal u64
+u64_from_string8(String8 string)
+{
+    u64 result = 0;
+    for(i64 i = 0; i < string.size && char_is_digit(string.str[i]); ++i){
+        result = result * 10 + cast(u64)(string.str[i] - '0');
+    }
+    return(result);
+}
+
 internal String8
-string8_from_cstring_capped(void *cstr, void *cap)
+str8_from_cstring_capped(void *cstr, void *cap)
 {
     u8 *start = cast(u8 *)cstr;
     u8 *end   = cast(u8 *)cap;
@@ -390,9 +396,9 @@ string8_from_cstring_capped(void *cstr, void *cap)
 }
 
 internal void
-string8_list_push_node(Arena *arena, String8List *list, String8 string)
+str8_list_push_node(Arena *arena, String8List *list, String8 string)
 {
-    String8Node *str8node = PUSH_STRUCT(arena, String8Node);
+    String8Node *str8node = push_struct(arena, String8Node);
     str8node->str = string;
     SLL_QUEUE_PUSH(list->first, list->last, str8node);
     list->count += 1;
@@ -400,7 +406,7 @@ string8_list_push_node(Arena *arena, String8List *list, String8 string)
 }
 
 internal String8List
-string8_split(Arena *arena, String8 string, u64 split_char_count, u8 *split_chars)
+str8_split(Arena *arena, String8 string, u64 split_char_count, u8 *split_chars)
 {
     String8List list = {0};
     u8 *substr = string.str;
@@ -417,24 +423,24 @@ string8_split(Arena *arena, String8 string, u64 split_char_count, u8 *split_char
             }
         }
         if(is_split){
-            String8 str = string8(substr, head - substr);
-            string8_list_push_node(arena, &list, str);
+            String8 str = str8_make(substr, head - substr);
+            str8_list_push_node(arena, &list, str);
             substr = head + 1;
         }
     }
     if(substr < tail){
-        String8 str = string8(substr, head - substr);
-        string8_list_push_node(arena, &list, str);
+        String8 str = str8_make(substr, head - substr);
+        str8_list_push_node(arena, &list, str);
     }
     return list;
 }
 
 internal String8
-string8_list_join(Arena *arena, String8List *list)
+str8_list_join(Arena *arena, String8List *list)
 {
     String8 res = {0};
     res.size = list->total_size;
-    res.str = PUSH_ARRAY_NO_ZERO(arena, u8, list->total_size);
+    res.str = push_array_no_zero(arena, u8, list->total_size);
 
     u64 pos = 0;
     for(String8Node *curr_node = list->first; curr_node; curr_node = curr_node->next){

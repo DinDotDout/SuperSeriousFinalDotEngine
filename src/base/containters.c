@@ -1,8 +1,9 @@
 internal u64
 array_bounds_check(u64 elem_idx, u64 capacity, SourceLocation location)
 {
+    DOT_UNUSED(location);
     if(elem_idx >= capacity){
-        DOT_ERROR_LOCATION(location,"Array idx %" PRIu64 " out of max capacity %" PRIu64 "\n", elem_idx, capacity);
+        FatalErrorAt(location, "Array idx {} out of max capacity {}", fmt_uint(elem_idx), fmt_uint(capacity));
     }
     return elem_idx;
 }
@@ -15,7 +16,7 @@ raw_buffer_get(u8 raw_buffer[], u32 elem_idx, u32 elem_size)
 }
 
 // All struct pointers share one representation in C, so checking one covers every list node type
-DOT_STATIC_ASSERT(sizeof(struct PtrReplaceProbe *) == sizeof(void *), "ptr_replace assumes struct pointers are void* sized");
+StaticAssert(sizeof(struct PtrReplaceProbe *) == sizeof(void *), "ptr_replace assumes struct pointers are void* sized");
 
 // dst points at a pointer slot: stores src there and returns what it held. memcpy keeps it free of
 // void** type punning
@@ -60,7 +61,7 @@ internal u32
 pool_handle_to_pool_idx(Pool *p, PoolHandle h)
 {
     if(h.idx >= p->capacity){
-        DOT_WARNING("Pool idx out of bounds. Returning default");
+        log_warning("Pool idx out of bounds. Returning default");
         return 0;
     }
     return h.idx;
@@ -70,7 +71,7 @@ internal PoolHandle
 pool_handle_get_default(Pool *p)
 // pool_handle_get_default(Pool *p, u32 elem_size, u8 *data)
 {
-    DOT_ASSERT(p->capacity > 0, "Uninitialized pool");
+    Assert(p->capacity > 0, "Uninitialized pool");
     PoolHandle h = POOL_DEFAULT_HANDLE;
     // u32 idx = pool_handle_to_pool_idx(p, h);
     // void *elem = raw_buffer_get(data, idx, elem_size);
@@ -81,13 +82,13 @@ pool_handle_get_default(Pool *p)
 internal PoolHandle
 pool_alloc(Pool *p, u32 elem_size, void *data)
 {
-    if (DOT_UNLIKELY(p->count >= p->capacity)){
-        DOT_WARNING("Pool capacity exceeded, returning default handle");
+    if (DOT_UNLIKELY(p->allocated_count >= p->capacity)){
+        log_warning("Pool capacity exceeded, returning default handle");
         return POOL_DEFAULT_HANDLE;
     }
 
-    PoolHandle h = { .idx = p->idx_buffer[p->count] };
-    p->count++;
+    PoolHandle h = { .idx = p->idx_buffer[p->allocated_count] };
+    p->allocated_count++;
 
     void *elem = raw_buffer_get(data, h.idx, elem_size);
     MEMORY_ZERO(elem, elem_size);
@@ -97,25 +98,27 @@ pool_alloc(Pool *p, u32 elem_size, void *data)
 internal void
 pool_free(Pool *p, PoolHandle h)
 {
-    DOT_ASSERT(p->capacity > 0, "Uninitialized pool");
-    if(h.idx == 0 || p->count == 1){
+    Assert(p->capacity > 0, "Uninitialized pool");
+    b32 is_default_handle      = h.idx == POOL_DEFAULT_HANDLE.idx;
+    b32 only_default_allocated = p->allocated_count == 1;
+    if(is_default_handle || only_default_allocated){
         return;
     }
-    p->count -= 1;
-    p->idx_buffer[p->count] = h.idx;
+    p->allocated_count -= 1;
+    p->idx_buffer[p->allocated_count] = h.idx;
 }
 
 internal void*
 pool_init(Arena *arena, Pool *p, u32 capacity, u32 elem_size, u32 alignment)
 {
     MEMORY_ZERO_STRUCT(p);
-    p->capacity   = capacity;
-    p->count      = 1;
-    p->idx_buffer = PUSH_ARRAY_NO_ZERO(arena, u32, capacity);
+    p->capacity        = capacity;
+    p->allocated_count = 1;
+    p->idx_buffer      = push_array_no_zero(arena, u32, capacity);
     for(u32 i = 0; i < capacity; i++){
         p->idx_buffer[i] = i;
     }
-    void *data = PUSH_ARRAY_NO_ZERO_ALIGNED(arena, u8, capacity * elem_size, alignment);
+    void *data = push_array_no_zero_aligned(arena, u8, capacity * elem_size, alignment);
     MEMORY_ZERO(data, elem_size); // Zero first element
     return(data);
 }
@@ -139,7 +142,7 @@ memory_pool_alloc(Arena *arena, MemoryPool *multi_memory_pool)
     if(next_free){
         return next_free->memory;
     }
-    MemoryPoolBlock *new_block = (MemoryPoolBlock*)PUSH_SIZE(arena, sizeof(MemoryPoolBlock) + multi_memory_pool->block_size_b);
+    MemoryPoolBlock *new_block = (MemoryPoolBlock*)push_array(arena, u8, sizeof(MemoryPoolBlock) + multi_memory_pool->block_size_b);
 #if DOT_DEBUG
     new_block->tag = 0xDEADBEEF + multi_memory_pool->block_size_b;
 #endif
@@ -153,8 +156,9 @@ memory_pool_free(MemoryPool *multi_memory_pool, u8 *ptr)
 #if DOT_DEBUG
     u64 tag = block->tag;
     tag -= multi_memory_pool->block_size_b;
-    if(tag != 0xDEADBEEF){
-        DOT_ERROR("Tag corruption. Either you passed in memory not owned by this pool or the tag got corrupted");
+    b32 tag_corrupted = tag != 0xDEADBEEF;
+    if(tag_corrupted){
+        FatalError("Tag corruption. Either you passed in memory not owned by this pool or the tag got corrupted");
     }
 #endif
     SLL_STACK_PUSH(multi_memory_pool->next_free_block, block);
@@ -173,11 +177,11 @@ multi_memory_pool_create(Arena *arena, MultiMemoryPoolBlockSizes create_info)
 {
     MultiMemoryPool multi_pool = {0};
     multi_pool.pools_count = create_info.count;
-    multi_pool.memoy_pools = PUSH_ARRAY(arena, MemoryPool, multi_pool.pools_count);
+    multi_pool.memoy_pools = push_array(arena, MemoryPool, multi_pool.pools_count);
 
     for(u32 i = 0; i < multi_pool.pools_count; ++i){
-        u32 block_size = SLICE_GET(create_info, i);
-        DOT_ASSERT(IS_POW2(block_size), "pool_size %m isn't a power of 2", block_size);
+        u32 block_size = slice_get(create_info, i);
+        Assert(IS_POW2(block_size), "pool_size {} isn't a power of 2", fmt_mem_size(block_size));
         *multi_pool.memoy_pools = memory_pool_create(block_size);
     }
     quicksort_MemoryPool(multi_pool.memoy_pools, 0, multi_pool.pools_count - 1);
@@ -196,7 +200,7 @@ multi_memory_pool_alloc(Arena *arena, MultiMemoryPool *multi_memory_pool, u64 si
         }
     }
     if(!candidate_found){
-        DOT_ERROR("Not pool could satisfy the memory requirement");
+        FatalError("Not pool could satisfy the memory requirement");
     }
     u8 *mem = memory_pool_alloc(arena, candidate_found);
     return(mem);
@@ -204,9 +208,9 @@ multi_memory_pool_alloc(Arena *arena, MultiMemoryPool *multi_memory_pool, u64 si
 
 void testsing()
 {
-    Arena *a = ARENA_CREATE();
+    Arena *a = arena_create();
     MULTI_MEMORY_POOL_CREATE(a, 4, 8, 16);
-    multi_memory_pool_create(a, (MultiMemoryPoolBlockSizes) SLICE_LIT(u32, 4,8,16));
+    multi_memory_pool_create(a, (MultiMemoryPoolBlockSizes) slice_lit(u32, 4,8,16));
 }
 
 ////////////////////////////////////////////////////////////////
@@ -214,7 +218,7 @@ void testsing()
 /// Tree Pool
 
 internal TreeHeader*
-tree_header_(TreePool *tree_pool, PoolHandle h, u32 elem_size, u8 *data)
+tree__header(TreePool *tree_pool, PoolHandle h, u32 elem_size, u8 *data)
 {
     Pool *pool = &tree_pool->pool;
     u32 idx = pool_handle_to_pool_idx(pool, h);
@@ -236,7 +240,7 @@ tree_init(Arena *arena, TreePool *tree_pool, u32 capacity, u32 elem_size, u32 al
 internal PoolHandle
 tree_get_next_sibling(TreePool *tree_pool, PoolHandle node, u32 elem_size, u8 *data)
 {
-    TreeHeader *node_header = tree_header_(tree_pool, node, elem_size, data);
+    TreeHeader *node_header = tree__header(tree_pool, node, elem_size, data);
     PoolHandle sibling = node_header->sibling;
     return(sibling);
 }
@@ -244,7 +248,7 @@ tree_get_next_sibling(TreePool *tree_pool, PoolHandle node, u32 elem_size, u8 *d
 internal PoolHandle
 tree_get_last_child(TreePool *tree_pool, PoolHandle parent, u32 elem_size, u8 *data)
 {
-    TreeHeader *parent_header = tree_header_(tree_pool, parent, elem_size ,data);
+    TreeHeader *parent_header = tree__header(tree_pool, parent, elem_size ,data);
     PoolHandle last_child = parent_header->last_child;
     return(last_child);
 }
@@ -260,8 +264,8 @@ tree_get_first_child(TreePool *tree_pool, PoolHandle parent, u32 elem_size, u8 *
 internal void
 tree_push_sibling(TreePool *tree_pool, PoolHandle prev_h, PoolHandle new, u32 elem_size, u8 *data)
 {
-    TreeHeader *prev_header = tree_header_(tree_pool, prev_h, elem_size, data);
-    TreeHeader *new_header = tree_header_(tree_pool, new, elem_size, data);
+    TreeHeader *prev_header = tree__header(tree_pool, prev_h, elem_size, data);
+    TreeHeader *new_header = tree__header(tree_pool, new, elem_size, data);
     new_header->sibling = prev_header->sibling;
     prev_header->sibling = new;
 }
@@ -270,8 +274,8 @@ internal void
 tree_push_front(TreePool *tree_pool, PoolHandle parent, PoolHandle new, u32 elem_size, u8 *data)
 {
     if(parent.idx != 0){
-        TreeHeader *parent_header = tree_header_(tree_pool, parent, elem_size, data);
-        TreeHeader *new_header = tree_header_(tree_pool, new, elem_size ,data);
+        TreeHeader *parent_header = tree__header(tree_pool, parent, elem_size, data);
+        TreeHeader *new_header = tree__header(tree_pool, new, elem_size ,data);
         if(pool_handle_is_default(parent_header->last_child)){
             parent_header->last_child = new;
             new_header->sibling = new;
@@ -292,9 +296,9 @@ tree_push_front_new(TreePool *tree_pool, PoolHandle parent, u32 elem_size, u8 *d
 internal PoolHandle
 tree_pop_sibling(TreePool *tree_pool, PoolHandle node, u32 elem_size, u8 *data)
 {
-    TreeHeader *node_header = tree_header_(tree_pool, node, elem_size, data);
+    TreeHeader *node_header = tree__header(tree_pool, node, elem_size, data);
     PoolHandle old_sibling = node_header->sibling;
-    TreeHeader *old_header = tree_header_(tree_pool, old_sibling, elem_size, data);
+    TreeHeader *old_header = tree__header(tree_pool, old_sibling, elem_size, data);
     node_header->sibling = old_header->sibling;
     return(old_sibling);
 }
@@ -303,7 +307,7 @@ internal void
 tree_pop_front(TreePool *tree_pool, PoolHandle parent, u32 elem_size, u8 *data)
 {
     if(parent.idx != 0){
-        TreeHeader *p = tree_header_(tree_pool, parent, elem_size, data);
+        TreeHeader *p = tree__header(tree_pool, parent, elem_size, data);
         PoolHandle old_first_h = tree_pop_sibling(tree_pool, p->last_child, elem_size, data);
         pool_free(&tree_pool->pool, old_first_h);
     }
@@ -314,13 +318,13 @@ tree_pop_front(TreePool *tree_pool, PoolHandle parent, u32 elem_size, u8 *data)
 internal TreeIterator
 tree_iter_begin(Arena *arena, TreePool *tree_pool, u32 elem_size, u8 *data, PoolHandle iter_root)
 {
-    u32 stack_capacity = tree_pool->pool.count - 1; // Zero is reserved, so we skip it
+    u32 stack_capacity = tree_pool->pool.allocated_count - 1; // Zero is reserved, so we skip it
     TreeIterator it = {
         .tree_pool = tree_pool,
         .elem_size = elem_size,
         .data = data,
         .stack_capacity = stack_capacity,
-        .stack = PUSH_ARRAY_NO_ZERO(arena, PoolHandle, stack_capacity),
+        .stack = push_array_no_zero(arena, PoolHandle, stack_capacity),
         .stack_idx = 0,
     };
     it.stack[it.stack_idx++] = iter_root;
@@ -342,7 +346,7 @@ tree_iter_next(TreeIterator *it)
     PoolHandle next = tree_get_next_sibling(it->tree_pool, first, it->elem_size, it->data);
     while (next.idx != first.idx) {
         if (it->stack_idx >= it->stack_capacity) {
-          DOT_ERROR("Tree iterator capacity exceeded, either the iterator is "
+          FatalError("Tree iterator capacity exceeded, either the iterator is "
                     "too small or a node has been inserted more than once");
         }
         it->stack[it->stack_idx++] = next;
@@ -381,45 +385,45 @@ DOT_TEST_SUITE(sll_tests)
 
 DOT_TEST_SUITE(array_tests)
 {
-    typedef ARRAY(int, 7) intArray7;
-    intArray7 arr = ARRAY_LIT(int, 3, 4, 5, 9);
+    typedef Array(int, 7) intArray7;
+    intArray7 arr = array_lit(int, 3, 4, 5, 9);
     (void)arr;
 
     DOT_TestResults test = {0};
-    ARRAY(int, 7) array = ARRAY_LIT(int, 3, 4, 5, 9);
+    Array(int, 7) array = array_lit(int, 3, 4, 5, 9);
 
-    int v = ARRAY_GET(array, 6);
+    int v = array_get(array, 6);
     DOT_TEST_CHECK(test, "Array zero init", v == 0);
 
-    ARRAY_GET(array, 6) = 5;
-    DOT_TEST_CHECK(test, "Array assign", ARRAY_GET(array, 6) == 5);
+    array_get(array, 6) = 5;
+    DOT_TEST_CHECK(test, "Array assign", array_get(array, 6) == 5);
 
-    ARRAY_PUSH(array, 7);
-    DOT_TEST_CHECK(test, "Array assign", ARRAY_GET(array, array.count - 1) == 7);
+    array_push(array, 7);
+    DOT_TEST_CHECK(test, "Array assign", array_get(array, array.count - 1) == 7);
     return test;
 }
 
 // (jd) Too lazy to add tests since I won't be using this anymore
 DOT_TEST_SUITE(slice_test)
 {
-    typedef SLICE(int) IntSlice;
+    typedef Slice(int) IntSlice;
 
     DOT_TestResults test = {0};
-    SLICE(int) slice = SLICE_LIT(int, 3, 4, 5, 9, 8, 10, 50);
+    Slice(int) slice = slice_lit(int, 3, 4, 5, 9, 8, 10, 50);
 
-    int v = SLICE_GET(slice, 6);
+    int v = slice_get(slice, 6);
     bool valid = v == 10;
 
-    SLICE_GET(slice, 6) = 5;
+    slice_get(slice, 6) = 5;
 
-    SLICE_GET(slice, 2) = 7;
+    slice_get(slice, 2) = 7;
     valid = v == 5;
     (void)valid;
 
-    IntSlice slice2 = SLICE_LIT(int, 3, 4, 5, 9, 8, 10, 50);
-    int v2 = SLICE_GET(slice2, 1);
+    IntSlice slice2 = slice_lit(int, 3, 4, 5, 9, 8, 10, 50);
+    int v2 = slice_get(slice2, 1);
     bool valid2 = v2 == 0;
-    SLICE_GET(slice2, 6) = 5;
+    slice_get(slice2, 6) = 5;
     (void) valid2;
     return test;
 }
@@ -433,7 +437,7 @@ DOT_TEST_SUITE(pool_tests)
         int   alive;
     } Particle;
 
-    Arena *arena = ARENA_CREATE();
+    Arena *arena = arena_create();
 
     POOL(Particle) pp;
 
@@ -476,7 +480,7 @@ DOT_TEST_SUITE(pool_tests)
     PoolHandle h = POOL_ALLOC(&pp);
     DOT_TEST_CHECK(test, "Alloc fail test", h.idx == 0);
 
-    DOT_TEST_CHECK(test, "Reached total count", pp.pool.count == 16);
+    DOT_TEST_CHECK(test, "Reached total count", pp.pool.allocated_count == 16);
 
     return test;
 }
@@ -492,7 +496,7 @@ DOT_TEST_SUITE(tree_tests)
         TreeHeader  node;
     }SceneNode;
 
-    Arena *arena = ARENA_CREATE();
+    Arena *arena = arena_create();
 
     TREE_POOL(SceneNode) tp;
     TREE_INIT(arena, SceneNode, &tp, 32);

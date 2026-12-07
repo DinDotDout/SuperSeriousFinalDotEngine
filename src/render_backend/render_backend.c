@@ -2,10 +2,10 @@
 #define RB_HANDLE_UNPACK(T, handle) ((T) handle.h)
 
 #if DOT_ENABLED(RB_BACKEND_SINGLE) && DOT_ENABLED(RB_BACKEND_VK)
-#   define RB_SINGLE_DEVICE_KIND RB_DeviceKind_Vk
+#   define RB_SINGLE_DEVICE_KIND RB_BackendKind_Vk
 #   define X(name, ret, params) global ret (* const rb_##name) params = rb_vk_##name;
 #elif DOT_ENABLED(RB_BACKEND_SINGLE) && DOT_ENABLED(RB_BACKEND_DX12)
-#   define RB_SINGLE_DEVICE_KIND RB_DeviceKind_Dx12
+#   define RB_SINGLE_DEVICE_KIND RB_BackendKind_Dx12
 #   define X(name, ret, params) global ret (* const rb_##name) params = rb_dx12_##name;
 #else
 #   define X(name, ret, params) global ret (*rb_##name) params;
@@ -25,20 +25,20 @@ rb_debug_message_default(RB_DebugMessage *msg, void *user_data)
     }
 
     Scratch s = scratch_begin(0,0);
-    String8 mssg = string8_format(s.arena, "MessageID: %S %lld\nMessage: %S\n\n", msg->id_name, msg->id, msg->text);
+    String8 mssg = str8_fmt(s.arena, "MessageID: {} {}\nMessage: {}\n\n", fmt_str8(msg->id_name), fmt_int(msg->id), fmt_str8(msg->text));
 
     partial_switch_begin(msg->severity){
     case RB_DebugSeverity_Error:{
         // Validation errors are our bug, so panic. Loader/general ones are environmental: log and go on.
         if(msg->categories & RB_DebugCategoryBit_Validation){
-            DOT_ERROR("%S", mssg);
+            FatalError("{}", fmt_str8(mssg));
         }else{
-			DOT_WARNING("%S", mssg);
-			os_print_stacktrace();
+			log_warning("{}", fmt_str8(mssg));
+			log_stacktrace();
 		}
     }break;
     case RB_DebugSeverity_Warning:{
-        DOT_WARNING("%S", mssg);
+        log_warning("{}", fmt_str8(mssg));
     }break;
     default: break;
     }partial_switch_end;
@@ -60,22 +60,22 @@ rb_debug_message_emit(RB_DebugMessage *msg)
 }
 
 internal void
-rb_begin(RB_DeviceKind kind, Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc)
+rb_begin(RB_BackendKind kind, Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc)
 {
-    DOT_ASSERT(window.kind < OS_WindowSystemKind_Count);
-    DOT_ASSERT(kind == RB_DeviceKind_Null || os_window_system_is_native(window.kind), "Window system %S is not native to this OS", os_window_system_name(window.kind));
+    Assert(window.kind < OS_WindowSystemKind_Count);
+    Assert(kind == RB_BackendKind_Null || os_window_system_is_native(window.kind), "Window system {} is not native to this OS", fmt_str8(os_window_system_name(window.kind)));
 #if DOT_ENABLED(RB_BACKEND_SINGLE)
-    DOT_ASSERT(kind == RB_SINGLE_DEVICE_KIND, "RB_BACKEND_SINGLE build can't switch to device kind %d", kind);
+    Assert(kind == RB_SINGLE_DEVICE_KIND, "RB_BACKEND_SINGLE build can't switch to device kind {}", fmt_int(kind));
 #else
     partial_switch_begin(kind){
-    case RB_DeviceKind_Null:
+    case RB_BackendKind_Null:
     {
         #define X(name, ret, params) rb_##name = rb_null_##name;
         RB_ProcedureXList
         #undef X
     }break;
 #if DOT_ENABLED(RB_BACKEND_VK)
-    case RB_DeviceKind_Vk:
+    case RB_BackendKind_Vk:
     {
         #define X(name, ret, params) rb_##name = rb_vk_##name;
         RB_ProcedureXList
@@ -83,14 +83,14 @@ rb_begin(RB_DeviceKind kind, Arena *arena, OS_NativeWindow window, RB_DeviceDesc
     }break;
 #endif
 #if DOT_ENABLED(RB_BACKEND_DX12)
-    case RB_DeviceKind_Dx12:
+    case RB_BackendKind_Dx12:
     {
         #define X(name, ret, params) rb_##name = rb_dx12_##name;
         RB_ProcedureXList
         #undef X
     }break;
 #endif
-    default: DOT_ERROR("Device kind %d is not compiled in (see RB_BACKEND_*)", kind); return;
+    default: FatalError("Device kind {} is not compiled in (see RB_BACKEND_*)", fmt_int(kind)); return;
     }partial_switch_end;
 #endif
     rb_init(arena, window, desc);
@@ -107,136 +107,185 @@ rb_texture_format_info_from_format(RB_FormatKind fmt)
     // 1 byte/texel
     case RB_FormatKind_R8_Unorm:
     case RB_FormatKind_R8_Uint:
-        info.block_size = 1;
+        info.block_size    = 1;
+        info.channel_count = 1;
     break;
     case RB_FormatKind_R8_Srgb:
-        info.block_size = 1;
+        info.block_size    = 1;
+        info.channel_count = 1;
         info.format_flags |= RB_TextureFormatBit_Srgb;
     break;
     case RB_FormatKind_S8_Uint:
-        info.block_size = 1;
+        info.block_size    = 1;
+        info.channel_count = 1;
         info.format_flags |= RB_TextureFormatBit_Stencil;
     break;
 
     // 2 bytes/texel
-    case RB_FormatKind_Rg8_Unorm:
-    case RB_FormatKind_Rg8_Uint:
-    case RB_FormatKind_Rgba4_Unorm:
-    case RB_FormatKind_R5g5b5a1_Unorm:
-    case RB_FormatKind_R5g6b5_Unorm:
     case RB_FormatKind_R16_Unorm:
     case RB_FormatKind_R16_Uint:
     case RB_FormatKind_R16_Float:
-        info.block_size = 2;
+        info.block_size    = 2;
+        info.channel_count = 1;
+    break;
+    case RB_FormatKind_Rg8_Unorm:
+    case RB_FormatKind_Rg8_Uint:
+        info.block_size    = 2;
+        info.channel_count = 2;
+    break;
+    case RB_FormatKind_R5g6b5_Unorm:
+        info.block_size    = 2;
+        info.channel_count = 3;
+    break;
+    case RB_FormatKind_Rgba4_Unorm:
+    case RB_FormatKind_R5g5b5a1_Unorm:
+        info.block_size    = 2;
+        info.channel_count = 4;
     break;
     case RB_FormatKind_Rg8_Srgb:
-        info.block_size = 2;
+        info.block_size    = 2;
+        info.channel_count = 2;
         info.format_flags |= RB_TextureFormatBit_Srgb;
     break;
     case RB_FormatKind_D16_Unorm:
-        info.block_size = 2;
+        info.block_size    = 2;
+        info.channel_count = 1;
         info.format_flags |= RB_TextureFormatBit_Depth;
     break;
 
     // 4 bytes/texel
+    case RB_FormatKind_R32_Uint:
+    case RB_FormatKind_R32_Float:
+        info.block_size    = 4;
+        info.channel_count = 1;
+    break;
+    case RB_FormatKind_Rg16_Unorm:
+    case RB_FormatKind_Rg16_Uint:
+    case RB_FormatKind_Rg16_Float:
+        info.block_size    = 4;
+        info.channel_count = 2;
+    break;
+    case RB_FormatKind_Rg11b10_Float:
+        info.block_size    = 4;
+        info.channel_count = 3;
+    break;
     case RB_FormatKind_Rgba8_Unorm:
     case RB_FormatKind_Rgba8_Uint:
     case RB_FormatKind_Bgra8_Unorm:
     case RB_FormatKind_Bgra8_Uint:
-    case RB_FormatKind_Rg16_Unorm:
-    case RB_FormatKind_Rg16_Uint:
-    case RB_FormatKind_Rg16_Float:
-    case RB_FormatKind_R32_Uint:
-    case RB_FormatKind_R32_Float:
     case RB_FormatKind_Rgb10a2_Unorm:
-    case RB_FormatKind_Rg11b10_Float:
-        info.block_size = 4;
+        info.block_size    = 4;
+        info.channel_count = 4;
     break;
     case RB_FormatKind_Rgba8_Srgb:
     case RB_FormatKind_Bgra8_Srgb:
-        info.block_size = 4;
+        info.block_size    = 4;
+        info.channel_count = 4;
         info.format_flags |= RB_TextureFormatBit_Srgb;
     break;
     case RB_FormatKind_D32_Float:
-        info.block_size = 4;
+        info.block_size    = 4;
+        info.channel_count = 1;
         info.format_flags |= RB_TextureFormatBit_Depth;
     break;
     case RB_FormatKind_D24_Unorm_S8_Uint:
-        info.block_size = 4;
+        info.block_size    = 4;
+        info.channel_count = 2;
         info.format_flags |= RB_TextureFormatBit_Depth | RB_TextureFormatBit_Stencil;
     break;
 
     // Depth + stencil, 32F + 8 stencil
     case RB_FormatKind_D32_Float_S8_Uint:
-        info.block_size = 5;
+        info.block_size    = 5;
+        info.channel_count = 2;
         info.format_flags |= RB_TextureFormatBit_Depth | RB_TextureFormatBit_Stencil;
     break;
 
     // 8 bytes/texel
+    case RB_FormatKind_Rg32_Uint:
+    case RB_FormatKind_Rg32_Float:
+        info.block_size    = 8;
+        info.channel_count = 2;
+    break;
     case RB_FormatKind_Rgba16_Unorm:
     case RB_FormatKind_Rgba16_Uint:
     case RB_FormatKind_Rgba16_Float:
-    case RB_FormatKind_Rg32_Uint:
-    case RB_FormatKind_Rg32_Float:
-        info.block_size = 8;
+        info.block_size    = 8;
+        info.channel_count = 4;
     break;
 
     // 12 bytes/texel
     case RB_FormatKind_Rgb32_Uint:
     case RB_FormatKind_Rgb32_Float:
-        info.block_size = 12;
+        info.block_size    = 12;
+        info.channel_count = 3;
     break;
 
     // 16 bytes/texel
     case RB_FormatKind_Rgba32_Uint:
     case RB_FormatKind_Rgba32_Float:
-        info.block_size = 16;
+        info.block_size    = 16;
+        info.channel_count = 4;
     break;
 
     // Compressed, 16 bytes per 4x4 block
     case RB_FormatKind_Eac_Rg:
-    case RB_FormatKind_Astc_4X4_Unorm:
-    case RB_FormatKind_Bc3_Unorm:
     case RB_FormatKind_Bc5_Rg:
+        info.block_size    = 16;
+        info.channel_count = 2;
+        info.format_flags |= RB_TextureFormatBit_Compressed;
+    break;
     case RB_FormatKind_Bc6h_UFloat:
     case RB_FormatKind_Bc6h_SFloat:
+        info.block_size    = 16;
+        info.channel_count = 3;
+        info.format_flags |= RB_TextureFormatBit_Compressed;
+    break;
+    case RB_FormatKind_Astc_4X4_Unorm:
+    case RB_FormatKind_Bc3_Unorm:
     case RB_FormatKind_Bc7_Unorm:
-        info.block_size = 16;
+        info.block_size    = 16;
+        info.channel_count = 4;
         info.format_flags |= RB_TextureFormatBit_Compressed;
     break;
     case RB_FormatKind_Astc_4X4_Srgb:
     case RB_FormatKind_Bc3_Srgb:
     case RB_FormatKind_Bc7_Srgb:
-        info.block_size = 16;
+        info.block_size    = 16;
+        info.channel_count = 4;
         info.format_flags |= RB_TextureFormatBit_Compressed | RB_TextureFormatBit_Srgb;
     break;
     }
     return info;
 }
 
-// (JD) NOTE: ideally we would pass in something like RB_TextureFormatInfo in the future
+// Uncompressed color formats only. 3 channels map to the 4 channel format, loaders pad rgb to rgba
 internal RB_FormatKind
-rb_texture_format_from_info(int comp, u8 size_bytes, b32 srgb)
+rb_texture_format_from_info(RB_TextureFormatInfo info)
 {
-    if(size_bytes == 4){ // 32-bit float per channel (.hdr)
-        switch(comp){
+    if(info.channel_count == 0 || DOT_BITS_ANY(info.format_flags, RB_TextureFormatBit_Compressed | RB_TextureFormatBit_Depth | RB_TextureFormatBit_Stencil)){
+        return RB_FormatKind_None;
+    }
+    b32 srgb         = DOT_BITS_MATCH(info.format_flags, RB_TextureFormatBit_Srgb);
+    u8  channel_size = info.block_size / info.channel_count;
+    if(channel_size == 4){
+        switch(info.channel_count){
         case 1: return RB_FormatKind_R32_Float;
         case 2: return RB_FormatKind_Rg32_Float;
         case 3: return RB_FormatKind_Rgba32_Float;
         case 4: return RB_FormatKind_Rgba32_Float;
         }
-    }else if(size_bytes == 2){ // 16-bit integer formats (PNG, TGA, etc.)
-        switch(comp){
+    }else if(channel_size == 2){
+        switch(info.channel_count){
         case 1: return RB_FormatKind_R16_Float;
         case 2: return RB_FormatKind_Rg16_Float;
         case 3: return RB_FormatKind_Rgba16_Float;
         case 4: return RB_FormatKind_Rgba16_Float;
         }
-    }else if(size_bytes == 1){
-        switch(comp){ // 8-bit formats
-        case 1: return RB_FormatKind_R8_Unorm;
-        case 2: return RB_FormatKind_Rg8_Unorm;
-        // case 3: return srgb ? RB_FormatKind_RGB8_Srgb : RB_FormatKind_RGB8_Unorm;
+    }else if(channel_size == 1){
+        switch(info.channel_count){
+        case 1: return srgb ? RB_FormatKind_R8_Srgb    : RB_FormatKind_R8_Unorm;
+        case 2: return srgb ? RB_FormatKind_Rg8_Srgb   : RB_FormatKind_Rg8_Unorm;
         case 4: return srgb ? RB_FormatKind_Rgba8_Srgb : RB_FormatKind_Rgba8_Unorm;
         }
     }

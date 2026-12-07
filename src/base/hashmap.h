@@ -21,14 +21,14 @@
 #define DOT_FNV1A_7_UNCHECKED(s)  DOT_FNV1A_STEP(DOT_FNV1A_6_UNCHECKED(s), s[6])
 #define DOT_FNV1A_8_UNCHECKED(s)  DOT_FNV1A_STEP(DOT_FNV1A_7_UNCHECKED(s), s[7])
 
-#define DOT_FNV1A_1(s)  (DOT_STATIC_ASSERT_LITERAL_LEN(s,1), DOT_FNV1A_1_UNCHECKED(s))
-#define DOT_FNV1A_2(s)  (DOT_STATIC_ASSERT_LITERAL_LEN(s,2), DOT_FNV1A_2_UNCHECKED(s))
-#define DOT_FNV1A_3(s)  (DOT_STATIC_ASSERT_LITERAL_LEN(s,3), DOT_FNV1A_3_UNCHECKED(s))
-#define DOT_FNV1A_4(s)  (DOT_STATIC_ASSERT_LITERAL_LEN(s,4), DOT_FNV1A_4_UNCHECKED(s))
-#define DOT_FNV1A_5(s)  (DOT_STATIC_ASSERT_LITERAL_LEN(s,5), DOT_FNV1A_5_UNCHECKED(s))
-#define DOT_FNV1A_6(s)  (DOT_STATIC_ASSERT_LITERAL_LEN(s,6), DOT_FNV1A_6_UNCHECKED(s))
-#define DOT_FNV1A_7(s)  (DOT_STATIC_ASSERT_LITERAL_LEN(s,7), DOT_FNV1A_7_UNCHECKED(s))
-#define DOT_FNV1A_8(s)  (DOT_STATIC_ASSERT_LITERAL_LEN(s,8), DOT_FNV1A_8_UNCHECKED(s))
+#define DOT_FNV1A_1(s)  (StaticAssertStrlen(s,1), DOT_FNV1A_1_UNCHECKED(s))
+#define DOT_FNV1A_2(s)  (StaticAssertStrlen(s,2), DOT_FNV1A_2_UNCHECKED(s))
+#define DOT_FNV1A_3(s)  (StaticAssertStrlen(s,3), DOT_FNV1A_3_UNCHECKED(s))
+#define DOT_FNV1A_4(s)  (StaticAssertStrlen(s,4), DOT_FNV1A_4_UNCHECKED(s))
+#define DOT_FNV1A_5(s)  (StaticAssertStrlen(s,5), DOT_FNV1A_5_UNCHECKED(s))
+#define DOT_FNV1A_6(s)  (StaticAssertStrlen(s,6), DOT_FNV1A_6_UNCHECKED(s))
+#define DOT_FNV1A_7(s)  (StaticAssertStrlen(s,7), DOT_FNV1A_7_UNCHECKED(s))
+#define DOT_FNV1A_8(s)  (StaticAssertStrlen(s,8), DOT_FNV1A_8_UNCHECKED(s))
 
 #define FNV1A_PAD_4(s)  ("" s "\0\0\0")
 #define FNV1A_PAD_6(s)  ("" s "\0\0\0\0\0")
@@ -67,16 +67,16 @@
 	FNV1A_UPTO_8(p, s, h)))))))))
 
 // Using + opearator allows storing the has in a static variable
-#define STATIC_FNV1A_4(str)  (DOT_STATIC_ASSERT_EXPR(sizeof(str) - 1 <= 4,  "STATIC_FNV1A_4: string longer than 4 chars, use STATIC_FNV1A_6") \
+#define STATIC_FNV1A_4(str)  (StaticAssertExpression(sizeof(str) - 1 <= 4,  "STATIC_FNV1A_4: string longer than 4 chars, use STATIC_FNV1A_6") \
     + (u64)FNV1A_UPTO_4(FNV1A_PAD_4(str), str, FNV1A_OFFSET))
 
-#define STATIC_FNV1A_6(str)  (DOT_STATIC_ASSERT_EXPR(sizeof(str) - 1 <= 6,  "STATIC_FNV1A_6: string longer than 6 chars, use STATIC_FNV1A_8") \
+#define STATIC_FNV1A_6(str)  (StaticAssertExpression(sizeof(str) - 1 <= 6,  "STATIC_FNV1A_6: string longer than 6 chars, use STATIC_FNV1A_8") \
     + (u64)FNV1A_UPTO_6(FNV1A_PAD_6(str), str, FNV1A_OFFSET))
 
-#define STATIC_FNV1A_8(str)  (DOT_STATIC_ASSERT_EXPR(sizeof(str) - 1 <= 8,  "STATIC_FNV1A_8: string longer than 8 chars, use STATIC_FNV1A_16") \
+#define STATIC_FNV1A_8(str)  (StaticAssertExpression(sizeof(str) - 1 <= 8,  "STATIC_FNV1A_8: string longer than 8 chars, use STATIC_FNV1A_16") \
     + (u64)FNV1A_UPTO_8(FNV1A_PAD_8(str), str, FNV1A_OFFSET))
 
-#define STATIC_FNV1A_16(str) (DOT_STATIC_ASSERT_EXPR(sizeof(str) - 1 <= 16, "STATIC_FNV1A_16: string longer than 16 chars, use hash_fnv1a_u64") \
+#define STATIC_FNV1A_16(str) (StaticAssertExpression(sizeof(str) - 1 <= 16, "STATIC_FNV1A_16: string longer than 16 chars, use hash_fnv1a_u64") \
     + (u64)FNV1A_UPTO_16(FNV1A_PAD_16(str), str, FNV1A_OFFSET))
 
 #define STATIC_FNV1A(str) STATIC_FNV1A_6(str)

@@ -13,8 +13,25 @@ typedef struct OS_Symbolizer
     HANDLE process;
 }OS_Symbolizer;
 
-global SRWLOCK  os_stacktrace_lock = SRWLOCK_INIT;
-global bool     os_stacktrace_symbols_initialized;
+typedef struct OS_MutexEntry OS_MutexEntry;
+struct OS_MutexEntry
+{
+    SRWLOCK        lock;
+    OS_MutexEntry *next;
+};
+
+// Lock protects arena and free_mutexes
+typedef struct OS_Ctx
+{
+    SRWLOCK        lock;
+    Arena         *arena;
+    OS_MutexEntry *free_mutexes;
+
+    SRWLOCK stacktrace_lock;
+    b8      stacktrace_symbols_initialized;
+}OS_Ctx;
+
+global OS_Ctx os_ctx = { .lock = SRWLOCK_INIT, .stacktrace_lock = SRWLOCK_INIT };
 
 ////////////////////////////////////////////////////////////////
 //
@@ -23,15 +40,18 @@ global bool     os_stacktrace_symbols_initialized;
 internal LONG WINAPI
 os_exception_handler(EXCEPTION_POINTERS *exception_info)
 {
-    local_persist volatile u32 first = 0;
-    if(ins_atomic_u32_eval_cond_assign(&first, 1, 0) != 0){
+    local_persist volatile u32 handler_entered = 0;
+    u32 previous_entered         = ins_atomic_u32_eval_cond_assign(&handler_entered, 1, 0);
+    b32 other_exception_handling = previous_entered != 0;
+    if(other_exception_handling){
         for(;;){
             Sleep(INFINITE);
         }
     }
-    fprintf(stderr, "A fatal exception was received: 0x%08lX. The process is terminating.\n", exception_info->ExceptionRecord->ExceptionCode);
-    os_print_stacktrace();
-    _exit(1);
+    log_error("A fatal exception was received: 0x{0>8X}. The process is terminating.", fmt_uint(exception_info->ExceptionRecord->ExceptionCode));
+    log_stacktrace();
+    fflush(stdout);
+    return(EXCEPTION_CONTINUE_SEARCH);
 }
 
 internal void
@@ -40,21 +60,49 @@ os_install_handlers(void)
     SetUnhandledExceptionFilter(os_exception_handler);
 }
 
-internal String8
-os_executable_path(char *buffer, u64 capacity)
+internal _Noreturn void
+os_abort(void)
 {
-    u32 len = GetModuleFileNameA(NULL, buffer, cast(u32)capacity);
-    if(len == 0 || len == capacity){
-        DOT_WARNING("Could not resolve executable path (error=%lu)", GetLastError());
-        return((String8){0});
-    }
-    return(string8(cast(u8*)buffer, len));
+    fflush(stdout);
+    abort();
 }
 
-internal bool
+internal String8
+os_executable_path(Arena *arena)
+{
+    String8 result = {0};
+    char    memory[OS_PATH_MAX];
+    u32     size = GetModuleFileNameA(NULL, memory, OS_PATH_MAX);
+    if(size == 0 || size == OS_PATH_MAX){
+        log_warning("Could not resolve executable path (error={})", fmt_uint(GetLastError()));
+        return(result);
+    }
+    String8 path = str8_make(cast(u8*)memory, size);
+    result = str8_copy(arena, path);
+    return(result);
+}
+
+internal b32
 os_working_directory_set(String8 path)
 {
     return(SetCurrentDirectoryA(path.cstr) != 0);
+}
+
+internal b32
+os_debugger_attached(void)
+{
+    return(IsDebuggerPresent() != 0);
+}
+
+internal b32
+os_stderr_color_enable(void)
+{
+    HANDLE stderr_handle = GetStdHandle(STD_ERROR_HANDLE);
+    DWORD  mode          = 0;
+    if(!GetConsoleMode(stderr_handle, &mode)){
+        return(false);
+    }
+    return(SetConsoleMode(stderr_handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -62,27 +110,27 @@ os_working_directory_set(String8 path)
 // Stacktrace
 //
 no_inline internal u32
-os_stacktrace_capture_(void **frames, u32 capacity)
+os_stacktrace_capture(void **frames, u32 capacity)
 {
     return(CaptureStackBackTrace(2, capacity, frames, NULL));
 }
 
 internal void
-os_symbolizer_begin_(OS_Symbolizer *symbolizer)
+os_symbolizer_begin(OS_Symbolizer *symbolizer)
 {
-    AcquireSRWLockExclusive(&os_stacktrace_lock);
+    AcquireSRWLockExclusive(&os_ctx.stacktrace_lock);
     symbolizer->process = GetCurrentProcess();
-    if(!os_stacktrace_symbols_initialized){
+    if(!os_ctx.stacktrace_symbols_initialized){
         SymSetOptions(SymGetOptions() | SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
         SymInitialize(symbolizer->process, NULL, TRUE);
-        os_stacktrace_symbols_initialized = true;
+        os_ctx.stacktrace_symbols_initialized = true;
     }else{
         SymRefreshModuleList(symbolizer->process);
     }
 }
 
 internal void
-os_symbolizer_entry_push_(OS_Symbolizer *symbolizer, OS_StacktraceFrame *frame, u64 lookup, u32 inline_context, bool inlined)
+os_symbolizer_push_entry(OS_Symbolizer *symbolizer, OS_StacktraceFrame *frame, u64 lookup, u32 inline_context, b32 inlined)
 {
     OS_StacktraceSymbol symbol = {0};
     symbol.info.SizeOfStruct = sizeof(SYMBOL_INFO);
@@ -93,8 +141,8 @@ os_symbolizer_entry_push_(OS_Symbolizer *symbolizer, OS_StacktraceFrame *frame, 
 
     u64   symbol_displacement = 0;
     DWORD line_displacement   = 0;
-    bool have_symbol = false;
-    bool have_line   = false;
+    b32 have_symbol = false;
+    b32 have_line   = false;
     if(inlined){
         have_symbol = SymFromInlineContext(symbolizer->process, lookup, inline_context, &symbol_displacement, &symbol.info);
         have_line   = SymGetLineFromInlineContext(symbolizer->process, lookup, inline_context, 0, &line_displacement, &line_info);
@@ -103,22 +151,25 @@ os_symbolizer_entry_push_(OS_Symbolizer *symbolizer, OS_StacktraceFrame *frame, 
         have_line   = SymGetLineFromAddr64(symbolizer->process, lookup, &line_displacement, &line_info);
     }
 
-    String8 func = have_symbol ? string8(cast(u8*)symbol.info.Name, symbol.info.NameLen) : (String8){0};
-    String8 file = have_line ? string8_from_cstring(line_info.FileName) : (String8){0};
-    u32     line = have_line ? cast(u32)line_info.LineNumber : 0;
-    os_stacktrace_frame_entry_push_(frame, func, file, line);
+    String8 symbol_func =have_symbol ? str8_make(cast(u8*)symbol.info.Name, symbol.info.NameLen) : str8();
+    String8 line_file   = have_line ? str8_from_cstring(cast(char*)line_info.FileName) : str8();
+    String8 func        = os_stacktrace_frame_push_string8(frame, symbol_func);
+    String8 file        = os_stacktrace_frame_push_string8(frame, line_file);
+    u32     line        = have_line ? cast(u32)line_info.LineNumber : 0;
+    os_stacktrace_frame_push_entry(frame, func, file, line);
 }
 
 internal void
-os_symbolizer_resolve_(OS_Symbolizer *symbolizer, u64 address, OS_StacktraceFrame *frame)
+os_symbolizer_resolve(OS_Symbolizer *symbolizer, u64 address, OS_StacktraceFrame *frame)
 {
     u64 lookup = address - 1;
 
-    char module_path[MAX_PATH] = {0};
     HMODULE module_handle = NULL;
     if(GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, cast(LPCSTR)address, &module_handle)){
-        GetModuleFileNameA(module_handle, module_path, MAX_PATH);
-        os_stacktrace_frame_module_set_(frame, string8_from_cstring(module_path));
+        char    binary_path_memory[OS_PATH_MAX];
+        u32     binary_path_size = GetModuleFileNameA(module_handle, binary_path_memory, OS_PATH_MAX);
+        String8 binary_path      = str8_make(cast(u8*)binary_path_memory, binary_path_size);
+        frame->binary_path = os_stacktrace_frame_push_string8(frame, binary_path);
     }
 
     u32   inline_count   = SymAddrIncludeInlineTrace(symbolizer->process, lookup);
@@ -126,17 +177,17 @@ os_symbolizer_resolve_(OS_Symbolizer *symbolizer, u64 address, OS_StacktraceFram
     DWORD frame_index    = 0;
     if(inline_count > 0 && SymQueryInlineTrace(symbolizer->process, lookup, 0, lookup, lookup, &inline_context, &frame_index)){
         for(u32 inline_index = 0; inline_index < inline_count; inline_index += 1){
-            os_symbolizer_entry_push_(symbolizer, frame, lookup, inline_context + inline_index, true);
+            os_symbolizer_push_entry(symbolizer, frame, lookup, inline_context + inline_index, true);
         }
     }
-    os_symbolizer_entry_push_(symbolizer, frame, lookup, 0, false);
+    os_symbolizer_push_entry(symbolizer, frame, lookup, 0, false);
 }
 
 internal void
-os_symbolizer_end_(OS_Symbolizer *symbolizer)
+os_symbolizer_end(OS_Symbolizer *symbolizer)
 {
     DOT_UNUSED(symbolizer);
-    ReleaseSRWLockExclusive(&os_stacktrace_lock);
+    ReleaseSRWLockExclusive(&os_ctx.stacktrace_lock);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -157,19 +208,19 @@ os_reserve_large(u64 size)
     return(os_reserve(size));
 }
 
-internal bool
+internal b32
 os_commit(void *ptr, u64 size)
 {
     void *result = VirtualAlloc(ptr, size, MEM_COMMIT, PAGE_READWRITE);
     if(DOT_UNLIKELY(result == NULL)){
-        DOT_ERROR("Failed to commit memory (error=%lu)\n", GetLastError());
+        FatalError("Failed to commit memory (error={})", fmt_uint(GetLastError()));
         return(false);
     }
     return(true);
 }
 
 // See os_reserve_large
-internal bool
+internal b32
 os_commit_large(void *ptr, u64 size)
 {
     return(os_commit(ptr, size));
@@ -197,8 +248,8 @@ os_file_open(String8 path, OS_FileAccessFlags flags)
     if(flags & OS_FileAccessFlag_Write){
         access |= GENERIC_WRITE;
     }
-    bool create   = (flags & OS_FileAccessFlag_Create) != 0;
-    bool truncate = (flags & OS_FileAccessFlag_Truncate) != 0;
+    b32 create   = (flags & OS_FileAccessFlag_Create) != 0;
+    b32 truncate = (flags & OS_FileAccessFlag_Truncate) != 0;
     u32 disposition = OPEN_EXISTING;
     if(create && truncate){
         disposition = CREATE_ALWAYS;
@@ -210,7 +261,7 @@ os_file_open(String8 path, OS_FileAccessFlags flags)
 
     HANDLE handle = CreateFileA(path.cstr, access, FILE_SHARE_READ, NULL, disposition, FILE_ATTRIBUTE_NORMAL, NULL);
     if(handle == INVALID_HANDLE_VALUE){
-        DOT_WARNING("Could not open file %S (error=%lu)", path, GetLastError());
+        log_warning("Could not open file {} (error={})", fmt_str8(path), fmt_uint(GetLastError()));
         return(result);
     }
     result.handle = cast(u64)handle;
@@ -218,36 +269,35 @@ os_file_open(String8 path, OS_FileAccessFlags flags)
 }
 
 internal void
-os_file_close(OS_File *file)
+os_file_close(OS_File file)
 {
     if(os_file_is_open(file)){
-        CloseHandle(cast(HANDLE)file->handle);
+        CloseHandle(cast(HANDLE)file.handle);
     }
-    MEMORY_ZERO_STRUCT(file);
 }
 
-internal bool
-os_file_is_open(OS_File *file)
+internal b32
+os_file_is_open(OS_File file)
 {
-    return(file->handle != 0);
+    return(file.handle != 0);
 }
 
 internal u64
-os_file_size(OS_File *file)
+os_file_size(OS_File file)
 {
-    DOT_ASSERT(os_file_is_open(file));
+    Assert(os_file_is_open(file));
     LARGE_INTEGER size = {0};
-    if(!GetFileSizeEx(cast(HANDLE)file->handle, &size)){
+    if(!GetFileSizeEx(cast(HANDLE)file.handle, &size)){
         return(0);
     }
     return(cast(u64)size.QuadPart);
 }
 
-internal bool
-os_file_read_at(OS_File *file, u64 offset, void *dst, u64 size)
+internal String8
+os_file_read_at(OS_File file, u64 offset, void *dst, u64 size)
 {
-    DOT_ASSERT(os_file_is_open(file));
-    HANDLE handle = cast(HANDLE)file->handle;
+    Assert(os_file_is_open(file));
+    HANDLE handle = cast(HANDLE)file.handle;
     u8 *cursor = dst;
     u64 remaining = size;
     while(remaining > 0){
@@ -257,20 +307,21 @@ os_file_read_at(OS_File *file, u64 offset, void *dst, u64 size)
         overlapped.OffsetHigh = cast(u32)(offset >> 32);
         DWORD read_size = 0;
         if(!ReadFile(handle, cursor, chunk, &read_size, &overlapped) || read_size == 0){
-            return(false);
+            break;
         }
         cursor    += read_size;
         offset    += read_size;
         remaining -= read_size;
     }
-    return(true);
+    String8 result = str8_make(dst, size - remaining);
+    return(result);
 }
 
-internal bool
-os_file_write_at(OS_File *file, u64 offset, void const *src, u64 size)
+internal i64
+os_file_write_at(OS_File file, u64 offset, void const *src, u64 size)
 {
-    DOT_ASSERT(os_file_is_open(file));
-    HANDLE handle = cast(HANDLE)file->handle;
+    Assert(os_file_is_open(file));
+    HANDLE handle = cast(HANDLE)file.handle;
     u8 const *cursor = src;
     u64 remaining = size;
     while(remaining > 0){
@@ -280,13 +331,13 @@ os_file_write_at(OS_File *file, u64 offset, void const *src, u64 size)
         overlapped.OffsetHigh = cast(u32)(offset >> 32);
         DWORD write_size = 0;
         if(!WriteFile(handle, cursor, chunk, &write_size, &overlapped) || write_size == 0){
-            return(false);
+            return(-1);
         }
         cursor    += write_size;
         offset    += write_size;
         remaining -= write_size;
     }
-    return(true);
+    return(cast(i64)size);
 }
 
 internal OS_FileProperties
@@ -303,23 +354,23 @@ os_file_properties(String8 path)
     return(result);
 }
 
-internal bool
+internal b32
 os_file_delete(String8 path)
 {
     return(DeleteFileA(path.cstr) != 0);
 }
 
-internal bool
+internal b32
 os_file_move(String8 src, String8 dst)
 {
     if(!MoveFileExA(src.cstr, dst.cstr, MOVEFILE_REPLACE_EXISTING)){
-        DOT_WARNING("Could not move %S to %S (error=%lu)", src, dst, GetLastError());
+        log_warning("Could not move {} to {} (error={})", fmt_str8(src), fmt_str8(dst), fmt_uint(GetLastError()));
         return(false);
     }
     return(true);
 }
 
-internal bool
+internal b32
 os_directory_create_if_not_exists(String8 path)
 {
     if(CreateDirectoryA(path.cstr, NULL)){
@@ -328,7 +379,7 @@ os_directory_create_if_not_exists(String8 path)
     if(GetLastError() == ERROR_ALREADY_EXISTS){
         return(true);
     }
-    DOT_WARNING("Failed to create directory %S (error=%lu)", path, GetLastError());
+    log_warning("Failed to create directory {} (error={})", fmt_str8(path), fmt_uint(GetLastError()));
     return(false);
 }
 
@@ -337,7 +388,7 @@ os_directory_create_if_not_exists(String8 path)
 // Time
 //
 internal u64
-os_time_ns(void)
+os_time_ns_from_counter(u64 counter)
 {
     local_persist u64 freq = 0;
     if(freq == 0){
@@ -345,10 +396,16 @@ os_time_ns(void)
         QueryPerformanceFrequency(&value);
         freq = cast(u64)value.QuadPart;
     }
+    return((counter / freq) * SEC_TO_NS(1) + (counter % freq) * SEC_TO_NS(1) / freq);
+}
+
+internal u64
+os_time_ns(void)
+{
     LARGE_INTEGER counter;
     QueryPerformanceCounter(&counter);
     u64 ticks = cast(u64)counter.QuadPart;
-    return((ticks / freq) * TO_NSEC(1) + (ticks % freq) * TO_NSEC(1) / freq);
+    return(os_time_ns_from_counter(ticks));
 }
 
 ////////////////////////////////////////////////////////////////
@@ -358,7 +415,7 @@ os_time_ns(void)
 internal FILE*
 os_popen(String8 cmd, OS_FileAccessFlags flags)
 {
-    DOT_ASSERT(flags == OS_FileAccessFlag_Read || flags == OS_FileAccessFlag_Write, "popen pipes are read only or write only");
+    Assert(flags == OS_FileAccessFlag_Read || flags == OS_FileAccessFlag_Write, "popen pipes are read only or write only");
     return(_popen(cmd.cstr, flags == OS_FileAccessFlag_Write ? "w" : "r"));
 }
 
@@ -391,7 +448,7 @@ os_library_close(void *library)
     FreeLibrary(cast(HMODULE)library);
 }
 
-internal bool
+internal b32
 os_library_is_loaded(String8 name)
 {
     return(GetModuleHandleA(name.cstr) != NULL);
@@ -401,28 +458,44 @@ os_library_is_loaded(String8 name)
 //
 // Mutex
 //
-DOT_STATIC_ASSERT(sizeof(SRWLOCK) <= sizeof(Mutex));
-
-internal void
-mutex_init(Mutex *mutex)
+internal Mutex
+mutex_alloc(void)
 {
-    InitializeSRWLock(cast(SRWLOCK*)mutex->h);
+    AcquireSRWLockExclusive(&os_ctx.lock);
+    OS_MutexEntry *entry = os_ctx.free_mutexes;
+    if(entry){
+        os_ctx.free_mutexes = entry->next;
+    }else{
+        entry = push_struct(os_ctx.arena, OS_MutexEntry);
+    }
+    ReleaseSRWLockExclusive(&os_ctx.lock);
+
+    MEMORY_ZERO_STRUCT(entry);
+    InitializeSRWLock(&entry->lock);
+    Mutex result = { .handle = cast(u64)entry };
+    return(result);
 }
 
 internal void
-mutex_release(Mutex *mutex)
+mutex_release(Mutex mutex)
 {
-    DOT_UNUSED(mutex);
+    OS_MutexEntry *entry = cast(OS_MutexEntry*)mutex.handle;
+    AcquireSRWLockExclusive(&os_ctx.lock);
+    entry->next = os_ctx.free_mutexes;
+    os_ctx.free_mutexes = entry;
+    ReleaseSRWLockExclusive(&os_ctx.lock);
 }
 
 internal void
-mutex_lock(Mutex *mutex)
+mutex_lock(Mutex mutex)
 {
-    AcquireSRWLockExclusive(cast(SRWLOCK*)mutex->h);
+    OS_MutexEntry *entry = cast(OS_MutexEntry*)mutex.handle;
+    AcquireSRWLockExclusive(&entry->lock);
 }
 
 internal void
-mutex_unlock(Mutex *mutex)
+mutex_unlock(Mutex mutex)
 {
-    ReleaseSRWLockExclusive(cast(SRWLOCK*)mutex->h);
+    OS_MutexEntry *entry = cast(OS_MutexEntry*)mutex.handle;
+    ReleaseSRWLockExclusive(&entry->lock);
 }

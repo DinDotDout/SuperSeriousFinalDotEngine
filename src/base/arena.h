@@ -66,8 +66,8 @@ struct Arena
     String8 name;
 };
 
-DOT_STATIC_ASSERT(ARENA_HEADER_SIZE_B <= OS_REGULAR_PAGE_SIZE, "Arena header doesn't fit min allocation granularity");
-DOT_STATIC_ASSERT(sizeof(Arena) <= ARENA_HEADER_SIZE_B, "Arena header should fit in ARCH_FALSE_SHARING_SIZE to avoid false sharing on thread arenas");
+StaticAssert(ARENA_HEADER_SIZE_B <= OS_REGULAR_PAGE_SIZE, "Arena header doesn't fit min allocation granularity");
+StaticAssert(sizeof(Arena) <= ARENA_HEADER_SIZE_B, "Arena header should fit in ARCH_FALSE_SHARING_SIZE to avoid false sharing on thread arenas");
 
 typedef struct ArenaInitParams
 {
@@ -92,30 +92,25 @@ typedef struct ArenaInitParams
     SourceLocationField(location)
 }ArenaInitParams;
 
-typedef struct ArenaOpParams{
-    Arena *arena;
-    SourceLocationField(location)
-}ArenaOpParams;
-
-internal Arena  *arena_create_(ArenaInitParams *);
-internal void   arena_destroy(ArenaOpParams *);
+internal Arena *arena__create(ArenaInitParams *);
+internal void   arena__destroy(Arena *arena, SourceLocation location);
 
 internal Arena  *arena_create_from_memory(ArenaInitParams *);
 internal Arena  *arena_create_from_arena(ArenaInitParams *);
 internal Arena  *arena_create_from_os(ArenaInitParams *);
 
-internal void  *arena_push(ArenaOpParams *, u64 alloc_size, u64 alignment, b32 should_zero);
-internal void  *arena_push_copy(ArenaOpParams *op, void const *data, u64 size, u64 alignment);
+internal void  *arena__push(Arena *arena, u64 alloc_size, u64 alignment, b32 should_zero, SourceLocation location);
+internal void  *arena__push_copy(Arena *arena, void const *data, u64 size, u64 alignment, SourceLocation location);
 internal void  *arena_realloc(Arena *arena, void *ptr, u64 old_size, u64 new_size); // (jd) Only used by libraries not supporting native arenas
-internal void   arena_reset(ArenaOpParams *);
-internal void   arena_pop_to(ArenaOpParams *, u64 pos);
+internal void   arena__reset(Arena *arena, SourceLocation location);
+internal void   arena__pop_to(Arena *arena, u64 pos, SourceLocation location);
 internal void   arena_free(); // (jd) NOTE: Stub to pass to generic allocators
                               //
 internal void       arena_print_debug(Arena *arena);
 internal String8    arena_to_string(Arena *arena);
 
 
-#define ARENA_DEFAULT_PARAMS(...) \
+#define arena_create(...) arena__create( \
     &(ArenaInitParams){ \
         .reserve_size       = ARENA_DEFAULT_RESERVE_SIZE,\
         .parent             = NULL, \
@@ -124,35 +119,22 @@ internal String8    arena_to_string(Arena *arena);
         .name               = DOT_FILE_LINE, \
         SourceLocationInit(location) \
         __VA_ARGS__ \
-    }
-#define ARENA_OP_PARAMS(...) \
-    &(ArenaOpParams){ \
-        SourceLocationInit(location) \
-        __VA_ARGS__ \
-    }
+    } \
+)
 
+#define arena_reset(a)              arena__reset((a), SourceLocation())
+#define arena_destroy(a)            arena__destroy((a), SourceLocation())
+#define arena_pop_to(a, pos)        arena__pop_to((a), (pos), SourceLocation())
 
-#define ARENA_CREATE(...)           arena_create_(ARENA_DEFAULT_PARAMS(__VA_ARGS__))
-#define ARENA_RESET(a)              arena_reset(ARENA_OP_PARAMS(.arena = (a)));
-#define ARENA_DESTROY(a)            arena_destroy(ARENA_OP_PARAMS(.arena = (a)));
+#define arena_push(a, sz, align, z) arena__push((a), (sz), (align), (z), SourceLocation())
 
-#define ARENA_PUSH(a, sz, align, z) arena_push(ARENA_OP_PARAMS(.arena = (a)), (sz), (align), (z))
+#define push_array_aligned(arena, T, count, alignment)          (T*)arena_push(arena, sizeof(T) * (count), alignment, true)
+#define push_array_no_zero_aligned(arena, T, count, alignment)  (T*)arena_push(arena, sizeof(T) * (count), alignment, false)
+#define push_array(arena, T, count)                             push_array_aligned(arena, T, count, DOT_MAX(ARENA_DEFAULT_ALIGNMENT, DOT_ALIGNOF(T)))
+#define push_array_no_zero(arena, T, count)                     push_array_no_zero_aligned(arena, T, count, DOT_MAX(ARENA_DEFAULT_ALIGNMENT, DOT_ALIGNOF(T)))
 
-#define PUSH_SIZE_NO_ZERO(arena, size)      ARENA_PUSH(arena, size, ARENA_DEFAULT_ALIGNMENT, false)
-#define PUSH_SIZE(arena, size)              ARENA_PUSH(arena, size, ARENA_DEFAULT_ALIGNMENT, true)
-
-#define PUSH_ARRAY_ALIGNED(arena, T, count, alignment)          (T*)ARENA_PUSH(arena, sizeof(T) * (count), alignment, true)
-#define PUSH_ARRAY_NO_ZERO_ALIGNED(arena, T, count, alignment)  (T*)ARENA_PUSH(arena, sizeof(T) * (count), alignment, false)
-#define PUSH_ARRAY(arena, T, count)                             (T*)ARENA_PUSH(arena, sizeof(T) * (count), DOT_MAX(ARENA_DEFAULT_ALIGNMENT, DOT_ALIGNOF(T)), true)
-#define PUSH_ARRAY_NO_ZERO(arena, T, count)                     (T*)ARENA_PUSH(arena, sizeof(T) * (count), DOT_MAX(ARENA_DEFAULT_ALIGNMENT, DOT_ALIGNOF(T)), false)
-
-// (jd) NOTE: This is used to bypass type checking in certain cases we are sure the types will match
-#define PUSH_ARRAY_UNTYPED(arena, elem_0_t, count)              (void*) ARENA_PUSH(arena, sizeof(elem_0_t) * (count), DOT_MAX(ARENA_DEFAULT_ALIGNMENT, DOT_ALIGNOF(elem_0_t)), true)
-
-#define PUSH_STRUCT_NO_ZERO(arena, T) (T*)PUSH_ARRAY_NO_ZERO(arena, T, 1)
-#define PUSH_STRUCT(arena, T) (T*)PUSH_ARRAY(arena, T, 1)
-
-#define PUSH_COPY(a, ...) (cast_typeof((__VA_ARGS__)) arena_push_copy(ARENA_OP_PARAMS(.arena = (a)), (__VA_ARGS__), sizeof(*(__VA_ARGS__)), DOT_ALIGNOF_EXPR(*(__VA_ARGS__))))
+#define push_struct(arena, T)         push_array(arena, T, 1)
+#define push_struct_no_zero(arena, T) push_array_no_zero(arena, T, 1)
 
 //////////////////////////////////////////////////////////
 /// TempArena

@@ -9,7 +9,7 @@
 
 RB_HANDLE_DEFINE(RB_Device);
 RB_HANDLE_DEFINE(RB_Texture);
-RB_HANDLE_DEFINE(RB_Pipeline);
+RB_HANDLE_DEFINE(RB_PSO);
 RB_HANDLE_DEFINE(RB_CommandPool);
 RB_HANDLE_DEFINE(RB_CommandBuffer);
 RB_HANDLE_DEFINE(RB_RenderView);
@@ -104,6 +104,8 @@ ReflectEnum(u32, RB_FormatKind,
     RB_FormatKind_Bc6h_SFloat,
     RB_FormatKind_Bc7_Srgb,
     RB_FormatKind_Bc7_Unorm,
+
+    RB_FormatKind_Count,
 });
 
 ////////////////////////////////////////////////////////////////
@@ -122,24 +124,25 @@ ReflectEnum(u32, RB_TextureDimensionKind,
 typedef u8 RB_TextureFormatFlags;
 enum
 {
-    RB_TextureFormatBit_None         = DOT_BIT(0),
-    RB_TextureFormatBit_Compressed   = DOT_BIT(1),
-    RB_TextureFormatBit_Srgb         = DOT_BIT(2),
-    RB_TextureFormatBit_Depth        = DOT_BIT(3),
-    RB_TextureFormatBit_Stencil      = DOT_BIT(4),
+    RB_TextureFormatBit_None         = 0,
+    RB_TextureFormatBit_Compressed   = DOT_BIT(0),
+    RB_TextureFormatBit_Srgb         = DOT_BIT(1),
+    RB_TextureFormatBit_Depth        = DOT_BIT(2),
+    RB_TextureFormatBit_Stencil      = DOT_BIT(3),
 };
 
 typedef u8 RB_TextureUsageFlags;
 enum
 {
-    RB_TextureUsageBit_Default       = DOT_BIT(0),
-    RB_TextureUsageBit_RenderTarget  = DOT_BIT(1),
-    RB_TextureUsageBit_Compute       = DOT_BIT(2),
+    RB_TextureUsageBit_Default       = 0,
+    RB_TextureUsageBit_RenderTarget  = DOT_BIT(0),
+    RB_TextureUsageBit_Compute       = DOT_BIT(1),
 };
 
 typedef struct RB_TextureFormatInfo
 {
     u8 block_size;
+    u8 channel_count;
     RB_TextureFormatFlags format_flags;
 }RB_TextureFormatInfo;
 
@@ -241,8 +244,8 @@ typedef enum RB_ShaderStageKind
 
 typedef enum RB_FrontFaceSortModeKind
 {
-    RB_FrontFaceSortKind_CounterClockwise,
-    RB_FrontFaceSortKind_Clockwise,
+    RB_FrontFaceSortModeKind_CounterClockwise,
+    RB_FrontFaceSortModeKind_Clockwise,
 }RB_FrontFaceSortModeKind;
 
 typedef u8 RB_CullModeKind;
@@ -250,7 +253,7 @@ enum{
     RB_CullModeKind_None,
     RB_CullModeKind_Front,
     RB_CullModeKind_Back,
-    RB_CullModeKind_Always,
+    RB_CullModeKind_FrontAndBack,
 };
 
 typedef enum RB_FillModeKind
@@ -450,7 +453,7 @@ typedef struct RB_StencilAttachment
 
 typedef struct RB_RenderingDesc
 {
-    i32x2 render_extent;
+    i32x2 extent;
     RB_ColorAttachment   color_attachments[RB_IMAGE_OUTPUTS_MAX];
     RB_DepthAttachment   depth_attachment;
     RB_StencilAttachment stencil_attachment;
@@ -556,6 +559,17 @@ typedef struct RB_TimelinePoint
     u64 value;
 }RB_TimelinePoint;
 
+#ifndef RB_TIMESTAMP_CALIBRATION_SAMPLES
+#   define RB_TIMESTAMP_CALIBRATION_SAMPLES 8
+#endif
+
+typedef struct RB_TimestampCalibration
+{
+    u64 gpu_ticks;
+    u64 cpu_ns;
+    b8  valid;
+}RB_TimestampCalibration;
+
 typedef struct RB_SubmitDesc
 {
     RB_CommandBuffer *command_buffers;
@@ -585,14 +599,14 @@ typedef struct RB_SwapchainFrame
 ////////////////////////////////////////////////////////////////
 /// RB_DEVICE
 
-typedef enum RB_DeviceKind
+typedef enum RB_BackendKind
 {
-    RB_DeviceKind_Null, // Headless
-    RB_DeviceKind_Vk,
-    RB_DeviceKind_Dx12,
-    RB_DeviceKind_Auto = RB_DeviceKind_Vk,
-    RB_DeviceKind_Count,
-}RB_DeviceKind;
+    RB_BackendKind_Null, // Headless
+    RB_BackendKind_Vk,
+    RB_BackendKind_Dx12,
+    RB_BackendKind_Auto = RB_BackendKind_Vk,
+    RB_BackendKind_Count,
+}RB_BackendKind;
 
 // (jd) VK only fallback for devices that cannot use descriptor heap. Renderdoc cannot deal with
 // descriptor heap either so we use this to debug on linux
@@ -614,6 +628,7 @@ typedef struct RB_DeviceDesc
     u32                frame_overlap;
     RB_FormatKind      swapchain_format;
     RB_FormatKind      depth_format;
+    RB_FormatKind      output_color_format; // falls back to Rgba16_Float, which every device supports
     RB_PresentModeKind present_mode;
     RB_BindlessLayout  bindless_layout;
 }RB_DeviceDesc;
@@ -621,8 +636,9 @@ typedef struct RB_DeviceDesc
 typedef struct RB_DeviceInfo
 {
     RB_Device handle;
+    RB_BackendKind kind;
     String8 name;
-    b8 has_integrated_gpu;
+    b8 is_integrated_gpu;
     u32 vendor_id;
     u32 driver_version;
     u32 api_version;
@@ -633,10 +649,12 @@ typedef struct RB_DeviceInfo
     u64 sampler_descriptor_size;
     RB_FormatKind swapchain_format;
     RB_FormatKind depth_format;
+    RB_FormatKind output_color_format;
     f32 timestamp_period_ns;
-    b8  mesh_shaders;
-    b8  descriptor_heap;
-    b8  texture_compression_bc;
+
+    b8  has_mesh_shaders;
+    b8  has_descriptor_heap;
+    b8  has_texture_compression_bc;
 }RB_DeviceInfo;
 
 ////////////////////////////////////////////////////////////////
@@ -660,7 +678,7 @@ enum
 
 typedef struct RB_DebugMessage
 {
-    RB_DeviceKind         device_kind;
+    RB_BackendKind        backend_kind;
     RB_DebugSeverity      severity;
     RB_DebugCategoryFlags categories;
     i64                   id;
@@ -678,13 +696,14 @@ typedef void RB_DebugMessageFn(RB_DebugMessage *msg, void *user_data);
 X(init,                             void,                   (Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc))\
 X(end,                              void,                   (void))\
 X(device_info,                      RB_DeviceInfo,          (void))\
-X(drawable_extent,                  i32x2,                  (void))\
-X(drawable_extent_set,              void,                   (i32x2 extent))\
+X(swapchain_extent,                 i32x2,                  (void))\
+X(swapchain_extent_set,             void,                   (i32x2 extent))\
 X(wait_idle,                        void,                   (void))\
 X(timeline_create,                  RB_TimelineSemaphore,   (u64 initial_value))\
 X(timeline_destroy,                 void,                   (RB_TimelineSemaphore sema))\
 X(timeline_completed_value,         u64,                    (RB_TimelineSemaphore sema))\
 X(timeline_wait,                    void,                   (RB_TimelinePoint point))\
+X(timestamp_calibrate,              RB_TimestampCalibration,(void))\
 X(command_pool_create,              RB_CommandPool,         (void))\
 X(command_pool_destroy,             void,                   (RB_CommandPool pool))\
 X(command_pool_reset,               void,                   (RB_CommandPool pool))\
@@ -698,15 +717,16 @@ X(texture_descriptor_write,         void,                   (RB_GpuHeap heap, u3
 X(sampler_descriptor_write,         void,                   (RB_GpuHeap heap, u32 index, RB_SamplerDesc *desc))\
 X(texture_heap_create,              RB_TextureHeap,         (i64 bytes))\
 X(texture_heap_destroy,             void,                   (RB_TextureHeap heap))\
-X(texture_create,                   RB_Texture,             (RB_CommandBuffer cmd, RB_TextureDesc *desc, RB_TextureHeap heap, i64 offset))\
+X(texture_create,                   RB_Texture,             (RB_TextureDesc *desc, RB_TextureHeap heap, i64 offset))\
+X(texture_initialize,               void,                   (RB_CommandBuffer cmd, RB_Texture *textures, u32 texture_count))\
 X(texture_destroy,                  void,                   (RB_Texture texture_handle))\
 X(texture_size_align,               SizeAlign,              (RB_TextureDesc *desc))\
 X(render_view_create,               RB_RenderView,          (RB_Texture texture, RB_RenderViewDesc desc))\
 X(render_view_destroy,              void,                   (RB_RenderView view))\
-X(pipeline_graphics_create,         RB_Pipeline,            (String8 vs_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc))\
-X(pipeline_mesh_create,             RB_Pipeline,            (String8 ts_spirv, String8 ms_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc))\
-X(pipeline_compute_create,          RB_Pipeline,            (String8 cs_spirv))\
-X(pipeline_destroy,                 void,                   (RB_Pipeline pipeline))\
+X(pso_graphics_create,              RB_PSO,                 (String8 vs_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc))\
+X(pso_mesh_create,                  RB_PSO,                 (String8 ts_spirv, String8 ms_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc))\
+X(pso_compute_create,               RB_PSO,                 (String8 cs_spirv))\
+X(pso_destroy,                      void,                   (RB_PSO pso))\
 X(swapchain_frame_acquire,          RB_SwapchainFrame,      (RB_CommandBuffer cmd))\
 X(barrier,                          void,                   (RB_CommandBuffer cmd, RB_StageFlags before_stage, RB_AccessFlags before_access, RB_StageFlags after_stage, RB_AccessFlags after_access))\
 X(copy_memory,                      void,                   (RB_CommandBuffer cmd, RB_GpuRange src, RB_GpuRange dst))\
@@ -721,7 +741,7 @@ X(render_pass_end,                  void,                   (RB_CommandBuffer cm
 X(set_viewport,                     void,                   (RB_CommandBuffer cmd, RB_Viewport viewport))\
 X(set_scissor,                      void,                   (RB_CommandBuffer cmd, RB_Extent2D16 scissor))\
 X(set_depth_stencil_state,          void,                   (RB_CommandBuffer cmd, const RB_DepthStencilState *state))\
-X(bind_pso,                         void,                   (RB_CommandBuffer cmd, RB_Pipeline pso))\
+X(pso_bind,                         void,                   (RB_CommandBuffer cmd, RB_PSO pso))\
 X(draw,                             void,                   (RB_CommandBuffer cmd, RB_GpuAddress root, u32 vertex_count, u32 instance_count, u32 first_vertex, u32 first_instance))\
 X(draw_indexed,                     void,                   (RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange indices, RB_IndexKind index_kind, u32 index_count, u32 instance_count, u32 first_index, i32 vertex_offset, u32 first_instance))\
 X(draw_indirect,                    void,                   (RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange args, u32 draw_count, u32 stride))\
@@ -737,10 +757,10 @@ X(submit_and_present,               void,                   (RB_SubmitDesc *desc
 // Points every rb_<name> at the chosen backend, then runs its init. Asserts if kind's backend
 // isn't compiled in (RB_BACKEND_*). With RB_BACKEND_SINGLE, rb_<name> are const pointers fixed
 // to the one backend (direct calls once optimized), so kind must be that backend: no Null switch
-internal void rb_begin(RB_DeviceKind kind, Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc);
+internal void rb_begin(RB_BackendKind kind, Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc);
 
 internal RB_TextureFormatInfo   rb_texture_format_info_from_format(RB_FormatKind fmt);
-internal RB_FormatKind          rb_texture_format_from_info(int comp, u8 size_bytes, b32 srgb);
+internal RB_FormatKind          rb_texture_format_from_info(RB_TextureFormatInfo info);
 
 internal void rb_debug_message_set(RB_DebugMessageFn *fn, void *user_data);
 internal void rb_debug_message_emit(RB_DebugMessage *msg);

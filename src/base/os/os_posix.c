@@ -10,6 +10,22 @@
 #include <unistd.h>
 #include <pthread.h>
 
+typedef struct OS_MutexEntry OS_MutexEntry;
+struct OS_MutexEntry
+{
+    pthread_mutex_t mutex;
+    OS_MutexEntry  *next;
+};
+
+typedef struct OS_Ctx
+{
+    Arena          *arena;
+    pthread_mutex_t lock;
+    OS_MutexEntry  *free_mutexes;
+}OS_Ctx;
+
+global OS_Ctx os_ctx = { .lock = PTHREAD_MUTEX_INITIALIZER };
+
 ////////////////////////////////////////////////////////////////
 //
 // Setup
@@ -18,21 +34,24 @@ internal void
 os_signal_handler(int sig, siginfo_t *_info, void *_arg)
 {
     DOT_UNUSED(_info, _arg);
-    local_persist volatile u32 first = 0;
-    if(ins_atomic_u32_eval_cond_assign(&first, 1, 0) != 0){
+    local_persist volatile u32 handler_entered = 0;
+    u32 previous_entered      = ins_atomic_u32_eval_cond_assign(&handler_entered, 1, 0);
+    b32 other_signal_handling = previous_entered != 0;
+    if(other_signal_handling){
         for(;;){
             sleep(UINT32_MAX);
         }
     }
-    fprintf(stderr, "A fatal signal was received: %s (%d). The process is terminating.\n", strsignal(sig), sig);
-    os_print_stacktrace();
-    _exit(1);
+    log_error("A fatal signal was received: {} ({}). The process is terminating.", fmt_cstr(strsignal(sig)), fmt_int(sig));
+    log_stacktrace();
+    fflush(stdout);
+    raise(sig);
 }
 
 internal void
 os_install_handlers(void)
 {
-    struct sigaction handler = { .sa_sigaction = os_signal_handler, .sa_flags = SA_SIGINFO, };
+    struct sigaction handler = { .sa_sigaction = os_signal_handler, .sa_flags = SA_SIGINFO | SA_RESETHAND, };
     sigfillset(&handler.sa_mask);
     sigaction(SIGILL, &handler, NULL);
     sigaction(SIGTRAP, &handler, NULL);
@@ -43,18 +62,32 @@ os_install_handlers(void)
     sigaction(SIGQUIT, &handler, NULL);
 }
 
-internal bool
+internal _Noreturn void
+os_abort(void)
+{
+    signal(SIGABRT, SIG_DFL);
+    fflush(stdout);
+    abort();
+}
+
+internal b32
 os_working_directory_set(String8 path)
 {
     return(chdir(path.cstr) == 0);
 }
 
+internal b32
+os_stderr_color_enable(void)
+{
+    return(isatty(STDERR_FILENO) == 1);
+}
+
 ////////////////////////////////////////////////////////////////
 //
 // Stacktrace
-//
+
 no_inline internal u32
-os_stacktrace_capture_(void **frames, u32 capacity)
+os_stacktrace_capture(void **frames, u32 capacity)
 {
     void *all[OS_STACKTRACE_MAX_FRAMES + 2];
     u32 max_count = DOT_MIN(capacity, cast(u32)OS_STACKTRACE_MAX_FRAMES) + 2;
@@ -102,8 +135,8 @@ internal OS_File
 os_file_open(String8 path, OS_FileAccessFlags flags)
 {
     OS_File result = {0};
-    bool read  = (flags & OS_FileAccessFlag_Read) != 0;
-    bool write = (flags & OS_FileAccessFlag_Write) != 0;
+    b32 read  = (flags & OS_FileAccessFlag_Read) != 0;
+    b32 write = (flags & OS_FileAccessFlag_Write) != 0;
     int open_flags = O_CLOEXEC;
     if(read && write){
         open_flags |= O_RDWR;
@@ -121,14 +154,15 @@ os_file_open(String8 path, OS_FileAccessFlags flags)
 
     int fd = open(path.cstr, open_flags, 0644);
     if(fd < 0){
-        DOT_WARNING("Could not open file %S: %s", path, strerror(errno));
+        log_warning("Could not open file {}: {}", fmt_str8(path), fmt_cstr(strerror(errno)));
         return(result);
     }
-    if(fd == 0){
+    b32 opened_on_stdin_fd = fd == 0;
+    if(opened_on_stdin_fd){
         int moved_fd = fcntl(fd, F_DUPFD_CLOEXEC, 1);
         close(fd);
         if(moved_fd < 0){
-            DOT_WARNING("Could not move file %S off fd 0: %s", path, strerror(errno));
+            log_warning("Could not move file {} off fd 0: {}", fmt_str8(path), fmt_cstr(strerror(errno)));
             return(result);
         }
         fd = moved_fd;
@@ -138,36 +172,35 @@ os_file_open(String8 path, OS_FileAccessFlags flags)
 }
 
 internal void
-os_file_close(OS_File *file)
+os_file_close(OS_File file)
 {
     if(os_file_is_open(file)){
-        close(cast(int)file->handle);
+        close(cast(int)file.handle);
     }
-    MEMORY_ZERO_STRUCT(file);
 }
 
-internal bool
-os_file_is_open(OS_File *file)
+internal b32
+os_file_is_open(OS_File file)
 {
-    return(file->handle != 0);
+    return(file.handle != 0);
 }
 
 internal u64
-os_file_size(OS_File *file)
+os_file_size(OS_File file)
 {
-    DOT_ASSERT(os_file_is_open(file));
+    Assert(os_file_is_open(file));
     struct stat st;
-    if(fstat(cast(int)file->handle, &st) != 0){
+    if(fstat(cast(int)file.handle, &st) != 0){
         return(0);
     }
     return(cast(u64)st.st_size);
 }
 
-internal bool
-os_file_read_at(OS_File *file, u64 offset, void *dst, u64 size)
+internal String8
+os_file_read_at(OS_File file, u64 offset, void *dst, u64 size)
 {
-    DOT_ASSERT(os_file_is_open(file));
-    int fd = cast(int)file->handle;
+    Assert(os_file_is_open(file));
+    int fd = cast(int)file.handle;
     u8 *cursor = dst;
     u64 remaining = size;
     while(remaining > 0){
@@ -176,20 +209,21 @@ os_file_read_at(OS_File *file, u64 offset, void *dst, u64 size)
             continue;
         }
         if(read_size <= 0){
-            return(false);
+            break;
         }
         cursor    += read_size;
         offset    += cast(u64)read_size;
         remaining -= cast(u64)read_size;
     }
-    return(true);
+    String8 result = str8_make(dst, size - remaining);
+    return(result);
 }
 
-internal bool
-os_file_write_at(OS_File *file, u64 offset, void const *src, u64 size)
+internal i64
+os_file_write_at(OS_File file, u64 offset, void const *src, u64 size)
 {
-    DOT_ASSERT(os_file_is_open(file));
-    int fd = cast(int)file->handle;
+    Assert(os_file_is_open(file));
+    int fd = cast(int)file.handle;
     u8 const *cursor = src;
     u64 remaining = size;
     while(remaining > 0){
@@ -198,13 +232,13 @@ os_file_write_at(OS_File *file, u64 offset, void const *src, u64 size)
             continue;
         }
         if(write_size <= 0){
-            return(false);
+            return(-1);
         }
         cursor    += write_size;
         offset    += cast(u64)write_size;
         remaining -= cast(u64)write_size;
     }
-    return(true);
+    return(cast(i64)size);
 }
 
 internal OS_FileProperties
@@ -220,28 +254,28 @@ os_file_properties(String8 path)
 #endif
         result.exists      = true;
         result.size        = cast(u64)st.st_size;
-        result.modified_ns = TO_NSEC(cast(u64)modified.tv_sec) + cast(u64)modified.tv_nsec;
+        result.modified_ns = SEC_TO_NS(cast(u64)modified.tv_sec) + cast(u64)modified.tv_nsec;
     }
     return(result);
 }
 
-internal bool
+internal b32
 os_file_delete(String8 path)
 {
     return(unlink(path.cstr) == 0);
 }
 
-internal bool
+internal b32
 os_file_move(String8 src, String8 dst)
 {
     if(rename(src.cstr, dst.cstr) != 0){
-        DOT_WARNING("Could not move %S to %S: %s", src, dst, strerror(errno));
+        log_warning("Could not move {} to {}: {}", fmt_str8(src), fmt_str8(dst), fmt_cstr(strerror(errno)));
         return(false);
     }
     return(true);
 }
 
-internal bool
+internal b32
 os_directory_create_if_not_exists(String8 path)
 {
     if(mkdir(path.cstr, 0755) == 0){
@@ -250,7 +284,7 @@ os_directory_create_if_not_exists(String8 path)
     if(errno == EEXIST){
         return(true);
     }
-    DOT_WARNING("Failed to create directory %S: %s", path, strerror(errno));
+    log_warning("Failed to create directory {}: {}", fmt_str8(path), fmt_cstr(strerror(errno)));
     return(false);
 }
 
@@ -263,7 +297,13 @@ os_time_ns(void)
 {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
-    return(cast(u64)ts.tv_sec * TO_NSEC(1) + cast(u64)ts.tv_nsec);
+    return(cast(u64)ts.tv_sec * SEC_TO_NS(1) + cast(u64)ts.tv_nsec);
+}
+
+internal u64
+os_time_ns_from_counter(u64 counter)
+{
+    return(counter);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -273,7 +313,7 @@ os_time_ns(void)
 internal FILE*
 os_popen(String8 cmd, OS_FileAccessFlags flags)
 {
-    DOT_ASSERT(flags == OS_FileAccessFlag_Read || flags == OS_FileAccessFlag_Write, "popen pipes are read only or write only");
+    Assert(flags == OS_FileAccessFlag_Read || flags == OS_FileAccessFlag_Write, "popen pipes are read only or write only");
     return(popen(cmd.cstr, flags == OS_FileAccessFlag_Write ? "w" : "r"));
 }
 
@@ -310,7 +350,7 @@ os_library_close(void *library)
     dlclose(library);
 }
 
-internal bool
+internal b32
 os_library_is_loaded(String8 name)
 {
     void *library = dlopen(name.cstr, RTLD_NOW | RTLD_NOLOAD);
@@ -324,28 +364,46 @@ os_library_is_loaded(String8 name)
 //
 // Mutex
 //
-DOT_STATIC_ASSERT(sizeof(pthread_mutex_t) <= sizeof(Mutex));
-
-internal void
-mutex_init(Mutex *mutex)
+internal Mutex
+mutex_alloc(void)
 {
-    pthread_mutex_init(cast(pthread_mutex_t*)mutex->h, NULL);
+    pthread_mutex_lock(&os_ctx.lock);
+    OS_MutexEntry *entry = os_ctx.free_mutexes;
+    if(entry){
+        os_ctx.free_mutexes = entry->next;
+    }else{
+        entry = push_struct(os_ctx.arena, OS_MutexEntry);
+    }
+    pthread_mutex_unlock(&os_ctx.lock);
+
+    MEMORY_ZERO_STRUCT(entry);
+    pthread_mutex_init(&entry->mutex, NULL);
+    Mutex result = { .handle = cast(u64)entry };
+    return(result);
 }
 
 internal void
-mutex_release(Mutex *mutex)
+mutex_release(Mutex mutex)
 {
-    pthread_mutex_destroy(cast(pthread_mutex_t*)mutex->h);
+    OS_MutexEntry *entry = cast(OS_MutexEntry*)mutex.handle;
+    pthread_mutex_destroy(&entry->mutex);
+
+    pthread_mutex_lock(&os_ctx.lock);
+    entry->next = os_ctx.free_mutexes;
+    os_ctx.free_mutexes = entry;
+    pthread_mutex_unlock(&os_ctx.lock);
 }
 
 internal void
-mutex_lock(Mutex *mutex)
+mutex_lock(Mutex mutex)
 {
-    pthread_mutex_lock(cast(pthread_mutex_t*)mutex->h);
+    OS_MutexEntry *entry = cast(OS_MutexEntry*)mutex.handle;
+    pthread_mutex_lock(&entry->mutex);
 }
 
 internal void
-mutex_unlock(Mutex *mutex)
+mutex_unlock(Mutex mutex)
 {
-    pthread_mutex_unlock(cast(pthread_mutex_t*)mutex->h);
+    OS_MutexEntry *entry = cast(OS_MutexEntry*)mutex.handle;
+    pthread_mutex_unlock(&entry->mutex);
 }

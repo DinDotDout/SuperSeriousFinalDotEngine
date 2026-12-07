@@ -30,7 +30,7 @@ do{ \
         status = str8("Passed"); \
         test.passed++; \
     } \
-    dot_print("\tUNIT TEST '%s' %S: %s %i %s\n", name, status, __FILE__, __LINE__, #expr); \
+    log_report("\tUNIT TEST '{}' {}: {} {} {}\n", fmt_cstr(name), fmt_str8(status), fmt_cstr(__FILE__), fmt_int(__LINE__), fmt_cstr(#expr)); \
 }while(0)
 
 #define DOT_MERGE_TEST_RESULTS(into, from) \

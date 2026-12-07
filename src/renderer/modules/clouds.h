@@ -1,0 +1,22 @@
+#ifndef RN_CLOUDS_H
+#define RN_CLOUDS_H
+
+typedef struct RN_CloudsModule
+{
+    RN_CloudsData  data;
+    RN_PSO         pso;
+    RN_Texture     weather_map;
+    RN_Texture     height_density;
+    RN_Texture     noise;
+    RN_Texture     detail_noise;
+    RN_Texture     cirrus;
+    RN_SamplerSlot repeat_sampler_slot;
+    RN_SamplerSlot clamp_sampler_slot;
+    u64            start_time_ns;
+}RN_CloudsModule;
+
+internal void rn_clouds_init(RN_RenderCtx *renderer, RN_CloudsModule *clouds);
+internal void rn_clouds_shutdown(RN_RenderCtx *renderer, RN_CloudsModule *clouds);
+internal void rn_clouds_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void *module);
+
+#endif // !RN_CLOUDS_H

@@ -1,0 +1,31 @@
+#ifndef RN_SHADOW_H
+#define RN_SHADOW_H
+
+enum
+{
+    RN_SHADOW_MAP_SIZE = 2048,
+};
+
+Reflect(RN_ShadowData, {
+    b8    enabled;
+    f32x3 center;
+    f32   half_extent;
+    f32   depth_range;
+    f32   depth_bias;
+    f32   normal_offset_texels;
+});
+
+typedef struct RN_ShadowModule
+{
+    RN_ShadowData data;
+    RN_Texture    map;
+    RB_RenderView view;
+    RN_PSO        pso;
+}RN_ShadowModule;
+
+internal void    rn_shadow_init(RN_RenderCtx *renderer, RN_ShadowModule *shadow);
+internal void    rn_shadow_shutdown(RN_RenderCtx *renderer, RN_ShadowModule *shadow);
+internal f32x4x4 rn_shadow_light_clip_from_world(RN_ShadowData *data, RN_SunLight *sun);
+internal void    rn_shadow_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void *module);
+
+#endif // !RN_SHADOW_H

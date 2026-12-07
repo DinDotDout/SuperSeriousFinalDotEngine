@@ -171,9 +171,9 @@ dot_window_init(DOT_Window *window, String8 window_name)
         init_flags = RGFW_initX11;
     }
     i32 init_result = RGFW_init(window_name.cstr, init_flags);
-    DOT_ASSERT(init_result >= 0, "RGFW_init failed (%d)", init_result);
+    Assert(init_result >= 0, "RGFW_init failed ({})", fmt_int(init_result));
     if(window_system == DOT_WindowSystemKind_Wayland && !RGFW_usingWayland()){
-        DOT_WARNING("Wayland was requested but is unavailable, using X11");
+        log_warning("Wayland was requested but is unavailable, using X11");
     }
     RGFW_windowFlags flags = RGFW_windowAllowDND;
     switch(cast(DOT_WindowModeKind) dot_g_window_mode){
@@ -186,7 +186,7 @@ dot_window_init(DOT_Window *window, String8 window_name)
             flags |= RGFW_windowCenter;
         }
     break;
-    default: DOT_WARNING("Unknown window mode %u", dot_g_window_mode); break;
+    default: log_warning("Unknown window mode {}", fmt_uint(dot_g_window_mode)); break;
     }
     dot_g_window_dimension.x = DOT_MAX(dot_g_window_dimension.x, 500);
     dot_g_window_dimension.y = DOT_MAX(dot_g_window_dimension.y, 500);
@@ -211,7 +211,8 @@ dot_window_get_framebuffer_size(DOT_Window *window)
     size_t monitor_count = 0;
     RGFW_getMonitorsPtr(0, NULL, &monitor_count);
     RGFW_window *rgfw = dot_window_rgfw(window);
-    if(monitor_count == 0 || !RGFW_window_getSizeInPixels(rgfw, &e.x, &e.y)){
+    b32 got_pixel_size = monitor_count != 0 && RGFW_window_getSizeInPixels(rgfw, &e.x, &e.y);
+    if(!got_pixel_size){
         RGFW_window_getSize(rgfw, &e.x, &e.y);
     }
     return e;
@@ -277,11 +278,19 @@ dot_window_should_close(DOT_Window *window)
     return RGFW_window_shouldClose(dot_window_rgfw(window)) == true;
 }
 
+internal b32
+dot_window_is_minimized(DOT_Window *window)
+{
+    return RGFW_window_isMinimized(dot_window_rgfw(window)) == true;
+}
+
 void
-dot_window_mouse_capture_set(DOT_Window *window, b32 capture)
+dot_window_set_mouse_capture(DOT_Window *window, b32 capture)
 {
     RGFW_window *rgfw = dot_window_rgfw(window);
-    if(capture != RGFW_window_isCaptured(rgfw)){
+    b32 is_captured     = RGFW_window_isCaptured(rgfw);
+    b32 capture_changed = capture != is_captured;
+    if(capture_changed){
         RGFW_window_captureRawMouse(rgfw, cast(RGFW_bool)capture);
         RGFW_window_showMouse(rgfw, cast(RGFW_bool)!capture);
     }
@@ -289,7 +298,7 @@ dot_window_mouse_capture_set(DOT_Window *window, b32 capture)
 }
 
 internal OS_NativeWindow
-dot_window_native_get(DOT_Window *window)
+dot_window_get_native(DOT_Window *window)
 {
     OS_NativeWindow native = {0};
 #if DOT_OS_WINDOWS
@@ -310,20 +319,20 @@ dot_window_native_get(DOT_Window *window)
 }
 
 internal String8
-dot_window_clipboard_get(void)
+dot_window_get_clipboard(void)
 {
     String8 result = {0};
     const RGFW_dataTransfer *clip = RGFW_readClipboardString();
     if(clip && clip->data && clip->length){
         usize len = clip->length;
         if(clip->data[len - 1] == '\0') len -= 1;
-        result = string8(cast(u8*)clip->data, cast(u64)len);
+        result = str8_make(cast(u8*)clip->data, cast(u64)len);
     }
     return(result);
 }
 
 internal void
-dot_window_clipboard_set(String8 text)
+dot_window_set_clipboard(String8 text)
 {
     if(!text.size) return;
     RGFW_dataTransfer clip = { .data = text.cstr, .length = cast(size_t)text.size, .type = RGFW_dataText };

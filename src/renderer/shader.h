@@ -219,12 +219,12 @@ typedef struct RN_Slang
 #undef X
 }RN_Slang;
 
-// ok is false only when the shader was stale and its recompile failed, spirv is then the
+// up_to_date is false only when the shader was stale and its recompile failed, spirv is then the
 // previous build if there is one
 typedef struct RN_ShaderCompileResult
 {
     String8 spirv;
-    b32     ok;
+    b8      up_to_date;
 }RN_ShaderCompileResult;
 
 typedef struct RN_ShaderCachedData{

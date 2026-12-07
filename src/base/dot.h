@@ -93,17 +93,16 @@
 // Unused
 
 // Type checks expr without evaluating it
-#define NIL_EVAL(expr)  ((void)sizeof(expr))
+#define NOOP(expr)  ((void)sizeof(expr))
 
-#define DOT_UNUSED(...) NIL_EVAL((__VA_ARGS__, 0))
+#define DOT_UNUSED(...) NOOP((__VA_ARGS__, 0))
 
 // Compile error (distinct pointer types) unless a and b point to the same type. Needs no typeof,
 // so it checks in every C version. Pointers, since C has no == for structs
-#define TYPE_EQUAL(a, b)    NIL_EVAL((a) = (b))
+#define TYPE_EQUAL(a, b)    NOOP((a) = (b))
 #define IS_TYPE(T, x)       TYPE_EQUAL((T*)0, &(x))
 
 // x, diagnosed (pointer type mismatch) unless it points to the same type as ref. Only x is evaluated,
-// so it goes straight where x is used, no comma operator needed
 #define TYPE_CHECKED(ref, x) (1 ? (x) : (ref))
 
 ////////////////////////////////////////////////////////////////
@@ -128,7 +127,7 @@
 #endif
 
 #if DOT_HAS_TYPEOF
-#   define cast_typeof(x)   (DOT__TYPEOF(x))
+#   define cast_typeof(x) (DOT__TYPEOF(x))
 #else
 #   define cast_typeof(x)
 #endif
@@ -137,24 +136,24 @@
 //
 // Static Debug
 
-// (jd) DOT_STATIC_ASSERT_EXPR is used as a compile time assert expression. Can be composed with other expressions
+// (jd) StaticAssertExpression is used as a compile time assert expression. Can be composed with other expressions
 #if DOT_HAS_C11
-#   define DOT_STATIC_ASSERT(cond, ...)         _Static_assert(cond, "" __VA_ARGS__)
-#   define DOT_STATIC_ASSERT_EXPR(cond, ...)    (0 * sizeof(struct { DOT_STATIC_ASSERT(cond, __VA_ARGS__); char _dummy; }))
+#   define StaticAssert(cond, ...)         _Static_assert(cond, "" __VA_ARGS__)
+#   define StaticAssertExpression(cond, ...)    (0 * sizeof(struct { StaticAssert(cond, __VA_ARGS__); char _dummy; }))
 #else
-#   define DOT_STATIC_ASSERT(cond, ...)         typedef int DOT_CONCAT(DOT_STATIC_ASSERT, __COUNTER__) [(cond) ? 1 : -1]
-#   define DOT_STATIC_ASSERT_EXPR(cond, ...)    (0 * sizeof(char[(cond) ? 1 : -1]))
+#   define StaticAssert(cond, ...)         typedef int DOT_CONCAT(StaticAssert, __COUNTER__) [(cond) ? 1 : -1]
+#   define StaticAssertExpression(cond, ...)    (0 * sizeof(char[(cond) ? 1 : -1]))
 #endif
 
 // For struct bodies, where only _Static_assert is allowed. Carries its own ';' so the whole
 // statement compiles out before C11
 #if DOT_HAS_C11
-#   define DOT_STATIC_ASSERT_IN_STRUCT(cond, ...)   _Static_assert(cond, "" __VA_ARGS__);
+#   define StaticAssertStructBody(cond, ...)   _Static_assert(cond, "" __VA_ARGS__);
 #else
-#   define DOT_STATIC_ASSERT_IN_STRUCT(cond, ...)
+#   define StaticAssertStructBody(cond, ...)
 #endif
 
-#define DOT_STATIC_ASSERT_LITERAL_LEN(s, n) DOT_STATIC_ASSERT_EXPR(sizeof(s) - 1 == (n), "string literal length is not " #n)
+#define StaticAssertStrlen(s, n) StaticAssertExpression(sizeof(s) - 1 == (n), "string literal length is not " #n)
 
 ////////////////////////////////////////////////////////////////
 //
@@ -187,9 +186,10 @@
 //
 // TIME
 
-#define TO_NSEC(t) ((t)*(u64)1000000000)
-#define TO_USEC(t) ((t)*(u64)1000000)
-#define TO_MSEC(t) ((t)*(u64)1000)
+#define SEC_TO_NS(seconds) ((seconds)*(u64)1000000000)
+#define SEC_TO_US(seconds) ((seconds)*(u64)1000000)
+#define SEC_TO_MS(seconds) ((seconds)*(u64)1000)
+#define MS_TO_NS(ms)       ((ms)*(u64)1000000)
 
 ////////////////////////////////////////////////////////////////
 //
@@ -224,26 +224,26 @@
 // (jd) NOTE: Should probably use something for code gen but whatever
 #define DOT_X_ENUM_ARG(prefix, v)           prefix##_##v,
 #define DOT_X_ENUM_STR(prefix, v)           str8_lit(#v),
-#define DOT_X_ENUM_VAL_FROM_STR(prefix, v)  if(string8_equal(string8_from_##prefix[prefix##_##v], str)) { return prefix##_##v; }
+#define DOT_X_ENUM_VAL_FROM_STR(prefix, v)  if(str8_equal(str8_from_##prefix[prefix##_##v], str)) { return prefix##_##v; }
 #define DOT_ENUM_REFLECT(enum_name, x_list) \
     typedef enum enum_name{x_list(DOT_X_ENUM_ARG) }enum_name; \
-    static const String8 string8_from_##enum_name[] = { x_list(DOT_X_ENUM_STR) }; \
+    static const String8 str8_from_##enum_name[] = { x_list(DOT_X_ENUM_STR) }; \
     static enum_name \
     enum_name##_from_string8(String8 str) \
     { \
         x_list(DOT_X_ENUM_VAL_FROM_STR) \
-        DOT_ERROR("Invalid enum name"); \
+        FatalError("Invalid enum name"); \
     }
 
 #define DOT_ENUM_REFLECT_TYPED(T, enum_name, x_list) \
     typedef T enum_name; \
     enum {x_list(DOT_X_ENUM_ARG) }; \
-    static const String8 string8_from_##enum_name[] = { x_list(DOT_X_ENUM_STR) }; \
+    static const String8 str8_from_##enum_name[] = { x_list(DOT_X_ENUM_STR) }; \
     static enum_name \
     enum_name##_from_string8(String8 str) \
     { \
         x_list(DOT_X_ENUM_VAL_FROM_STR) \
-        DOT_ERROR("Invalid enum name"); \
+        FatalError("Invalid enum name"); \
     }
 
 ////////////////////////////////////////////////////////////////
@@ -300,18 +300,16 @@
 //
 // Array
 
-#define DOT_ARRAY_COUNT(arr)        sizeof(arr) / sizeof(arr[0])
-#define DOT_ARRAY_COUNT_T(T, ...)   (sizeof((T[]){__VA_ARGS__}) / sizeof(T))
-
-#define DOT_ARRAY_SPREAD(T, ...)    (T[])__VA_ARGS__, (u64) (sizeof((T[]){__VA_ARGS__}) / sizeof(T))
-#define DOT_ARRAY_SPREAD_T(T, ...)  (sizeof((T[]){__VA_ARGS__}) / sizeof(T)), (T[]){__VA_ARGS__}
+#define ArrayCount(arr)     ((i64)(sizeof(arr) / sizeof(arr[0])))
+#define CountOfArgs(T, ...) ((i64)sizeof((T[]){__VA_ARGS__}) / sizeof(T))
+#define ArraySpread(T, ...) CountOfArgs(T, __VA_ARGS__), (T[]){__VA_ARGS__}
 
 ////////////////////////////////////////////////////////////////
 //
 // Useful it from raddebugger
 
 #define EACH_INDEX(it, count)               (u64 it = 0; it < (count); ++it)
-#define EACH_ELEMENT(it, array)             (u64 it = 0; it < DOT_ARRAY_COUNT(array); ++it)
+#define EACH_ELEMENT(it, array)             (u64 it = 0; it < ArrayCount(array); ++it)
 #define EACH_ENUM_VAL(type, it)             (type it = (type)0; it < type##_Count; it = (type)(it + 1))
 #define EACH_NON_ZERO_ENUM_VAL(type, it)    (type it = (type)1; it < type##_Count; it = (type)(it + 1))
 #define EACH_IN_RANGE(it, range)            (u64 it = (range).min; it < (range).max; it += 1)
@@ -323,12 +321,12 @@
 // This accepts expressions that will run before and after a scope block once
 
 #define DEFER_LOOP(before, after) \
-        for(int _once_defer_ = 0; _once_defer_ == 0;) \
-                for(before; _once_defer_++ == 0; after)
+    for(int _once_defer_ = 0; _once_defer_ == 0;) \
+        for(before; _once_defer_++ == 0; after)
 
 #define DEFER_LOOP_COND(before, cond, after) \
-        for(int _once_cond_defer_ = 0; _once_cond_defer_ == 0;) \
-                for(before; _once_cond_defer_++ == 0 && (cond); after)
+    for(int _once_cond_defer_ = 0; _once_cond_defer_ == 0;) \
+        for(before; _once_cond_defer_++ == 0 && (cond); after)
 
 ////////////////////////////////////////////////////////////////
 //
@@ -382,9 +380,9 @@
 #define MOD_POW2(x, n)              (((x) & ((n) - 1)))
 
 #define MEMORY_ZERO(s, z)           memset((s), 0, (z))
-#define MEMORY_ZERO_STRUCT(s)       MEMORY_ZERO((s), sizeof(*(s)))
+#define MEMORY_ZERO_STRUCT(s)       (cast_typeof(s) MEMORY_ZERO((s), sizeof(*(s))))
 #define MEMORY_ZERO_ARRAY(a)        MEMORY_ZERO((a), sizeof(a))
-#define MEMORY_ZERO_TYPED(m, c)     MEMORY_ZERO((m), sizeof(*(m)) * (c))
+#define MEMORY_ZERO_COUNT(m, c)     (cast_typeof(m) MEMORY_ZERO((m), sizeof(*(m)) * (c)))
 
 #define MEMORY_COMPARE(a, b, size)  memcmp((a), (b), (size))
 #define MEMORY_EQUAL(a, b, size)    (MEMORY_COMPARE((a), (b), (size)) == 0)
@@ -425,6 +423,20 @@ u64_highest_set_bit(u64 x)
 #endif
 }
 
+internal inline u32
+u64_lowest_set_bit(u64 x)
+{
+#if DOT_COMPILER_MSVC
+    unsigned long index = 0;
+    _BitScanForward64(&index, x);
+    return(cast(u32)index);
+#elif DOT_COMPILER_CLANG || DOT_COMPILER_GCC
+    return(cast(u32)__builtin_ctzll(x));
+#else
+#   error "Bit scan not defined for this compiler."
+#endif
+}
+
 internal inline u64
 u64_next_pow2(u64 x)
 {
@@ -435,21 +447,21 @@ u64_next_pow2(u64 x)
 //
 // Atomics
 
-// NOTE: revisit atomics, also grabbed this from raddbg for the stracktrace thing for now
+// NOTE: revisit atomics, also grabbed this from raddbg for the stacktrace thing for now
 #if DOT_COMPILER_MSVC
 #   if DOT_ARCH_X64
-#       define ins_atomic_u32_eval_cond_assign(x,k,c)  _InterlockedCompareExchange((long *)(x), (k), (c))
-#       define ins_atomic_u32_add_eval(x,c)            ((u32)_InterlockedExchangeAdd((long *)(x), (long)(c)) + (c))
-#       define ins_atomic_u64_add_eval(x,c)           ((u64)_InterlockedExchangeAdd64((__int64 *)(x), (__int64)(c)) + (c))
-#       define ins_atomic_i64_add_eval(x,c)            ((i64)_InterlockedExchangeAdd64((__int64 *)(x), (__int64)(c)) + (c))
+#       define ins_atomic_u32_eval_cond_assign(x,k,c)   _InterlockedCompareExchange((long *)(x), (k), (c))
+#       define ins_atomic_u32_add_eval(x,c)             ((u32)_InterlockedExchangeAdd((long *)(x), (long)(c)) + (c))
+#       define ins_atomic_u64_add_eval(x,c)             ((u64)_InterlockedExchangeAdd64((__int64 *)(x), (__int64)(c)) + (c))
+#       define ins_atomic_i64_add_eval(x,c)             ((i64)_InterlockedExchangeAdd64((__int64 *)(x), (__int64)(c)) + (c))
 #   else
 #       error "Atomic intrinsics not defined for this compiler / architecture combination."
 #   endif
 #elif DOT_COMPILER_CLANG || DOT_COMPILER_GCC
-#   define ins_atomic_u32_eval_cond_assign(x,k,c)  ({ u32 _new = (c); __atomic_compare_exchange_n((u32 *)(x),&_new,(k),0,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST); _new; })
-#   define ins_atomic_u32_add_eval(x,c)            __atomic_add_fetch((u32 *)(x), (c), __ATOMIC_SEQ_CST)
-#   define ins_atomic_u64_add_eval(x,c)           __atomic_add_fetch((u64 *)(x), (c), __ATOMIC_SEQ_CST)
-#   define ins_atomic_i64_add_eval(x,c)            __atomic_add_fetch((i64 *)(x), (c), __ATOMIC_SEQ_CST)
+#   define ins_atomic_u32_eval_cond_assign(x,k,c)   ({ u32 _new = (c); __atomic_compare_exchange_n((u32 *)(x),&_new,(k),0,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST); _new; })
+#   define ins_atomic_u32_add_eval(x,c)             __atomic_add_fetch((u32 *)(x), (c), __ATOMIC_SEQ_CST)
+#   define ins_atomic_u64_add_eval(x,c)             __atomic_add_fetch((u64 *)(x), (c), __ATOMIC_SEQ_CST)
+#   define ins_atomic_i64_add_eval(x,c)             __atomic_add_fetch((i64 *)(x), (c), __ATOMIC_SEQ_CST)
 #else
 #    error "Atomic intrinsics not defined for this compiler / architecture."
 #endif
@@ -483,7 +495,7 @@ u64_next_pow2(u64 x)
 
 #if DOT_OS_WINDOWS
 #   define LINKER_SECTION_DECLARE(T) \
-        DOT_STATIC_ASSERT(sizeof(T) % 16 == 0, "T must be 16-byte sized for section iteration to stay aligned, add alignas(16) to T"); \
+        StaticAssert(sizeof(T) % 16 == 0, "T must be 16-byte sized for section iteration to stay aligned, add alignas(16) to T"); \
         __pragma(data_seg(LINKER_SECTION_SUFIX(T, $a))) \
         __pragma(data_seg(LINKER_SECTION_SUFIX(T, $m))) \
         __pragma(data_seg(LINKER_SECTION_SUFIX(T, $z))) \
@@ -502,7 +514,7 @@ u64_next_pow2(u64 x)
 #   endif
 #else
 #   define LINKER_SECTION_DECLARE(T) \
-        DOT_STATIC_ASSERT(sizeof(T) % 16 == 0, "T must be 16-byte sized for section iteration to stay aligned, add alignas(16) to T"); \
+        StaticAssert(sizeof(T) % 16 == 0, "T must be 16-byte sized for section iteration to stay aligned, add alignas(16) to T"); \
         extern T DOT_CONCAT(__start_, LINKER_SECTION_NAME(T))[] __attribute__((weak)), DOT_CONCAT(__stop_, LINKER_SECTION_NAME(T))[] __attribute__((weak))
 
 #   define LINKER_SECTION_BEGIN(T)  DOT_CONCAT(__start_, LINKER_SECTION_NAME(T))
@@ -512,8 +524,8 @@ u64_next_pow2(u64 x)
 #endif
 
 #if DOT_OS_WINDOWS && DOT_DEBUG
-internal void *dot_section_padding_check_(void *begin, void *end, u64 item_size, char const *section_name);
-#   define LINKER_SECTION_BEGIN_CHECKED(T)  (cast(T*)dot_section_padding_check_(LINKER_SECTION_BEGIN(T), LINKER_SECTION_END(T), sizeof(T), LINKER_SECTION_SUFIX(T, )))
+internal void *dot__section_padding_check(void *begin, void *end, u64 item_size, char const *section_name);
+#   define LINKER_SECTION_BEGIN_CHECKED(T)  (cast(T*)dot__section_padding_check(LINKER_SECTION_BEGIN(T), LINKER_SECTION_END(T), sizeof(T), LINKER_SECTION_SUFIX(T, )))
 #else
 #   define LINKER_SECTION_BEGIN_CHECKED(T)  LINKER_SECTION_BEGIN(T)
 #endif

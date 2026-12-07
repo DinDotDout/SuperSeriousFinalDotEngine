@@ -14,7 +14,7 @@ struct alignas(16) DOT_Setting
 
     RFL_Type *type_def;
     void     *data;
-    b32       boot;
+    b8        boot_only;
 
     SourceLocationField(location)
 
@@ -43,14 +43,14 @@ global DOT_Settings g_settings = {0};
 
 LINKER_SECTION_DECLARE(DOT_Setting);
 
-#define DOT_SETTING_(is_boot, T, scope, var, ...) \
+#define DOT_SETTING_(is_boot_only, T, scope, var, ...) \
     T var = __VA_ARGS__; \
     LINKER_SECTION_ITEM(DOT_Setting) dot_g_setting_##var = { \
         .scope_name   = str8_lit(scope), \
         .setting_name = str8_lit(#var), \
         .type_def     = rfl_type_def(T), \
         .data         = &(var), \
-        .boot         = (is_boot), \
+        .boot_only    = (is_boot_only), \
         SourceLocationInit(location) \
     }
 
@@ -65,7 +65,7 @@ dot__setting_key_hasheq(HashMapOpKind op, void *a, void *b, u64 key_size)
     DOT_SettingKey *kb = cast(DOT_SettingKey*) b;
     switch(op){
     case HashMapOpKind_Hash:  return(hash_xxh3_u64_seed(ka->setting_name.str, cast(u64)ka->setting_name.size, hash_xxh3_u64(ka->scope_name.str, cast(u64)ka->scope_name.size)));
-    case HashMapOpKind_Equal: return(string8_equal(ka->scope_name, kb->scope_name) && string8_equal(ka->setting_name, kb->setting_name));
+    case HashMapOpKind_Equal: return(str8_equal(ka->scope_name, kb->scope_name) && str8_equal(ka->setting_name, kb->setting_name));
     }
     return(0);
 }
@@ -80,7 +80,11 @@ dot_settings_register_all(Arena *arena)
     for EACH_LINKER_SECTION_ITEM(DOT_Setting, setting_it){
         DOT_SettingKey key = { .scope_name = setting_it->scope_name, .setting_name = setting_it->setting_name };
         DOT_Setting **slot = hm_get_or_create(arena, &g_settings.settings, key);
-        DOT_ASSERT_LOCATION(!*slot, SourceLocationGet(setting_it->location), "Setting [%S] %S registered twice, first at %S:%u", key.scope_name, key.setting_name, SourceLocationGet((*slot)->location).file, SourceLocationGet((*slot)->location).line);
+        AssertAt(setting_it->location, !*slot,
+                 "Setting [{}] {} registered twice, first at {}:{}",
+                 fmt_str8(key.scope_name), fmt_str8(key.setting_name),
+                 fmt_str8((*slot)->location.file),
+                 fmt_uint((*slot)->location.line));
         *slot = setting_it;
 
         DOT_SettingScope *setting_scope = hm_get_or_create(arena, &g_settings.setting_scopes, setting_it->scope_name);
@@ -103,7 +107,7 @@ dot_settings_print_all(Arena *arena)
     for EACH_LINKER_SECTION_ITEM(DOT_Setting, setting_it){
         TempArena temp = temp_arena_start(arena);
         String8 value = rfl_string8_from_any(temp.arena, rfl_any_from_type(setting_it->type_def, setting_it->data));
-        DOT_LOG("Setting [%S] %S = %S", setting_it->scope_name, setting_it->setting_name, value);
+        log_info("Setting [{}] {} = {}", fmt_str8(setting_it->scope_name), fmt_str8(setting_it->setting_name), fmt_str8(value));
         temp_arena_restore(temp);
     }
 }
@@ -120,7 +124,8 @@ dot_settings_config_next_line(String8 content, i64 *cursor)
         end += 1;
     }
     *cursor = end + 1;
-    return(string8_trim_whitespace(string8(content.str + start, cast(u64)(end - start))));
+    String8 res = str8_trim_whitespace(str8_make(content.str + start, cast(u64)(end - start)));
+    return(res);
 }
 
 internal void
@@ -131,10 +136,10 @@ dot_settings_config_apply_line(String8 path, u32 line_number, String8 line, Stri
     }
     if(line.str[0] == '['){
         if(line.str[line.size - 1] != ']'){
-            DOT_WARNING("%S:%u: missing ']' in scope", path, line_number);
+            log_warning("{}:{}: missing ']' in scope", fmt_str8(path), fmt_uint(line_number));
             return;
         }
-        *scope = string8_trim_whitespace(string8(line.str + 1, cast(u64)line.size - 2));
+        *scope = str8_trim_whitespace(str8_make(line.str + 1, cast(u64)line.size - 2));
         return;
     }
 
@@ -143,17 +148,17 @@ dot_settings_config_apply_line(String8 path, u32 line_number, String8 line, Stri
         if(line.str[i] == '='){ equal_at = i; break; }
     }
     if(equal_at < 0){
-        DOT_WARNING("%S:%u: expected 'name = value'", path, line_number);
+        log_warning("{}:{}: expected 'name = value'", fmt_str8(path), fmt_uint(line_number));
         return;
     }
-    String8 name  = string8_trim_whitespace(string8(line.str, cast(u64)equal_at));
-    String8 value = string8_trim_whitespace(string8(line.str + equal_at + 1, cast(u64)(line.size - equal_at - 1)));
+    String8 name  = str8_trim_whitespace(str8_make(line.str, cast(u64)equal_at));
+    String8 value = str8_trim_whitespace(str8_make(line.str + equal_at + 1, cast(u64)(line.size - equal_at - 1)));
 
     DOT_Setting *setting = dot_setting_find(*scope, name);
     if(!setting){
-        DOT_WARNING("%S:%u: unknown setting [%S] %S", path, line_number, *scope, name);
+        log_warning("{}:{}: unknown setting [{}] {}", fmt_str8(path), fmt_uint(line_number), fmt_str8(*scope), fmt_str8(name));
     }else if(!rfl_any_set_from_string8(rfl_any_from_type(setting->type_def, setting->data), value)){
-        DOT_WARNING("%S:%u: invalid value '%S' for [%S] %S", path, line_number, value, *scope, name);
+        log_warning("{}:{}: invalid value '{}' for [{}] {}", fmt_str8(path), fmt_uint(line_number), fmt_str8(value), fmt_str8(*scope), fmt_str8(name));
     }
 }
 
@@ -161,7 +166,7 @@ internal void
 dot_settings_apply_config(Arena *arena, String8 path)
 {
     if(!os_file_exists(path)){
-        DOT_LOG("No config at %S, using defaults", path);
+        log_info("No config at {}, using defaults", fmt_str8(path));
         return;
     }
     String8 content = os_read_entire_file(arena, path);

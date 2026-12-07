@@ -1,37 +1,32 @@
 enum
 {
-    OS_STACKTRACE_MAX_FRAMES    = 256,
-    OS_STACKTRACE_MAX_INLINED   = 32,
-    OS_STACKTRACE_LINE_SIZE     = 1024,
-    OS_STACKTRACE_NAME_SIZE     = 512,
-    OS_PATH_MAX                 = 4096,
+    OS_STACKTRACE_MAX_FRAMES                = 256,
+    OS_STACKTRACE_MAX_INLINED               = 32,
+    OS_STACKTRACE_NAME_SIZE                 = 512,
+    OS_STACKTRACE_FRAME_BACKING_TEXT_SIZE   = 8192,
+    OS_PATH_MAX                             = 4096,
 };
 
 typedef struct OS_StacktraceEntry
 {
-    char func[OS_STACKTRACE_NAME_SIZE];
-    char file[OS_STACKTRACE_NAME_SIZE];
-    u32  line;
+    String8 func;
+    String8 file;
+    u32     line;
 }OS_StacktraceEntry;
 
 // Inlined calls first, the last entry is the function the frame address belongs to
 typedef struct OS_StacktraceFrame
 {
-    char               module[OS_STACKTRACE_NAME_SIZE];
+    String8            binary_path;
     OS_StacktraceEntry entries[OS_STACKTRACE_MAX_INLINED];
     u32                entry_count;
+
+    u8  backing_text[OS_STACKTRACE_FRAME_BACKING_TEXT_SIZE];
+    i64 backing_text_used;
 }OS_StacktraceFrame;
 
-#define OS_HAS_SYMBOLIZER (DOT_OS_LINUX || DOT_OS_WINDOWS)
-
-// Each backend implements:
-//   os_stacktrace_capture_     frames starting at the caller of os_print_stacktrace (both are no_inline)
-//   os_symbolizer_resolve_     fill one OS_StacktraceFrame through the two helpers below
-// and when OS_HAS_SYMBOLIZER, its own OS_Symbolizer plus:
-//   os_symbolizer_begin_       per call setup
-//   os_symbolizer_end_         per call teardown
-internal void os_stacktrace_frame_module_set_(OS_StacktraceFrame *frame, String8 module);
-internal void os_stacktrace_frame_entry_push_(OS_StacktraceFrame *frame, String8 func, String8 file, u32 line);
+internal String8             os_stacktrace_frame_push_string8(OS_StacktraceFrame *frame, String8 string);
+internal OS_StacktraceEntry *os_stacktrace_frame_push_entry(OS_StacktraceFrame *frame, String8 func, String8 file, u32 line);
 
 ////////////////////////////////////////////////////////////////
 //
@@ -56,22 +51,28 @@ internal void os_stacktrace_frame_entry_push_(OS_StacktraceFrame *frame, String8
 internal void
 os_set_working_directory_to_project_root(void)
 {
-    char buffer[OS_PATH_MAX];
-    String8 path = os_executable_path(buffer, sizeof(buffer));
-    path = string8_chop_last_slash(string8_chop_last_slash(path));
-    if(path.size == 0){
-        DOT_WARNING("Could not resolve the project root from the executable path");
-        return;
+    TempArena temp = temp_arena_start(os_ctx.arena);
+
+    String8 exe_path    = os_executable_path(temp.arena);
+    String8 exe_folder  = str8_chop_last_slash(exe_path);
+    String8 root        = str8_chop_last_slash(exe_folder);
+    if(root.size == 0){
+        log_warning("Could not resolve the project root from the executable path");
+        goto cleanup;
     }
-    buffer[path.size] = 0;
-    if(!os_working_directory_set(path)){
-        DOT_WARNING("Could not change working directory to %S", path);
+    String8 root_path = str8_copy(temp.arena, root);
+    if(!os_working_directory_set(root_path)){
+        log_warning("Could not change working directory to {}", fmt_str8(root_path));
     }
+
+cleanup:
+    temp_arena_restore(temp);
 }
 
 internal void
 os_init(void)
 {
+    os_ctx.arena = arena_create(.name = str8("OS"));
 #if DOT_DEBUG
 #   if DOT_USE_HANDLERS
     os_install_handlers();
@@ -84,100 +85,76 @@ os_init(void)
 //
 // Stacktrace
 
-internal void
-os_stacktrace_name_copy_(char *dst, String8 src)
+internal String8
+os_stacktrace_frame_push_string8(OS_StacktraceFrame *frame, String8 string)
 {
-    i64 size = DOT_MIN(src.size, OS_STACKTRACE_NAME_SIZE - 1);
-    MEMORY_COPY(dst, src.str, size);
-    dst[size] = 0;
+    i64 backing_text_left = OS_STACKTRACE_FRAME_BACKING_TEXT_SIZE - frame->backing_text_used;
+    i64 size              = DOT_MIN(string.size, backing_text_left);
+    String8 result = str8_make(frame->backing_text + frame->backing_text_used, cast(u64)size);
+    MEMORY_COPY_NO_ALIAS(result.str, string.str, size);
+
+    frame->backing_text_used += size;
+    return(result);
 }
 
-internal void
-os_stacktrace_frame_module_set_(OS_StacktraceFrame *frame, String8 module)
-{
-    os_stacktrace_name_copy_(frame->module, module);
-}
-
-internal void
-os_stacktrace_frame_entry_push_(OS_StacktraceFrame *frame, String8 func, String8 file, u32 line)
+internal OS_StacktraceEntry *
+os_stacktrace_frame_push_entry(OS_StacktraceFrame *frame, String8 func, String8 file, u32 line)
 {
     if(frame->entry_count >= OS_STACKTRACE_MAX_INLINED){
-        return;
+        return(NULL);
     }
     OS_StacktraceEntry *entry = &frame->entries[frame->entry_count];
-    os_stacktrace_name_copy_(entry->func, func);
-    os_stacktrace_name_copy_(entry->file, file);
+    MEMORY_ZERO_STRUCT(entry);
+    entry->func = func;
+    entry->file = file;
     entry->line = line;
     frame->entry_count += 1;
-}
-
-internal void
-os_stacktrace_printf_(char const *fmt, ...)
-{
-    char line[OS_STACKTRACE_LINE_SIZE];
-    va_list args;
-    va_start(args, fmt);
-    dot_vsnprintf(line, sizeof(line), fmt, args);
-    va_end(args);
-    fputs(line, stderr);
-}
-
-internal void
-os_stacktrace_line_print_(u32 index, u64 address, String8 module, String8 func, String8 file, u32 line, bool inlined)
-{
-    String8 inlined_str = inlined ? str8(" (inlined)") : (String8){0};
-    if(file.size > 0 && line > 0){
-        os_stacktrace_printf_("%3u. [0x%016" PRIx64 "] %S, %S %S:%u%S\n", index, address, module, func, file, line, inlined_str);
-    }else if(file.size > 0){
-        os_stacktrace_printf_("%3u. [0x%016" PRIx64 "] %S, %S %S%S\n", index, address, module, func, file, inlined_str);
-    }else{
-        os_stacktrace_printf_("%3u. [0x%016" PRIx64 "] %S, %S%S\n", index, address, module, func, inlined_str);
-    }
+    return(entry);
 }
 
 no_inline internal void
-os_print_stacktrace(void)
+os_stacktrace_walk(u32 skip_frame_count, OS_StacktraceItemFn *item_fn)
 {
+    DOT_UNUSED(skip_frame_count, item_fn);
 #if DOT_DEBUG
     void *frames[OS_STACKTRACE_MAX_FRAMES];
-    u32 frame_count = os_stacktrace_capture_(frames, OS_STACKTRACE_MAX_FRAMES);
+    u32 frame_count = os_stacktrace_capture(frames, OS_STACKTRACE_MAX_FRAMES);
+    u32 first_frame = DOT_MIN(skip_frame_count, frame_count);
 
-#if OS_HAS_SYMBOLIZER
     OS_Symbolizer symbolizer = {0};
-    os_symbolizer_begin_(&symbolizer);
-#endif
+    os_symbolizer_begin(&symbolizer);
 
-    fprintf(stderr, "Callstack:\n");
-    local_persist thread_local OS_StacktraceFrame frame;
-    u32 line_index = 0;
-    for EACH_INDEX(frame_index, frame_count){
+    OS_StacktraceFrame frame;
+    u32 item_index = 0;
+    for(u32 frame_index = first_frame; frame_index < frame_count; ++frame_index){
         u64 address = cast(u64)frames[frame_index];
-        frame.module[0]   = 0;
-        frame.entry_count = 0;
-#if OS_HAS_SYMBOLIZER
-        os_symbolizer_resolve_(&symbolizer, address, &frame);
-#else
-        os_symbolizer_resolve_(address, &frame);
-#endif
 
-        String8 module = frame.module[0] ? string8_skip_last_slash(string8_from_cstring(frame.module)) : str8("???");
+        frame.binary_path       = str8();
+        frame.entry_count       = 0;
+        frame.backing_text_used = 0;
+
+        os_symbolizer_resolve(&symbolizer, address, &frame);
         if(frame.entry_count == 0){
-            line_index += 1;
-            os_stacktrace_line_print_(line_index, address, module, str8("???"), (String8){0}, 0, false);
-            continue;
+            os_stacktrace_frame_push_entry(&frame, str8(), str8(), 0);
         }
+        String8 binary_name = str8_skip_last_slash(frame.binary_path);
         for EACH_INDEX(entry_index, frame.entry_count){
             OS_StacktraceEntry *entry = &frame.entries[entry_index];
-            String8 func = entry->func[0] ? string8_from_cstring(entry->func) : str8("???");
-            String8 file = string8_skip_last_slash(string8_from_cstring(entry->file));
-            line_index += 1;
-            os_stacktrace_line_print_(line_index, address, module, func, file, entry->line, entry_index + 1 < frame.entry_count);
+            item_index += 1;
+            OS_StacktraceItem item = {
+                .index       = item_index,
+                .address     = address,
+                .binary_name = binary_name,
+                .func        = entry->func,
+                .file        = str8_skip_last_slash(entry->file),
+                .line        = entry->line,
+                .inlined     = cast(b8)(entry_index + 1 < frame.entry_count),
+            };
+            item_fn(&item);
         }
     }
 
-#if OS_HAS_SYMBOLIZER
-    os_symbolizer_end_(&symbolizer);
-#endif
+    os_symbolizer_end(&symbolizer);
 #endif // DOT_DEBUG
 }
 
@@ -185,13 +162,13 @@ os_print_stacktrace(void)
 //
 // Files
 
-internal bool
+internal b32
 os_file_exists(String8 path)
 {
     return(os_file_properties(path).exists);
 }
 
-internal bool
+internal b32
 os_file_is_newer(String8 a, String8 b)
 {
     OS_FileProperties props_a = os_file_properties(a);
@@ -210,34 +187,36 @@ os_read_entire_file(Arena *arena, String8 path)
 {
     String8 result = {0};
     OS_File file = os_file_open(path, OS_FileAccessFlag_Read);
-    if(!os_file_is_open(&file)){
+    if(!os_file_is_open(file)){
         return(result);
     }
-    u64 size = os_file_size(&file);
+    u64 size = os_file_size(file);
     if(size > 0){
-        u8 *data = PUSH_ARRAY(arena, u8, size + 1);
-        if(os_file_read_at(&file, 0, data, size)){
-            result = string8(data, size);
+        u8 *data = push_array(arena, u8, size + 1);
+        String8 read = os_file_read_at(file, 0, data, size);
+        if(read.size == cast(i64)size){
+            result = read;
         }else{
-            DOT_WARNING("Could not read file %S", path);
+            log_warning("Could not read file {}", fmt_str8(path));
         }
     }
-    os_file_close(&file);
+    os_file_close(file);
     return(result);
 }
 
-internal bool
+internal b32
 os_write_entire_file(String8 path, void const *data, u64 size)
 {
     OS_File file = os_file_open(path, OS_FileAccessFlag_Write | OS_FileAccessFlag_Create | OS_FileAccessFlag_Truncate);
-    if(!os_file_is_open(&file)){
+    if(!os_file_is_open(file)){
         return(false);
     }
-    bool result = os_file_write_at(&file, 0, data, size);
+    i64 written = os_file_write_at(file, 0, data, size);
+    b32 result = written == cast(i64)size;
     if(!result){
-        DOT_WARNING("Could not write file %S", path);
+        log_warning("Could not write file {}", fmt_str8(path));
     }
-    os_file_close(&file);
+    os_file_close(file);
     return(result);
 }
 
@@ -262,7 +241,7 @@ os_cpu_timer_read(void)
 internal u64
 os_cpu_timer_estimate_freq(void)
 {
-    u64 wait_ns   = TO_NSEC(1) / 10;
+    u64 wait_ns   = SEC_TO_NS(1) / 10;
     u64 cpu_start = os_cpu_timer_read();
     u64 os_start  = os_time_ns();
     u64 os_elapsed = 0;
@@ -270,14 +249,14 @@ os_cpu_timer_estimate_freq(void)
         os_elapsed = os_time_ns() - os_start;
     }
     u64 cpu_elapsed = os_cpu_timer_read() - cpu_start;
-    return(cpu_elapsed * TO_NSEC(1) / os_elapsed);
+    return(cpu_elapsed * SEC_TO_NS(1) / os_elapsed);
 }
 
 ////////////////////////////////////////////////////////////////
 //
 // Windowing
 
-internal bool
+internal b32
 os_window_system_is_native(OS_WindowSystemKind kind)
 {
 #if DOT_OS_WINDOWS

@@ -188,7 +188,7 @@ f32x4x4_mul(f32x4x4 a, f32x4x4 b)
     for(u32 c = 0; c < 4; ++c){
         for(u32 row = 0; row < 4; ++row){
             ra[c*4 + row] = aa[0*4 + row]*ba[c*4 + 0] + aa[1*4 + row]*ba[c*4 + 1]
-                          + aa[2*4 + row]*ba[c*4 + 2] + aa[3*4 + row]*ba[c*4 + 3];
+                + aa[2*4 + row]*ba[c*4 + 2] + aa[3*4 + row]*ba[c*4 + 3];
         }
     }
     return r;

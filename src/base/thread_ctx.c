@@ -1,15 +1,15 @@
 internal void
-threadctx_init_arenas_(Arena *arena, u32 arena_count, u64 arena_size)
+threadctx_init_arenas(Arena *arena, u32 arena_count, u64 arena_size)
 {
-    DOT_ASSERT(t_thread_ctx.temp_arenas == NULL && t_thread_ctx.temp_arenas == 0, "Thread %u ctx was already initialized", t_thread_ctx.thread_id);
+    Assert(t_thread_ctx.temp_arenas == NULL && t_thread_ctx.temp_arenas == 0, "Thread {} ctx was already initialized", fmt_uint(t_thread_ctx.thread_id));
     u64 per_arena_memory = arena_size;
     t_thread_ctx.temp_arena_count = arena_count;
-    t_thread_ctx.temp_arenas = PUSH_ARRAY(arena, Arena*, arena_count);
+    t_thread_ctx.temp_arenas = push_array(arena, Arena*, arena_count);
     for(u8 i = 0; i < t_thread_ctx.temp_arena_count; ++i){
-        t_thread_ctx.temp_arenas[i] = ARENA_CREATE(
+        t_thread_ctx.temp_arenas[i] = arena_create(
             .parent       = arena,
             .reserve_size = per_arena_memory,
-            .name         = string8_format(arena, "Thread SubArena %u", i),
+            .name         = str8_fmt(arena, "Thread SubArena {}", fmt_uint(i)),
         );
     }
 }
@@ -17,7 +17,7 @@ threadctx_init_arenas_(Arena *arena, u32 arena_count, u64 arena_size)
 internal void
 threadctx_init(Arena *arena, u32 arena_count, u64 arena_size)
 {
-    threadctx_init_arenas_(arena, arena_count, arena_size);
+    threadctx_init_arenas(arena, arena_count, arena_size);
     t_thread_ctx.thread_id = ins_atomic_u32_add_eval(&g_thread_id_counter, 1);
 }
 
@@ -35,31 +35,32 @@ threadctx_shutdown()
         arena_print_debug(t_thread_ctx.temp_arenas[i]);
     }
     if(g_backing_fallback){
-        ARENA_DESTROY(g_backing_fallback);
+        arena_destroy(g_backing_fallback);
     }
 }
 
 internal u32
 threadctx_id()
 {
-    DOT_ASSERT(t_thread_ctx.thread_id != 0, "Thread ctx not initialized, call threadctx_init on this thread first");
+    Assert(t_thread_ctx.thread_id != 0, "Thread ctx not initialized, call threadctx_init on this thread first");
     return t_thread_ctx.thread_id - 1;
 }
 
 internal u32
 threadctx_count()
 {
-    DOT_ASSERT(t_thread_ctx.thread_id != 0, "Thread ctx not initialized, call threadctx_init on this thread first");
+    Assert(t_thread_ctx.thread_id != 0, "Thread ctx not initialized, call threadctx_init on this thread first");
     return g_thread_id_counter;
 }
 
 internal Scratch
 scratch_begin(u32 avoid_count, Arena *avoid_arenas[])
 {
-    if(!t_thread_ctx.temp_arenas || t_thread_ctx.temp_arena_count == 0){
-        g_backing_fallback = ARENA_CREATE(.reserve_size = THREAD_CTX_DEFAULT_ARENA_COUNT * THREAD_CTX_FALLBACK_ARENA_SIZE + DOT_MB(1), .name = str8("Thread ctx fallback"));
-        threadctx_init_arenas_(g_backing_fallback, THREAD_CTX_DEFAULT_ARENA_COUNT, THREAD_CTX_FALLBACK_ARENA_SIZE);
-        DOT_ASSERT(t_thread_ctx.temp_arenas && t_thread_ctx.temp_arena_count > 0, "Thread context not initialized");
+    b32 thread_ctx_uninitialized = !t_thread_ctx.temp_arenas || t_thread_ctx.temp_arena_count == 0;
+    if(thread_ctx_uninitialized){
+        g_backing_fallback = arena_create(.reserve_size = THREAD_CTX_DEFAULT_ARENA_COUNT * THREAD_CTX_FALLBACK_ARENA_SIZE + DOT_MB(1), .name = str8("Thread ctx fallback"));
+        threadctx_init_arenas(g_backing_fallback, THREAD_CTX_DEFAULT_ARENA_COUNT, THREAD_CTX_FALLBACK_ARENA_SIZE);
+        Assert(t_thread_ctx.temp_arenas && t_thread_ctx.temp_arena_count > 0, "Thread context not initialized");
     }
 
     // (jd) NOTE: Spread memory load on temp arenas
@@ -82,7 +83,7 @@ scratch_begin(u32 avoid_count, Arena *avoid_arenas[])
         }
     }
 
-    DOT_ERROR("Could not find non-colliding TempArena. Try increasing temp_arena_count to match max number of arena parameters");
+    FatalError("Could not find non-colliding TempArena. Try increasing temp_arena_count to match max number of arena parameters");
 }
 
 internal void

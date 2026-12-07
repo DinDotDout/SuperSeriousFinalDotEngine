@@ -4,12 +4,12 @@
 internal String8
 hot_reload_copy_path(Arena *arena, String8 path, u32 load_index)
 {
-    String8 extension = string8_file_extension(path);
+    String8 extension = str8_file_extension(path);
     String8 stem = path;
     if(extension.size){
         stem.size = path.size - extension.size - 1;
     }
-    return(string8_format(arena, "%S_%u.%S", stem, load_index, extension));
+    return(str8_fmt(arena, "{}_{}.{}", fmt_str8(stem), fmt_uint(load_index), fmt_str8(extension)));
 }
 
 internal b32
@@ -18,7 +18,7 @@ hot_reload_load(Arena *arena, HotReloadModule *module)
     b32 res = false;
     OS_FileProperties properties = os_file_properties(module->path);
     if(!properties.exists){
-        DOT_WARNING("Hot reload module %S does not exist", module->path);
+        log_warning("Hot reload module {} does not exist", fmt_str8(module->path));
         return(false);
     }
     module->modified_ns = properties.modified_ns;
@@ -49,10 +49,10 @@ hot_reload_load(Arena *arena, HotReloadModule *module)
         entry(module->api);
         module->library    = library;
         module->load_count += 1;
-        DOT_LOG("Loaded hot reload module %S", copy_path);
+        log_info("Loaded hot reload module {}", fmt_str8(copy_path));
         res = true;
     }else{
-        DOT_WARNING("Failed to hot load module %S", copy_path);
+        log_warning("Failed to hot load module {}", fmt_str8(copy_path));
         if(library){ os_library_close(library); }
     }
 
@@ -65,11 +65,10 @@ hot_reload_open(Arena *arena, HotReloadModule *module, String8 file_name, String
 {
     Scratch s = scratch_begin(1, &arena);
 
-    enum { HOT_RELOAD_EXE_PATH_MAX = 4096 };
-    String8 exe_path = os_executable_path(PUSH_ARRAY(s.arena, char, HOT_RELOAD_EXE_PATH_MAX), HOT_RELOAD_EXE_PATH_MAX);
+    String8 exe_path = os_executable_path(s.arena);
 
-    module->path = string8_format(arena, "%S/%S", string8_chop_last_slash(exe_path), file_name);
-    module->entry_point_fn = string8_copy(arena, entry_point_fn);
+    module->path = str8_fmt(arena, "{}/{}", fmt_str8(str8_chop_last_slash(exe_path)), fmt_str8(file_name));
+    module->entry_point_fn = str8_copy(arena, entry_point_fn);
     module->api        = api;
     module->host       = (HotReloadHost){
         .thread_ctx        = &t_thread_ctx,
@@ -77,17 +76,20 @@ hot_reload_open(Arena *arena, HotReloadModule *module, String8 file_name, String
     };
 
     scratch_end(s);
-    return(hot_reload_load(arena, module));
+    b32 loaded = hot_reload_load(arena, module);
+    return(loaded);
 }
 
 internal b32
 hot_reload_poll(Arena *arena, HotReloadModule *module)
 {
     OS_FileProperties properties = os_file_properties(module->path);
-    if(!properties.exists || properties.modified_ns == module->modified_ns){
+    b32 module_unchanged = !properties.exists || properties.modified_ns == module->modified_ns;
+    if(module_unchanged){
         return(false);
     }
-    return(hot_reload_load(arena, module));
+    b32 loaded = hot_reload_load(arena, module);
+    return(loaded);
 }
 
 #if DOT_HOT_RELOAD_MODULE
@@ -96,7 +98,7 @@ hot_reload_module_attach(HotReloadHost const *host)
 {
     threadctx_attach(host->thread_ctx);
     exit_point_set_target(host->exit_point_target);
-    Arena *rfl_arena = ARENA_CREATE(.name = str8("Hot reload module reflection"));
+    Arena *rfl_arena = arena_create(.name = str8("Hot reload module reflection"));
     rfl_init(rfl_arena);
 }
 #endif

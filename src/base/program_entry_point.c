@@ -15,18 +15,18 @@ typedef struct ProgramEntryFlagCtx
     void (*set_bool)(b32 value);
     void (*set_string)(String8 value);
     i32 int_value;
-    b32 bool_value;
+    b8  bool_value;
 }ProgramEntryFlagCtx;
 
 internal void
 program_entry_show_help(String8 program_name, i32 flags_count, ProgramEntryFlagCtx *flags)
 {
-    dot_print("Usage: %S [flags]\n\nFlags:\n", program_name);
+    log_report("Usage: {} [flags]\n\nFlags:\n", fmt_str8(program_name));
     for (i32 i = 0; i < flags_count; i++){
         ProgramEntryFlagCtx *flag = &flags[i];
-        dot_print("  %-20S %S\n", flag->flag, flag->flag_desc);
+        log_report("  {<20} {}\n", fmt_str8(flag->flag), fmt_str8(flag->flag_desc));
     }
-    dot_print("  %-20s Show this help\n", "-help");
+    log_report("  {<20} Show this help\n", fmt_cstr("-help"));
 }
 
 internal b32
@@ -34,7 +34,7 @@ program_entry_flags_apply(i32 flags_count, ProgramEntryFlagCtx *flags, i32 arg_c
 {
     b32 show_help = false;
     for (i32 i = 1; i < arg_count; i++){
-        if(string8_equal(arg_values[i], str8("-help"))){
+        if(str8_equal(arg_values[i], str8("-help"))){
             show_help = true;
             break;
         }
@@ -43,7 +43,7 @@ program_entry_flags_apply(i32 flags_count, ProgramEntryFlagCtx *flags, i32 arg_c
         ProgramEntryFlagCtx *flag = NULL;
         for(i32 f = 0; f < flags_count; f++){
             flag = &flags[f];
-            if(string8_equal(arg_values[i], flag->flag)){
+            if(str8_equal(arg_values[i], flag->flag)){
                 flag_exists = true;
                 break;
             }
@@ -60,11 +60,11 @@ program_entry_flags_apply(i32 flags_count, ProgramEntryFlagCtx *flags, i32 arg_c
                     i += 1;
                     flag->set_string(arg_values[i]);
                 }else{
-                    DOT_WARNING("Flag %S expects a value\n", flag->flag);
+                    log_warning("Flag {} expects a value", fmt_str8(flag->flag));
                 }
             }
         }else{
-            DOT_WARNING("Unknown flag: %S\n", arg_values[i]);
+            log_warning("Unknown flag: {}", fmt_str8(arg_values[i]));
         }
     }
     if(show_help){
@@ -77,11 +77,11 @@ program_entry_flags_apply(i32 flags_count, ProgramEntryFlagCtx *flags, i32 arg_c
 int
 main(int argc, char *argv[])
 {
-    DOT_ASSERT(argc < PROGRAM_ENTRY_MAX_FLAGS);
+    Assert(argc < PROGRAM_ENTRY_MAX_FLAGS);
     String8 flags[PROGRAM_ENTRY_MAX_FLAGS];
 
     for EACH_INDEX(i, cast(u64)argc){
-        flags[i] = string8_from_cstring(argv[i]);
+        flags[i] = str8_from_cstring(argv[i]);
     }
 
     os_init();

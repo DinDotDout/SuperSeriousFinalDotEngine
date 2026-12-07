@@ -23,7 +23,7 @@ typedef struct RB_VK_Device
 {
     VkDevice         vk_device;
     VkPhysicalDevice vk_gpu;
-    b32              is_integrated_gpu;
+    b8               is_integrated_gpu;
 
     VkPhysicalDeviceProperties *device_properties;
 
@@ -35,13 +35,15 @@ typedef struct RB_VK_Device
 
     // (jd) Resolved Settings
     f32 timestamp_period_ns;
-    b8  mesh_shaders;
-    b8  memory_budget;
-    b8  device_address_commands; // (jd) 0 = redsolve RB_GpuAddress -> VkBuffer + offset
-    b8  descriptor_heap;
-    b8  sampler_anisotropy;
-    b8  texture_compression_bc;
+    b8  has_mesh_shaders;
+    b8  has_memory_budget;
+    b8  has_device_address_commands; // (jd) 0 = resolve RB_GpuAddress -> VkBuffer + offset
+    b8  has_descriptor_heap;
+    b8  has_sampler_anisotropy;
+    b8  has_texture_compression_bc;
     u32 timestamp_query_count;   // (jd0 0 = timestamps off
+    b8  has_calibrated_timestamps;
+    VkTimeDomainKHR host_time_domain;
     u32 texture_memory_type;
     u64 texture_heap_alignment;
 }RB_VK_Device;
@@ -138,12 +140,12 @@ struct RB_VK_Texture
 };
 
 ////////////////////////////////////////////////////////////////
-/// RB_VK_PIPELINE
+/// RB_VK_PSO
 
-typedef struct RB_VK_Pipeline RB_VK_Pipeline;
-struct RB_VK_Pipeline
+typedef struct RB_VK_PSO RB_VK_PSO;
+struct RB_VK_PSO
 {
-    RB_VK_Pipeline      *next;
+    RB_VK_PSO           *next;
     VkPipeline           vk_pipeline;
     VkPipelineBindPoint  vk_bind_point;
 };
@@ -178,17 +180,22 @@ struct RB_VK_CommandBuffer
     u32            timestamp_count;
 
     u32 render_pass_count;
+
     b8  recorded_outside_pass;
-    b8  begins_resuming;
-    b8  ends_suspending;
+    b8  begins_in_resumed_pass;
+    b8  ends_in_suspended_pass;
     b8  in_render_pass;
-    b8  pass_suspending;
-    b8  holds_swapchain;
+    b8  open_pass_suspends;
+    b8  acquired_swapchain_image;
 
     u32 active_color_attachment_count;
     RB_VK_RenderView *active_color_attachments[RB_IMAGE_OUTPUTS_MAX];
     RB_VK_RenderView *active_depth_attachment;
     RB_VK_RenderView *active_stencil_attachment;
+
+    // Vulkan keeps one binding per bind point, binding a compute pso leaves the graphics one bound
+    RB_VK_PSO *bound_graphics_pso;
+    RB_VK_PSO *bound_compute_pso;
 };
 
 typedef struct RB_VK_CommandPool RB_VK_CommandPool;
@@ -207,7 +214,7 @@ struct RB_VK_CommandPool
 
 typedef struct RB_VK_SwapchainDetails
 {
-    i32x2 frame_buffer_size;
+    i32x2 requested_extent;
     VkFormat preferred_format;
     VkPresentModeKHR preferred_present_mode;
 
@@ -227,9 +234,9 @@ struct RB_VK_SwapchainImage
 
 typedef struct RB_VK_PresentContext
 {
-    VkSemaphore acquired;
-    VkSemaphore rendered;
-    VkFence     presented;
+    VkSemaphore image_acquired_semaphore;
+    VkSemaphore render_finished_semaphore;
+    VkFence     present_fence;
 }RB_VK_PresentContext;
 
 typedef struct RB_VK_Swapchain
@@ -243,10 +250,10 @@ typedef struct RB_VK_Swapchain
     RB_VK_RenderView     *render_views;
 
     u32                   image_index;
-    b8                    acquired;
+    b8                    image_acquired;
     b8                    recreate_required;
     RB_VK_PresentContext *present_context;
-    RB_VK_CommandBuffer  *transition_commands;
+    RB_VK_CommandBuffer  *acquiring_cmd;
 }RB_VK_Swapchain;
 
 ////////////////////////////////////////////////////////////////
@@ -262,10 +269,13 @@ typedef struct RB_VK_BackendCtx
 
     RB_VK_Device     device;
     VkFormat         depth_format;
+    VkFormat         output_color_format;
 
-    RB_VK_Swapchain  swapchain;
 
-    Arena            *swapchain_arena; // (jd) NOTE: Reset on recreation
+    RB_VK_Swapchain swapchain;
+    Arena           *swapchain_arena; // (jd) NOTE: Reset on recreation
+    i32x2           swapchain_extent_requested;
+
     VkInstance      instance;
     VkSurfaceKHR    surface;
 
@@ -277,10 +287,7 @@ typedef struct RB_VK_BackendCtx
     {
         VkPhysicalDeviceDescriptorHeapPropertiesEXT heap_properties;
         RB_VK_DescriptorSetLayout                   descriptor_set_layout;
-    }bindless;
-
-    i32x2          drawable_extent_requested;
-
+    }bindless_info;
     RB_VK_GpuHeap *head;
 
     i64                heap_range_count;
@@ -288,8 +295,9 @@ typedef struct RB_VK_BackendCtx
 
     RB_VK_RenderView  *render_view_free;
     RB_VK_CommandPool *command_pool_free;
+    Mutex              texture_mutex;
     RB_VK_Texture     *texture_free;
-    RB_VK_Pipeline    *pipeline_free;
+    RB_VK_PSO         *pso_free;
 
     // (jd) Debug
     VkDebugUtilsMessengerEXT debug_messenger;

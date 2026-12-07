@@ -9,7 +9,7 @@
 typedef struct ExitPointCtx
 {
     String8 target;
-    b32     requested;
+    b8      requested;
 }ExitPointCtx;
 
 ////////////////////////////////////////////////////////////////

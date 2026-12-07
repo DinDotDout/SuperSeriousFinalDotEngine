@@ -21,14 +21,15 @@ DOT_DIAGNOSTIC_PUSH
     DOT_DIAGNOSTIC_IGNORE(4456) // declaration hides previous local declaration
 #endif
 
-#include "base/os/os.h"
 #include "base/string.h"
+#include "base/os/os.h"
 #include "base/debug.h"
+#include "base/math.h"
+#include "base/fmt.h"
 #include "base/containters.h"
 #include "base/test_suite.h"
 #include "base/arena.h"
 #include "base/hashmap.h"
-#include "base/math.h"
 #include "base/reflect.h"
 #include "base/thread_ctx.h"
 #include "base/hot_reload.h"
@@ -42,6 +43,7 @@ DOT_DIAGNOSTIC_PUSH
 #   define STB_SPRINTF_STATIC
 #   define STB_SPRINTF_NOUNALIGNED
 #   define STB_SPRINTF_DECORATE(name) dot_##name
+#   define STB_SPRINTF_DEFAULT_PRECISION FMT_FLOAT_DEFAULT_PRECISION
 #   define STB_SPRINTF_IMPLEMENTATION
 #   include "third_party/stb/stb_sprintf.h"
 #   define XXH_INLINE_ALL
@@ -53,8 +55,9 @@ DOT_DIAGNOSTIC_POP
 #include "base/containters.c"
 #include "base/test_suite.c"
 #include "base/arena.c"
-#include "base/debug.c"
 #include "base/string.c"
+#include "base/fmt.c"
+#include "base/debug.c"
 #include "base/hashmap.c"
 #include "base/reflect.c"
 #include "base/thread_ctx.c"

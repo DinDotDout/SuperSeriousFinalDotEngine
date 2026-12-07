@@ -37,16 +37,21 @@
 #include "dot_engine/profiler.h"
 #include "renderer/renderer_include.h"
 #include "dot_engine/ui/ui.h"
-#include "game/shaders/model_shared.h"
 #include "dot_engine/model.h"
+#include "dot_engine/model_bake.h"
+#include "dot_engine/scene.h"
+#include "dot_engine/render_modules.h"
 #include "dot_engine/game.h"
 
 typedef struct DOT_Engine
 {
     String8 engine_name;
     RN_RenderCtx renderer;
+    DOT_RenderModules render_modules;
+    DOT_Scene scene;
     DOT_Window window;
     DOT_UI ui;
+    DOT_ModelBaker model_baker;
     DOT_AssetCache asset_cache;
     DOT_AppState app;
     HotReloadModule game_module;

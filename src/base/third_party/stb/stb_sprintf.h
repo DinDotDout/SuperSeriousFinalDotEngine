@@ -213,6 +213,10 @@ PERFORMANCE vs MSVC 2008 32-/64-bit (GCC is even slower than MSVC):
 #ifndef STB_SPRINTF_MIN
 #define STB_SPRINTF_MIN 512 // how many characters per callback
 #endif
+
+#ifndef STB_SPRINTF_DEFAULT_PRECISION
+#define STB_SPRINTF_DEFAULT_PRECISION 6
+#endif
 typedef char *STBSP_SPRINTFCB(const char *buf, void *user, int len);
 
 #ifndef STB_SPRINTF_DECORATE
@@ -681,7 +685,7 @@ cl = lg;                                 \
         }
         else 
         {
-          DOT_ASSERT(size <= U64_MAX/100ull);
+          Assert(size <= U64_MAX/100ull);
           hi = size / one_tib;
           lo = ((size * 100) / one_tib) % 100;
           units = "TiB";
@@ -864,7 +868,7 @@ cl = lg;                                 \
       h = (f[0] == 'G') ? hexu : hex;
       fv = va_arg(va, double);
       if (pr == -1)
-        pr = 6;
+        pr = STB_SPRINTF_DEFAULT_PRECISION;
       else if (pr == 0)
         pr = 1; // default is 6
       // read the double into a string
@@ -901,7 +905,7 @@ cl = lg;                                 \
       h = (f[0] == 'E') ? hexu : hex;
       fv = va_arg(va, double);
       if (pr == -1)
-        pr = 6; // default is 6
+        pr = STB_SPRINTF_DEFAULT_PRECISION;
       // read the double into a string
       if (stbsp__real_to_str(&sn, &l, num, &dp, fv, pr | 0x80000000))
         fl |= STBSP__NEGATIVE;
@@ -970,7 +974,7 @@ cl = lg;                                 \
         }
       }
       if (pr == -1)
-        pr = 6; // default is 6
+        pr = STB_SPRINTF_DEFAULT_PRECISION;
       // read the double into a string
       if (stbsp__real_to_str(&sn, &l, num, &dp, fv, pr))
         fl |= STBSP__NEGATIVE;

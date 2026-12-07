@@ -33,6 +33,7 @@ typedef double f64;
 typedef struct String8 String8;
 typedef struct Arena Arena;
 typedef struct SourceLocation SourceLocation;
+typedef struct FMT_Args FMT_Args;
 
 typedef struct SizeAlign
 {

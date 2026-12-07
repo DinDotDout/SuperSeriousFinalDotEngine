@@ -10,22 +10,33 @@
 #define RN_BINDLESS_SAMPLER_BINDING 0
 
 // (jd) Slang emits ResourceDescriptorHeap[i] at this binding.
-#define RN_SLANG_RESOURCE_HEAP_BINDING 2
+#define RN_BINDLESS_RESOURCE_HEAP_BINDING 2
 
-#ifndef DOT_SHADER
-DOT_STATIC_ASSERT(RN_SLANG_RESOURCE_HEAP_BINDING == 2, "Fixed by Slang (VkMutableBindlessBindings), not configurable");
-DOT_STATIC_ASSERT(RN_BINDLESS_TEXTURE_SET != RN_BINDLESS_SAMPLER_SET, "Textures and samplers need separate descriptor sets");
+#define RN_NULL_TEXTURE_SLOT 0
+
+#ifndef DOT_SHADER_CODE
+StaticAssert(RN_BINDLESS_RESOURCE_HEAP_BINDING == 2, "Fixed by Slang (VkMutableBindlessBindings), not configurable");
+StaticAssert(RN_BINDLESS_TEXTURE_SET != RN_BINDLESS_SAMPLER_SET, "Textures and samplers need separate descriptor sets");
 
 typedef RB_GpuAddress RB_GpuPtr;
 typedef u32           RN_TextureSlot;
+typedef u32           RN_SamplerSlot;
 #define RB_GpuPtr(T) RB_GpuPtr
 
 ReflectAlias(RB_GpuAddress,  u64);
 ReflectAlias(RB_GpuPtr,      u64);
 ReflectAlias(RN_TextureSlot, u32);
+ReflectAlias(RN_SamplerSlot, u32);
+
+// Colors get a color picker in the inspector
+typedef f32x3 f32rgb;
+typedef f32x4 f32rgba;
+
+ReflectExtern(f32rgb,  { f32 r, g, b; });
+ReflectExtern(f32rgba, { f32 r, g, b, a; });
 #endif
 
-#ifdef DOT_SHADER
+#ifdef DOT_SHADER_CODE
 #define rfl_skip
 #define rfl(...)
 
@@ -55,6 +66,7 @@ typedef float3   f32rgb;
 typedef float4   f32rgba;
 typedef uint64_t RB_GpuAddress;
 typedef uint     RN_TextureSlot;
+typedef uint     RN_SamplerSlot;
 #define RB_GpuPtr(T) T*
 
 // The only push constant: the address of this draw's root (see rb_draw*).
@@ -72,5 +84,5 @@ export T getDescriptorFromHandle<T:IOpaqueDescriptor>(DescriptorHandle<T> handle
 }
 #endif // !DOT_MUTABLE_DESCRIPTOR_SET
 
-#endif // !DOT_SHADER
+#endif // !DOT_SHADER_CODE
 #endif // !SHADER_SHARED_H

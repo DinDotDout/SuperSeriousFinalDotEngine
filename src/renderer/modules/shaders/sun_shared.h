@@ -1,7 +1,7 @@
 #ifndef SUN_SHARED_H
 #define SUN_SHARED_H
 
-Reflect(DOT_SunLight, {
+Reflect(RN_SunLight, {
     f32x3 direction;
     f32   energy;
     f32rgb color;

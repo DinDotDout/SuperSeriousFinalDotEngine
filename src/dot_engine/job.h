@@ -16,7 +16,7 @@ static inline Job job_make(Arena *arena, JobFn fn,
 {
     // (void)ctx_align; /* malloc is sufficiently aligned */
         // void *ctx = malloc(ctx_size);
-    void *ctx = ARENA_PUSH(arena, ctx_size, ctx_align, false);
+    void *ctx = arena_push(arena, ctx_size, ctx_align, false);
     MEMORY_COPY(ctx, ctx_init, ctx_size);
     return (Job){ fn, ctx };
 }
@@ -51,7 +51,7 @@ JOB_DEFINE_INLINE(random_name2, DOT_TestJobSystem*, arg)
 }
 
 DOT_TEST_SUITE(dot_job_system){
-    Arena *a = ARENA_CREATE();
+    Arena *a = arena_create();
     // Job job = JOB_CREATE_LIT(a, random_name, DOT_TestJobSystem, .x = 5);
     DOT_TestJobSystem b = {0};
     Job job = JOB_CREATE(a, random_name, &b);

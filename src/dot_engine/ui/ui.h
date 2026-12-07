@@ -3,13 +3,6 @@
 
 #define rfl_skip
 
-// Colors get a color picker in the inspector
-typedef f32x3 f32rgb;
-typedef f32x4 f32rgba;
-
-ReflectExtern(f32rgb,  { f32 r, g, b; });
-ReflectExtern(f32rgba, { f32 r, g, b, a; });
-
 ////////////////////////////////////////////////////////////////
 /// DOT_UI_TYPES
 
@@ -36,7 +29,8 @@ DOT_ENGINE_API void dot_ui_settings(DOT_UI *ui);
 
 internal void dot_ui_init(DOT_UI *ui, Arena *arena, RN_RenderCtx *renderer);
 internal void dot_ui_shutdown(DOT_UI *ui, RN_RenderCtx *renderer);
-internal void dot_ui_frame_begin(DOT_UI *ui, DOT_Input *input);
-internal void dot_ui_draw(DOT_UI *ui, RN_RenderCtx *renderer, i32x2 window_size);
+internal void dot_ui_frame_begin(DOT_UI *ui, DOT_Input *input, i32x2 window_size);
+internal void dot_ui_frame_end(DOT_UI *ui);
+internal void dot_ui_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void *module);
 
 #endif // !DOT_UI_H

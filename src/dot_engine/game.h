@@ -1,8 +1,6 @@
 #ifndef DOT_GAME_H
 #define DOT_GAME_H
 
-#define DOT_GAME_PATH        "src/game/"
-#define DOT_GAME_SHADER_PATH DOT_GAME_PATH"shaders/"
 #define DOT_GAME_ASSET_PATH  DOT_ENGINE_ASSET_PATH
 
 #if DOT_OS_WINDOWS
@@ -28,8 +26,10 @@ typedef struct DOT_GameState DOT_GameState;
 
 typedef struct DOT_AppState
 {
-    RN_RenderCtx   *renderer;
-    DOT_Window     *window;
+    RN_RenderCtx      *renderer;
+    DOT_RenderModules *render_modules;
+    DOT_Scene         *scene;
+    DOT_Window        *window;
     DOT_UI         *ui;
     DOT_AssetCache *asset_cache;
 
@@ -43,12 +43,12 @@ typedef struct DOT_AppState
     DOT_GameState *game;
 }DOT_AppState;
 
-typedef struct DOT_GameApi
+typedef struct DOT_GameProcedures
 {
     SizeAlign (*state_size_align)(void);
     b32       (*init)(DOT_AppState *app);
     b32       (*tick)(DOT_AppState *app);
-}DOT_GameApi;
+}DOT_GameProcedures;
 
 ////////////////////////////////////////////////////////////////
 /// DOT_GAME_CONTRACT
@@ -59,13 +59,13 @@ internal SizeAlign game_state_size_align(void);
 internal b32       game_init(DOT_AppState *app);
 internal b32       game_tick(DOT_AppState *app);
 
-// The module's HotReloadEntryFn, api is a DOT_GameApi
+// The module's HotReloadEntryFn, api is a DOT_GameProcedures
 DOT_GAME_API void game_get_api(void *api);
 
 ////////////////////////////////////////////////////////////////
 /// DOT_GAME_FUNCTIONS
 
-internal void dot_app_init(DOT_AppState *app, HotReloadModule *game_module, Arena *arena, RN_RenderCtx *renderer, DOT_Window *window, DOT_UI *ui, DOT_AssetCache *asset_cache);
+internal void dot_app_init(DOT_AppState *app, HotReloadModule *game_module, Arena *arena, RN_RenderCtx *renderer, DOT_RenderModules *render_modules, DOT_Scene *scene, DOT_Window *window, DOT_UI *ui, DOT_AssetCache *asset_cache);
 internal b32  dot_app_reload(DOT_AppState *app, HotReloadModule *game_module);
 
 #endif // !DOT_GAME_H

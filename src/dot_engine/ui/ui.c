@@ -9,6 +9,8 @@ enum
     DOT_UI_VIEW_BUCKETS_MAX    = 64,
     DOT_UI_VERTEX_BUFFER_SIZE  = 512 * 1024,
     DOT_UI_ELEMENT_BUFFER_SIZE = 128 * 1024,
+    DOT_UI_DOUBLE_CLICK_MIN_MS = 20,
+    DOT_UI_DOUBLE_CLICK_MAX_MS = 400,
 };
 
 ////////////////////////////////////////////////////////////////
@@ -47,16 +49,18 @@ struct DOT_UICtx
     struct nk_context nk;
     HashMap(String8, DOT_UIView*) views;
 
-    f64            last_button_click;
-    b32            is_double_click_down;
+    f64            last_left_click_ms;
+    b8             double_clicked_this_frame;
     struct nk_vec2 double_click_pos;
+
+    i32x2 window_size;
 
     struct nk_font_atlas        font_atlas;
     struct nk_buffer            cmds;
     struct nk_draw_null_texture tex_null;
-    RN_BindlessTexture          font_texture;
-    u32                         sampler_slot;
-    RN_Pipeline                 pipeline;
+    RN_Texture                  font_texture;
+    RN_SamplerSlot              sampler_slot;
+    RN_PSO                      pso;
     // nk_convert output, copied into the frame heap afterwards
     u8 vertex_buf[DOT_UI_VERTEX_BUFFER_SIZE];
     u8 index_buf[DOT_UI_ELEMENT_BUFFER_SIZE];
@@ -65,6 +69,8 @@ struct DOT_UICtx
     int              demo_option;
     int              demo_property;
 };
+
+internal DOT_UICtx *dot_ui_ctx(DOT_UI *ui);
 
 ////////////////////////////////////////////////////////////////
 /// DOT_UI_VIEWS
@@ -93,7 +99,7 @@ dot_ui_views_init(DOT_UICtx *ctx, Arena *arena)
         }
         if(*view_slot){
             SourceLocation existing = SourceLocationGet((*view_slot)->location);
-            DOT_ERROR_LOCATION(SourceLocationGet(view->location),"ReflectUIView %S: already has a view at %S:%u", view->type->name, existing.file, existing.line);
+            FatalErrorAt(view->location, "ReflectUIView {}: already has a view at {}:{}", fmt_str8(view->type->name), fmt_str8(existing.file), fmt_uint(existing.line));
         }
         *view_slot = view;
     }
@@ -106,13 +112,13 @@ dot_ui_view_int(DOT_UICtx *ctx, char *label, RFL_Any v)
     b32 is_signed = v.type->kind == RFL_TypeKind_Int;
     i64 value = rfl_int_read(v.data, v.type->size, is_signed);
     if(v.type->size > 4){
-        nk_label(&ctx->nk, cstr_format(s.arena, "%s: 0x%llx", label, value), NK_TEXT_LEFT);
+        nk_label(&ctx->nk, str8_fmt(s.arena, "{}: 0x{x}", fmt_cstr(label), fmt_int(value)).cstr, NK_TEXT_LEFT);
     }else{
         i64 max = is_signed ? (1ll << (v.type->size * 8 - 1)) - 1 : (1ll << (v.type->size * 8)) - 1;
         i64 min = is_signed ? -max - 1 : 0;
         max = DOT_MIN(max, cast(i64)INT32_MAX);
         int edited = cast(int)DOT_CLAMP(value, min, max);
-        nk_property_int(&ctx->nk, cstr_format(s.arena, "#%s", label), cast(int)min, &edited, cast(int)max, 1, 1.0f);
+        nk_property_int(&ctx->nk, str8_fmt(s.arena, "#{}", fmt_cstr(label)).cstr, cast(int)min, &edited, cast(int)max, 1, 1.0f);
         if(edited != value){
             rfl_int_write(v.data, v.type->size, edited);
         }
@@ -124,7 +130,7 @@ internal void
 dot_ui_view_float(DOT_UICtx *ctx, char *label, RFL_Any v)
 {
     Scratch s = scratch_begin(0,0);
-    char *name = cstr_format(s.arena, "#%s", label);
+    char *name = str8_fmt(s.arena, "#{}", fmt_cstr(label)).cstr;
     if(v.type->size == sizeof(f64)){
         f64 *value = cast(f64*)v.data;
         f64 step = *value == 0.0 ? 0.1 : DOT_MAX(fabs(*value) * 0.1, 1e-6);
@@ -153,9 +159,9 @@ dot_ui_view_enum(DOT_UICtx *ctx, char *label, RFL_Any v)
     Scratch s = scratch_begin(0,0);
     i64 value = rfl_int_read(v.data, v.type->size, v.type->base->kind == RFL_TypeKind_Int);
     int selected = -1;
-    const char **items = PUSH_ARRAY(s.arena, const char*, v.type->value_count);
+    const char **items = push_array(s.arena, const char*, v.type->value_count);
     for(u32 i = 0; i < v.type->value_count; ++i){
-        items[i] = cstr_format(s.arena, "%S", v.type->values[i].name);
+        items[i] = str8_fmt(s.arena, "{}", fmt_str8(v.type->values[i].name)).cstr;
         if(selected < 0 && v.type->values[i].value == value){
             selected = cast(int)i;
         }
@@ -208,7 +214,7 @@ dot_ui_view_texture_slot(DOT_UICtx *ctx, char *label, RFL_Any v)
     RN_TextureSlot slot = *cast(RN_TextureSlot*)v.data;
     nk_layout_row_dynamic(&ctx->nk, DOT_UI_ROW_HEIGHT, 2);
     nk_label(&ctx->nk, label, NK_TEXT_LEFT);
-    nk_label(&ctx->nk, cstr_format(s.arena, "texture %u", slot), NK_TEXT_LEFT);
+    nk_label(&ctx->nk, str8_fmt(s.arena, "texture {}", fmt_uint(slot)).cstr, NK_TEXT_LEFT);
     scratch_end(s);
 }
 
@@ -253,7 +259,7 @@ dot_ui_view_struct(DOT_UICtx *ctx, char *label, RFL_Any v)
         nk_layout_row_dynamic(&ctx->nk, DOT_UI_ROW_HEIGHT, cast(int)v.type->field_count);
         for(u32 i = 0; i < v.type->field_count; ++i){
             Scratch s = scratch_begin(0,0);
-            dot_ui_view_scalar(ctx, cstr_format(s.arena, "%S", v.type->fields[i].name), rfl_any_field(v, &v.type->fields[i], 0));
+            dot_ui_view_scalar(ctx, str8_fmt(s.arena, "{}", fmt_str8(v.type->fields[i].name)).cstr, rfl_any_field(v, &v.type->fields[i], 0));
             scratch_end(s);
         }
     }else if(nk_tree_push_hashed(&ctx->nk, NK_TREE_NODE, label, NK_MINIMIZED, cast(char*)&v.data, sizeof(v.data), cast(int)cast(uptr)v.type)){
@@ -265,7 +271,7 @@ dot_ui_view_struct(DOT_UICtx *ctx, char *label, RFL_Any v)
 internal char *
 dot_ui_label_from_string8(Arena *arena, String8 name)
 {
-    char *label = cstr_format(arena, "%S", name);
+    char *label = str8_fmt(arena, "{}", fmt_str8(name)).cstr;
     for(i64 i = 0; i < name.size; ++i){
         if(label[i] == '_'){
             label[i] = ' ';
@@ -285,13 +291,13 @@ dot_ui_view_field(DOT_UICtx *ctx, RFL_Any parent, RFL_Field *field)
     if(field->pointer_depth){
         void *ptr = *cast(void**)(cast(u8*)parent.data + field->offset);
         nk_layout_row_dynamic(&ctx->nk, DOT_UI_ROW_HEIGHT, 1);
-        nk_label(&ctx->nk, cstr_format(s.arena, "%s: %S* %p", label, field->type_name, ptr), NK_TEXT_LEFT);
+        nk_label(&ctx->nk, str8_fmt(s.arena, "{}: {}* {}", fmt_cstr(label), fmt_str8(field->type_name), fmt_ptr(ptr)).cstr, NK_TEXT_LEFT);
     }else if(field->array_count > 1){
-        char *title = cstr_format(s.arena, "%s[%u]", label, field->array_count);
+        char *title = str8_fmt(s.arena, "{}[{}]", fmt_cstr(label), fmt_uint(field->array_count)).cstr;
         void *hash = cast(u8*)parent.data + field->offset;
         if(nk_tree_push_hashed(&ctx->nk, NK_TREE_NODE, title, NK_MINIMIZED, cast(char*)&hash, sizeof(hash), cast(int)cast(uptr)field)){
             for(u32 i = 0; i < field->array_count; ++i){
-                dot_ui_view_any(ctx, cstr_format(s.arena, "[%u]", i), rfl_any_field(parent, field, i));
+                dot_ui_view_any(ctx, str8_fmt(s.arena, "[{}]", fmt_uint(i)).cstr, rfl_any_field(parent, field, i));
             }
             nk_tree_pop(&ctx->nk);
         }
@@ -306,7 +312,7 @@ dot_ui_view_inspect(DOT_UICtx *ctx, RFL_Any v)
 {
     if(v.type->kind != RFL_TypeKind_Struct){
         Scratch s = scratch_begin(0,0);
-        dot_ui_view_any(ctx, cstr_format(s.arena, "%S", v.type->name), v);
+        dot_ui_view_any(ctx, str8_fmt(s.arena, "{}", fmt_str8(v.type->name)).cstr, v);
         scratch_end(s);
         return;
     }
@@ -344,7 +350,7 @@ internal void
 dot_ui_clipboard_paste(nk_handle usr, struct nk_text_edit *edit)
 {
     DOT_UNUSED(usr);
-    String8 text = dot_window_clipboard_get();
+    String8 text = dot_window_get_clipboard();
     if(text.size){
         nk_textedit_paste(edit, text.cstr, cast(int)text.size);
     }
@@ -355,7 +361,8 @@ dot_ui_clipboard_copy(nk_handle usr, const char *text, int len)
 {
     DOT_UNUSED(usr);
     if(!len) return;
-    dot_window_clipboard_set(string8(cast(u8*)text, cast(u64)len));
+    String8 res = str8_make(cast(u8*)text, cast(u64)len);
+    dot_window_set_clipboard(res);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -383,7 +390,7 @@ dot_ui_render_init(DOT_UICtx *ctx, RN_RenderCtx *renderer)
     atlas_desc.mip_levels     = 1;
     atlas_desc.debug_name     = str8("Nuklear font");
 
-    ctx->font_texture = rn_texture_create_bindless(renderer, &atlas_desc, cast(void*)atlas_data);
+    ctx->font_texture = rn_texture_create(renderer, &atlas_desc, cast(void*)atlas_data);
 
     RB_SamplerDesc sampler_desc = {0};
     sampler_desc.min_filter     = RB_SamplerFilterKind_Linear;
@@ -391,39 +398,35 @@ dot_ui_render_init(DOT_UICtx *ctx, RN_RenderCtx *renderer)
     sampler_desc.address_mode_u = RB_SamplerAddressModeKind_ClampToEdge;
     sampler_desc.address_mode_v = RB_SamplerAddressModeKind_ClampToEdge;
     sampler_desc.address_mode_w = RB_SamplerAddressModeKind_ClampToEdge;
-    ctx->sampler_slot = rn_sampler_bindless_slot_create(renderer, &sampler_desc);
+    ctx->sampler_slot = rn_sampler_slot_get_or_create(renderer, &sampler_desc);
 
-    RN_PSOGraphics pso = {
-        .vs_path  = str8("nk_ui.vert"),
-        .fs_path  = str8("nk_ui.frag"),
-        .pso_desc = {
-            .topology = RB_PrimitiveTopologyKind_TriangleList,
-            .raster_state.cull_mode = RB_CullModeKind_None,
-            .color_targets = { {
-                .format = renderer->swapchain_format,
-                .blend = {
-                    .blend_enabled = true,
-                    .src_color = RB_BlendFactorKind_SrcAlpha,
-                    .dst_color = RB_BlendFactorKind_OneMinusSrcAlpha,
-                    .blend_op  = RB_BlendOpKind_Add,
-                },
-            } },
-            .debug_name = str8("Nuklear"),
-        },
+    RN_PSOGraphicsDesc pso = {
+        .vs_path                = ShaderPathEngine("nk_ui.vert"),
+        .fs_path                = ShaderPathEngine("nk_ui.frag"),
+        .topology               = RB_PrimitiveTopologyKind_TriangleList,
+        .raster_state.cull_mode = RB_CullModeKind_None,
+        .color_targets          = { {
+            .format = RN_FormatKind_SwapchainColor,
+            .blend  = {
+                .blend_enabled = true,
+                .src_color     = RB_BlendFactorKind_SrcAlpha,
+                .dst_color     = RB_BlendFactorKind_OneMinusSrcAlpha,
+                .blend_op      = RB_BlendOpKind_Add,
+            },
+        } },
+        .debug_name             = str8("Nuklear"),
     };
-    ctx->pipeline = rn_engine_graphics_pipeline_create(renderer, &pso);
+    ctx->pso = rn_pso_graphics_create(renderer, &pso);
 
-    nk_font_atlas_end(&ctx->font_atlas, nk_handle_id(cast(int)ctx->font_texture.bindless_slot), &ctx->tex_null);
+    nk_font_atlas_end(&ctx->font_atlas, nk_handle_id(cast(int)ctx->font_texture.slot), &ctx->tex_null);
     nk_style_set_font(&ctx->nk, &font->handle);
 }
 
 internal void
-dot_ui_render_draw(DOT_UICtx *ctx, RN_RenderCtx *renderer, i32x2 ui_extent)
+dot_ui_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void *module)
 {
-    if(!renderer->current_frame_valid){
-        nk_buffer_clear(&ctx->cmds);
-        return;
-    }
+    RB_CommandBuffer cmd = record->cmd;
+    DOT_UICtx       *ctx = dot_ui_ctx(module);
 
     struct nk_buffer vbuf, ebuf;
     {
@@ -452,33 +455,32 @@ dot_ui_render_draw(DOT_UICtx *ctx, RN_RenderCtx *renderer, i32x2 ui_extent)
         nk_convert(&ctx->nk, &ctx->cmds, &vbuf, &ebuf, &config);
     }
     if(vbuf.allocated == 0 || ebuf.allocated == 0){
-        nk_buffer_clear(&ctx->cmds);
         return;
     }
-    RB_GpuRange vertices = rn_frame_push_(renderer, ctx->vertex_buf, cast(i64)vbuf.allocated);
-    RB_GpuRange indices  = rn_frame_push_(renderer, ctx->index_buf,  cast(i64)ebuf.allocated);
+    RB_GpuRange vertices = rn_frame_push_data(record, ctx->vertex_buf, cast(i64)vbuf.allocated);
+    RB_GpuRange indices  = rn_frame_push_data(record, ctx->index_buf,  cast(i64)ebuf.allocated);
 
-    i32x2 extent  = renderer->current_extent;
-    u32 ui_width  = cast(u32)DOT_MAX(ui_extent.x, 1);
-    u32 ui_height = cast(u32)DOT_MAX(ui_extent.y, 1);
+    i32x2 extent  = blackboard->targets->extent;
+    u32 ui_width  = cast(u32)DOT_MAX(ctx->window_size.x, 1);
+    u32 ui_height = cast(u32)DOT_MAX(ctx->window_size.y, 1);
     // Nuklear works in window units; the framebuffer may be larger on scaled outputs.
     f32 fb_scale_x = cast(f32)extent.x / cast(f32)ui_width;
     f32 fb_scale_y = cast(f32)extent.y / cast(f32)ui_height;
 
     RB_RenderingDesc desc = {0};
-    desc.render_extent = extent;
-    desc.color_attachments[0].view     = renderer->current_view;
+    desc.extent = extent;
+    desc.color_attachments[0].view     = blackboard->targets->swapchain_view;
     desc.color_attachments[0].load_op  = RB_LoadOpKind_Load;
     desc.color_attachments[0].store_op = RB_StoreOpKind_Store;
-    rn_barrier(renderer, RB_StageBit_ColorOutput, RB_AccessBit_ColorWrite,
+    rb_barrier(cmd, RB_StageBit_ColorOutput, RB_AccessBit_ColorWrite,
         RB_StageBit_ColorOutput, RB_AccessBit_ColorRead | RB_AccessBit_ColorWrite);
-    rn_render_pass_begin(renderer, &desc, RB_RenderingBit_None);
-    rn_bind_pso(renderer, ctx->pipeline);
+    rb_render_pass_begin(cmd, &desc, RB_RenderingBit_None);
+    rn_bind_pso(cmd, ctx->pso);
 
     UI_RenderRoot root = {0};
     root.scale        = (f32x2){ .x = 2.0f / cast(f32)ui_width, .y = 2.0f / cast(f32)ui_height };
     root.translate    = (f32x2){ .x = -1.0f, .y = -1.0f };
-    root.vertex_addr  = vertices.gpu;
+    root.vertices     = vertices.gpu;
     root.sampler_slot = ctx->sampler_slot;
 
     u32 first_index = 0;
@@ -490,18 +492,17 @@ dot_ui_render_draw(DOT_UICtx *ctx, RN_RenderCtx *renderer, i32x2 ui_extent)
         f32 y0 = DOT_CLAMP(draw_cmd->clip_rect.y * fb_scale_y, 0.0f, cast(f32)extent.y);
         f32 x1 = DOT_CLAMP((draw_cmd->clip_rect.x + draw_cmd->clip_rect.w) * fb_scale_x, 0.0f, cast(f32)extent.x);
         f32 y1 = DOT_CLAMP((draw_cmd->clip_rect.y + draw_cmd->clip_rect.h) * fb_scale_y, 0.0f, cast(f32)extent.y);
-        if(x1 > x0 && y1 > y0){
-            rn_set_scissor(renderer, (RB_Extent2D16){ .x = cast(i16)x0, .y = cast(i16)y0, .w = cast(u16)(x1 - x0), .h = cast(u16)(y1 - y0) });
-            root.texture_slot = cast(u32)draw_cmd->texture.id;
-            RB_GpuRange root_range = rn_frame_push(renderer, root);
-            rn_draw_indexed(renderer, root_range.gpu, indices, RB_IndexKind_U16, draw_cmd->elem_count, 1, first_index, 0, 0);
+        b32 scissor_has_area = x1 > x0 && y1 > y0;
+        if(scissor_has_area){
+            rb_set_scissor(cmd, (RB_Extent2D16){ .x = cast(i16)x0, .y = cast(i16)y0, .w = cast(u16)(x1 - x0), .h = cast(u16)(y1 - y0) });
+            root.texture_slot = cast(RN_TextureSlot)draw_cmd->texture.id;
+            RB_GpuRange root_range = rn_frame_push(record, root);
+            rb_draw_indexed(cmd, root_range.gpu, indices, RB_IndexKind_U16, draw_cmd->elem_count, 1, first_index, 0, 0);
         }
         first_index += draw_cmd->elem_count;
     }
 
-    rn_render_pass_end(renderer);
-
-    nk_buffer_clear(&ctx->cmds);
+    rb_render_pass_end(cmd);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -516,7 +517,7 @@ dot_ui_ctx(DOT_UI *ui)
 internal void
 dot_ui_init(DOT_UI *ui, Arena *arena, RN_RenderCtx *renderer)
 {
-    DOT_UICtx *ctx = PUSH_STRUCT(arena, DOT_UICtx);
+    DOT_UICtx *ctx = push_struct(arena, DOT_UICtx);
     ui->backend = ctx;
 
     nk_init_default(&ctx->nk, NULL);
@@ -535,17 +536,18 @@ internal void
 dot_ui_shutdown(DOT_UI *ui, RN_RenderCtx *renderer)
 {
     DOT_UICtx *ctx = dot_ui_ctx(ui);
-    rn_pipeline_destroy(renderer, ctx->pipeline);
-    rn_texture_destroy(renderer, ctx->font_texture.handle);
+    rn_pso_destroy(renderer, ctx->pso);
+    rn_texture_destroy(renderer, ctx->font_texture);
     nk_font_atlas_clear(&ctx->font_atlas);
     nk_buffer_free(&ctx->cmds);
     nk_free(&ctx->nk);
 }
 
 internal void
-dot_ui_frame_begin(DOT_UI *ui, DOT_Input *input)
+dot_ui_frame_begin(DOT_UI *ui, DOT_Input *input, i32x2 window_size)
 {
     DOT_UICtx *ctx = dot_ui_ctx(ui);
+    ctx->window_size = window_size;
     struct nk_context *nk = &ctx->nk;
     b8 *keys = input->key_down;
 
@@ -584,18 +586,20 @@ dot_ui_frame_begin(DOT_UI *ui, DOT_Input *input)
     nk_input_motion(nk, mx, my);
 
     if(input->mouse_pressed[DOT_MouseButtonKind_Left]){
-        f64 now = cast(f64)os_time_ns() / (cast(f64)TO_USEC(1));
-        f64 dt = now - ctx->last_button_click;
-        if(dt > 20.0 && dt < 400.0){
-            ctx->is_double_click_down = nk_true;
+        u64 now_ns          = os_time_ns();
+        f64 now_ms          = cast(f64)now_ns / cast(f64)MS_TO_NS(1);
+        f64 since_last_ms   = now_ms - ctx->last_left_click_ms;
+        b32 is_double_click = since_last_ms > cast(f64)DOT_UI_DOUBLE_CLICK_MIN_MS && since_last_ms < cast(f64)DOT_UI_DOUBLE_CLICK_MAX_MS;
+        if(is_double_click){
+            ctx->double_clicked_this_frame = nk_true;
             ctx->double_click_pos = nk_vec2((f32)mx, (f32)my);
         }
-        ctx->last_button_click = now;
+        ctx->last_left_click_ms = now_ms;
     }else{
-        ctx->is_double_click_down = nk_false;
+        ctx->double_clicked_this_frame = nk_false;
     }
 
-    nk_input_button(nk, NK_BUTTON_DOUBLE, (int)ctx->double_click_pos.x, (int)ctx->double_click_pos.y, cast(nk_bool)ctx->is_double_click_down);
+    nk_input_button(nk, NK_BUTTON_DOUBLE, (int)ctx->double_click_pos.x, (int)ctx->double_click_pos.y, cast(nk_bool)ctx->double_clicked_this_frame);
     nk_input_button(nk, NK_BUTTON_LEFT,   mx, my, input->mouse_down[DOT_MouseButtonKind_Left]);
     nk_input_button(nk, NK_BUTTON_MIDDLE, mx, my, input->mouse_down[DOT_MouseButtonKind_Middle]);
     nk_input_button(nk, NK_BUTTON_RIGHT,  mx, my, input->mouse_down[DOT_MouseButtonKind_Right]);
@@ -606,10 +610,10 @@ dot_ui_frame_begin(DOT_UI *ui, DOT_Input *input)
 }
 
 internal void
-dot_ui_draw(DOT_UI *ui, RN_RenderCtx *renderer, i32x2 window_size)
+dot_ui_frame_end(DOT_UI *ui)
 {
     DOT_UICtx *ctx = dot_ui_ctx(ui);
-    RN_GPU_PROFILE_BLOCK(renderer, "UI"){ dot_ui_render_draw(ctx, renderer, window_size); }
+    nk_buffer_clear(&ctx->cmds);
     nk_clear(&ctx->nk);
 }
 
@@ -683,10 +687,10 @@ dot_ui_settings(DOT_UI *ui)
             for(DOT_Setting *setting = scope->first_setting; setting; setting = setting->next){
                 RFL_Any value = rfl_any_from_type(setting->type_def, setting->data);
                 char *name = dot_ui_label_from_string8(s.arena, setting->setting_name);
-                if(setting->boot){
+                if(setting->boot_only){
                     nk_layout_row_dynamic(nk, DOT_UI_ROW_HEIGHT, 2);
                     nk_label(nk, name, NK_TEXT_LEFT);
-                    nk_label_colored(nk, cstr_format(s.arena, "%S", rfl_string8_from_any(s.arena, value)), NK_TEXT_LEFT, nk_rgb(140, 140, 140));
+                    nk_label_colored(nk, str8_fmt(s.arena, "{}", fmt_str8(rfl_string8_from_any(s.arena, value))).cstr, NK_TEXT_LEFT, nk_rgb(140, 140, 140));
                 }else{
                     dot_ui_view_any(ctx, name, value);
                 }
@@ -703,7 +707,7 @@ dot_ui_push_window(DOT_UI *ui, String8 title, f32 x, f32 y, f32 width, f32 heigh
     struct nk_context *nk = &dot_ui_ctx(ui)->nk;
     Scratch s = scratch_begin(0,0);
     nk_flags flags = NK_WINDOW_BORDER | NK_WINDOW_MOVABLE | NK_WINDOW_SCALABLE | NK_WINDOW_MINIMIZABLE | NK_WINDOW_TITLE;
-    b32 open = nk_begin(nk, cstr_format(s.arena, "%S", title), nk_rect(x, y, width, height), flags) != 0;
+    b32 open = nk_begin(nk, str8_fmt(s.arena, "{}", fmt_str8(title)).cstr, nk_rect(x, y, width, height), flags) != 0;
     scratch_end(s);
     if(!open){
         nk_end(nk);
@@ -732,7 +736,7 @@ dot_ui_push_scope(DOT_UI *ui, String8 label, b32 open)
     struct nk_context *nk = &dot_ui_ctx(ui)->nk;
     Scratch s = scratch_begin(0,0);
     enum nk_collapse_states state = open ? NK_MAXIMIZED : NK_MINIMIZED;
-    b32 result = nk_tree_push_hashed(nk, NK_TREE_TAB, cstr_format(s.arena, "%S", label), state, label.cstr, cast(int)label.size, 0) != 0;
+    b32 result = nk_tree_push_hashed(nk, NK_TREE_TAB, str8_fmt(s.arena, "{}", fmt_str8(label)).cstr, state, label.cstr, cast(int)label.size, 0) != 0;
     scratch_end(s);
     return(result);
 }

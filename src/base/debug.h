@@ -22,7 +22,7 @@
 
 // #define DOT_FILE_LINE2   (__FILE__ ": " DOT_STR(__LINE__))
 #define DOT_FILE_LINE   str8_lit(__FILE__ ": " DOT_STR(__LINE__))
-#define DOT_FUNC string8((u8 *)__func__, sizeof(__func__) - 1)
+#define DOT_FUNC        str8_make((u8 *)__func__, sizeof(__func__) - 1)
 
 struct SourceLocation
 {
@@ -30,100 +30,119 @@ struct SourceLocation
     u32     line;
 };
 
-#if DOT_DEBUG
-#   define SourceLocation()              ((SourceLocation){ .file = str8_lit(__FILE__), .line = __LINE__ })
-#   define SourceLocationField(field)    SourceLocation field;
-#   define SourceLocationInit(field)     .field = { .file = str8_lit(__FILE__), .line = __LINE__ },
-#   define SourceLocationGet(field)      (field)
+#ifndef DOT_SOURCE_LOCATION
+#   define DOT_SOURCE_LOCATION DOT_DEBUG
+#endif
+
+#if DOT_DEBUG && !DOT_SOURCE_LOCATION
+#   error "Debug logs and asserts print source locations: DOT_SOURCE_LOCATION must stay on while DOT_DEBUG is on"
+#endif
+
+#if DOT_SOURCE_LOCATION
+#   define SourceLocation()            ((SourceLocation){ .file = str8_lit(__FILE__), .line = __LINE__ })
+#   define SourceLocationField(field)  SourceLocation field;
+#   define SourceLocationInit(field)   .field = { .file = str8_lit(__FILE__), .line = __LINE__ },
+#   define SourceLocationGet(field)    (field)
 #else
-#   define SourceLocation()              ((SourceLocation){ .file = str8_lit(""), .line = 0 })
+#   define SourceLocation()            ((SourceLocation){ .file = str8_lit(), .line = 0 })
 #   define SourceLocationField(field)
 #   define SourceLocationInit(field)
-#   define SourceLocationGet(field)      SourceLocation()
+#   define SourceLocationGet(field)     SourceLocation()
 #endif
 
 internal inline b32
 source_location_equal(SourceLocation a, SourceLocation b)
 {
-    return(a.line == b.line && string8_equal(a.file, b.file));
+    return(a.line == b.line && str8_equal(a.file, b.file));
 }
 
 ////////////////////////////////////////////////////////////////
 //
-// Debug utils
+// Log
 
-typedef i32 DOT_LogLevelKind;
+typedef i32 LOG_SeverityKind;
 enum
 {
-    DOT_LogLevelKind_Log,
-    DOT_LogLevelKind_Warning,
-    DOT_LogLevelKind_Error,
-    DOT_LogLevelKind_Assert,
-    DOT_LogLevelKind_Count,
+    LOG_SeverityKind_Debug,
+    LOG_SeverityKind_Info,
+    LOG_SeverityKind_Warning,
+    LOG_SeverityKind_Error,
+    LOG_SeverityKind_Fatal,
+    LOG_SeverityKind_Assert,
+    LOG_SeverityKind_Count,
 };
 
-global read_only String8 dot_log_level_kind_str[] = {
-    [DOT_LogLevelKind_Log]   = str8_lit("Log"),
-    [DOT_LogLevelKind_Warning] = str8_lit("Warning"),
-    [DOT_LogLevelKind_Assert]  = str8_lit("Assertion failed"),
-    [DOT_LogLevelKind_Error]   = str8_lit("Error"),
-};
-DOT_STATIC_ASSERT(DOT_LogLevelKind_Count == DOT_ARRAY_COUNT(dot_log_level_kind_str));
+internal void log_init(void);
+internal void log_set_min_severity(LOG_SeverityKind min_severity);
+internal void log_write_args(LOG_SeverityKind severity, SourceLocation location, String8 condition, char *fmt, FMT_Args args);
+internal void log_report_args(char *fmt, FMT_Args args);
+internal void log__stacktrace_item(OS_StacktraceItem *item);
 
-internal void dot_set_log_level(DOT_LogLevelKind log_level);
+#define log_stacktrace() os_stacktrace_walk(0, log__stacktrace_item)
 
-#if DOT_COMPILER_MSVC
-#   include <sal.h>
-#   define DOT_PRINTF_LIKE(fmtpos, argpos)
-#   define DOT_PRINTF_STRING                _Printf_format_string_
-#elif DOT_COMPILER_GCC || DOT_COMPILER_CLANG
-#   define DOT_PRINTF_LIKE(fmtpos, argpos)  __attribute__((format(printf, fmtpos, argpos)))
-#   define DOT_PRINTF_STRING
-#else
-#   define DOT_PRINTF_LIKE(fmtpos, argpos)
-#   define DOT_PRINTF_STRING
-#endif
+#define log_at(severity, location, condition, fmt, ...) log_write_args((severity), (location), (condition), (fmt), FMT_ARGS(__VA_ARGS__))
 
-// This causes -Wformat to tigger due to custom format specifiers %S %M %m :(
-// DOT_PRINTF_LIKE(4,5)
-internal void dot_print_debug_(DOT_LogLevelKind log_level, SourceLocation location,  /* DOT_PRINTF_STRING */ const char *fmt, ...);
-internal void dot_print(const char *fmt, ...);
-
-#define DOT_ERROR_LOCATION(location, fmt, ...) \
-do{ \
-    dot_print_debug_(DOT_LogLevelKind_Error, (location), fmt, ##__VA_ARGS__ ); \
-    os_print_stacktrace(); \
-    DEBUG_BREAK; \
-    abort(); \
-}while(0)
-
-#define DOT_ERROR(...)  DOT_ERROR_LOCATION(SourceLocation(), __VA_ARGS__)
-#define DOT_TODO(msg)   DOT_ERROR("TODO: " msg)
+#define log_report(fmt, ...)                   log_report_args((fmt), FMT_ARGS(__VA_ARGS__))
+#define log_error_at(location, fmt, ...)       log_at(LOG_SeverityKind_Error,   SourceLocationGet(location), str8(), fmt, __VA_ARGS__)
+#define log_error(fmt, ...)                    log_error_at(SourceLocation(), fmt, __VA_ARGS__)
 
 #if DOT_DEBUG
-#   define DOT_LOG_LOCATION(location, ...)        dot_print_debug_(DOT_LogLevelKind_Log, (location), __VA_ARGS__)
-#   define DOT_WARNING_LOCATION(location, ...)    dot_print_debug_(DOT_LogLevelKind_Warning, (location), __VA_ARGS__)
-#   define DOT_ASSERT_LOCATION(cond, location, fmt, ...) \
-    do { \
-        if(!(cond)){ \
-            dot_print_debug_(DOT_LogLevelKind_Assert, (location), "%s " fmt, #cond, ##__VA_ARGS__); \
-            os_print_stacktrace(); \
-            DEBUG_BREAK; \
+#   define log_debug_at(location, fmt, ...)    log_at(LOG_SeverityKind_Debug,   SourceLocationGet(location), str8(), fmt, __VA_ARGS__)
+#   define log_info_at(location, fmt, ...)     log_at(LOG_SeverityKind_Info,    SourceLocationGet(location), str8(), fmt, __VA_ARGS__)
+#   define log_warning_at(location, fmt, ...)  log_at(LOG_SeverityKind_Warning, SourceLocationGet(location), str8(), fmt, __VA_ARGS__)
+
+#   define log_warning_once(...) \
+    do{ \
+        local_persist b8 log_once_done_ = false; \
+        if(!log_once_done_){ \
+            log_once_done_ = true; \
+            log_warning(__VA_ARGS__); \
         } \
-    } while(0)
-
-#   define DOT_LOG(...)             DOT_LOG_LOCATION(SourceLocation(), __VA_ARGS__)
-#   define DOT_WARNING(...)         DOT_WARNING_LOCATION(SourceLocation(), __VA_ARGS__)
-#   define DOT_ASSERT(cond, ...)    DOT_ASSERT_LOCATION(cond, SourceLocation(), "" __VA_ARGS__)
+    }while(0)
 #else
-#   define DOT_LOG_LOCATION(location, ...)            do{ DOT_UNUSED(location); }while(0)
-#   define DOT_WARNING_LOCATION(location, ...)        do{ DOT_UNUSED(location); }while(0)
-#   define DOT_ASSERT_LOCATION(cond, location, ...)   do{ DOT_UNUSED(cond, location); }while(0)
-
-#   define DOT_LOG(...)                   do{ DOT_UNUSED(__VA_ARGS__); }while(0)
-#   define DOT_WARNING(...)                 do{ DOT_UNUSED(__VA_ARGS__); }while(0)
-#   define DOT_ASSERT(cond, ...)            do{ DOT_UNUSED(cond); }while(0)
+#   define log_debug_at(location, ...)         do{ DOT_UNUSED(__VA_ARGS__); }while(0)
+#   define log_info_at(location, ...)          do{ DOT_UNUSED(__VA_ARGS__); }while(0)
+#   define log_warning_at(location, ...)       do{ DOT_UNUSED(__VA_ARGS__); }while(0)
+#   define log_warning_once(...)               do{ DOT_UNUSED(__VA_ARGS__); }while(0)
 #endif // !DOT_DEBUG
+
+#define log_debug(...)      log_debug_at(SourceLocation(), __VA_ARGS__)
+#define log_info(...)       log_info_at(SourceLocation(), __VA_ARGS__)
+#define log_warning(...)    log_warning_at(SourceLocation(), __VA_ARGS__)
+
+////////////////////////////////////////////////////////////////
+//
+// Assert and fatal error
+
+#define FatalErrorAt(location, fmt, ...) \
+do{ \
+    log_at(LOG_SeverityKind_Fatal, SourceLocationGet(location), str8(), fmt, __VA_ARGS__); \
+    log_stacktrace(); \
+    if(os_debugger_attached()){ \
+        DEBUG_BREAK; \
+    } \
+    os_abort(); \
+}while(0)
+
+#define FatalError(fmt, ...)    FatalErrorAt(SourceLocation(), fmt, __VA_ARGS__)
+#define dot_todo(msg)           FatalError("TODO: " msg)
+
+#if DOT_DEBUG
+#   define AssertAt(location, cond, ...) \
+    do{ \
+        if(!(cond)){ \
+            log_at(LOG_SeverityKind_Assert, SourceLocationGet(location), (String8)str8_lit(#cond), "" __VA_ARGS__); \
+            log_stacktrace(); \
+            if(os_debugger_attached()){ \
+                DEBUG_BREAK; \
+            } \
+        } \
+    }while(0)
+#else
+#   define AssertAt(location, cond, ...)  do{ DOT_UNUSED(cond); }while(0)
+#endif // !DOT_DEBUG
+
+#define Assert(cond, ...)       AssertAt(SourceLocation(), cond, __VA_ARGS__)
 
 ////////////////////////////////////////////////////////////////
 //
@@ -146,13 +165,13 @@ typedef struct DOT_DebugName8
 #   define DOT_DebugName16(field)           DOT_DebugName16 field;
 #   define DOT_DebugName8(field)            DOT_DebugName8 field;
 #   define DOT_DebugNameSet(field, str8)    dot_debug_name_set(sizeof(field.buff), field.buff, str8)
-#   define DOT_DebugNameGet(field)          string8_from_cstring((field).buff)
+#   define DOT_DebugNameGet(field)          str8_from_cstring((field).buff)
 #else
 #   define DOT_DebugName32(field)
 #   define DOT_DebugName16(field)
 #   define DOT_DebugName8(field)
 #   define DOT_DebugNameSet(buff, str8)     (void) str8
-#   define DOT_DebugNameGet(field)          ((String8){0})
+#   define DOT_DebugNameGet(field)          (str8())
 #endif
 
 // (jd) This is mainly used to instrospect into library allocation patterns

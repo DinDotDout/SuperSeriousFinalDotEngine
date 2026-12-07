@@ -25,7 +25,7 @@
 #include "sort.h"
 
 #define QS_T String8
-#define QS_COMPARE string8_compare
+#define QS_COMPARE str8_compare
 #include "sort.h"
 
 #undef QS_NUMERIC_COMPARE

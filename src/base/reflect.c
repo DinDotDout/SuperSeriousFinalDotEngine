@@ -236,7 +236,7 @@ rfl_lex_next_token(RFL_Parser *parser)
     else if(rfl_peek_is(parser, RFL_Char_IdentStart)){ token.kind = RFL_TokenKind_Ident; rfl_skip_while(parser, RFL_Char_Ident); }
     else                                             { token = rfl_lex_punct(parser); }
 
-    token.text  = string8(parser->type->body.str + token_start, parser->pos - token_start);
+    token.text  = str8_make(parser->type->body.str + token_start, parser->pos - token_start);
     parser->tok = token;
 }
 
@@ -279,7 +279,8 @@ rfl_expect_punct(RFL_Parser *parser, RFL_Punct punct)
     if(!rfl_accept_punct(parser, punct)){
         char text[2] = {cast(char)(punct >> 8), cast(char)punct}; // reading order
         i32  skip    = punct <= 0xFF;                             // single char: empty high byte
-        DOT_ERROR_LOCATION(SourceLocationGet(parser->type->location),"Reflect %S: expected '%.*s', got '%S'", parser->type->name, 2 - skip, text + skip, parser->tok.text);
+        String8 expected = str8_make(cast(u8*)text + skip, cast(u64)(2 - skip));
+        FatalErrorAt(parser->type->location, "Reflect {}: expected '{}', got '{}'", fmt_str8(parser->type->name), fmt_str8(expected), fmt_str8(parser->tok.text));
     }
 }
 
@@ -287,7 +288,7 @@ internal String8
 rfl_expect_identifier(RFL_Parser *parser)
 {
     if(parser->tok.kind != RFL_TokenKind_Ident){
-        DOT_ERROR_LOCATION(SourceLocationGet(parser->type->location),"Reflect %S: expected a name, got '%S'", parser->type->name, parser->tok.text);
+        FatalErrorAt(parser->type->location, "Reflect {}: expected a name, got '{}'", fmt_str8(parser->type->name), fmt_str8(parser->tok.text));
     }
     String8 identifier = parser->tok.text;
     rfl_lex_next_token(parser);
@@ -298,7 +299,7 @@ internal void
 rfl_expect_body_end(RFL_Parser *parser)
 {
     if(parser->tok.kind != RFL_TokenKind_End){
-        DOT_ERROR_LOCATION(SourceLocationGet(parser->type->location),"Reflect %S: unexpected '%S' after the body", parser->type->name, parser->tok.text);
+        FatalErrorAt(parser->type->location, "Reflect {}: unexpected '{}' after the body", fmt_str8(parser->type->name), fmt_str8(parser->tok.text));
     }
 }
 
@@ -327,21 +328,23 @@ rfl_lex_tag_args(RFL_Parser *parser)
         end -= 1;
     }
     rfl_lex_next_token(parser);
-    return(string8(body.str + start, end - start));
+    String8 res = str8_make(body.str + start, end - start);
+    return(res);
 }
 
 internal String8
 rfl_tag_name_from_ident(String8 ident)
 {
     String8 prefix = str8("rfl_");
-    return(string8(ident.str + prefix.size, ident.size - prefix.size));
+    String8 res = str8_make(ident.str + prefix.size, ident.size - prefix.size);
+    return(res);
 }
 
 internal String8
 rfl_expect_tag_name(RFL_Parser *parser)
 {
     String8 name = rfl_expect_identifier(parser);
-    if(string8_starts_with(name, str8("rfl_"))){
+    if(str8_starts_with(name, str8("rfl_"))){
         name = rfl_tag_name_from_ident(name);
     }
     return(name);
@@ -352,7 +355,7 @@ rfl_emit_tag(RFL_Parser *parser, RFL_Tag tag)
 {
     RFL_Type *type = parser->type;
     if(type->tags){
-        DOT_ASSERT(parser->tag_count < type->tag_count, "Reflect %S: more tags than were counted", type->name);
+        Assert(parser->tag_count < type->tag_count, "Reflect {}: more tags than were counted", fmt_str8(type->name));
         type->tags[parser->tag_count] = tag;
     }
     parser->tag_count += 1;
@@ -364,10 +367,10 @@ rfl_parse_tags(RFL_Parser *parser, RFL_Tag **out_tags)
 {
     u32 first_tag = parser->tag_count;
     for(;;){
-        if(parser->tok.kind == RFL_TokenKind_Ident && string8_starts_with(parser->tok.text, str8("rfl_"))){
+        if(parser->tok.kind == RFL_TokenKind_Ident && str8_starts_with(parser->tok.text, str8("rfl_"))){
             rfl_emit_tag(parser, (RFL_Tag){ .name = rfl_tag_name_from_ident(parser->tok.text) });
             rfl_lex_next_token(parser);
-        }else if(parser->tok.kind == RFL_TokenKind_Ident && string8_equal(parser->tok.text, str8("rfl"))){
+        }else if(parser->tok.kind == RFL_TokenKind_Ident && str8_equal(parser->tok.text, str8("rfl"))){
             rfl_lex_next_token(parser);
             rfl_expect_punct(parser, '(');
             RFL_Tag tag = { .name = rfl_expect_tag_name(parser) };
@@ -394,11 +397,11 @@ rfl_lookup_constant_value(RFL_Parser *parser, String8 name)
 {
     RFL_Const *constant = hm_get(&rfl_g_registry.consts, name);
     if(!constant){
-        DOT_ERROR_LOCATION(SourceLocationGet(parser->type->location),"Reflect %S: unknown constant '%S'; reflect its enum with ReflectEnum or add ReflectConst(%S)", parser->type->name, name, name);
+        FatalErrorAt(parser->type->location, "Reflect {}: unknown constant '{}'; reflect its enum with ReflectEnum or add ReflectConst({})", fmt_str8(parser->type->name), fmt_str8(name), fmt_str8(name));
     }
-    if(!constant->known){
+    if(!constant->value_resolved){
         if(constant->owner->resolve_state == RFL_ResolveState_InProgress){
-            DOT_ERROR_LOCATION(SourceLocationGet(parser->type->location),"Reflect %S: constant '%S' used before its value is defined", parser->type->name, name);
+            FatalErrorAt(parser->type->location, "Reflect {}: constant '{}' used before its value is defined", fmt_str8(parser->type->name), fmt_str8(name));
         }
         rfl_resolve_type(constant->owner);
     }
@@ -432,7 +435,7 @@ rfl_parse_expr_divisor(RFL_Parser *parser)
 {
     i64 divisor = rfl_parse_expr_unary(parser);
     if(parser->mode == RFL_ParserMode_Evaluate && divisor == 0){
-        DOT_ERROR_LOCATION(SourceLocationGet(parser->type->location),"Reflect %S: division by zero", parser->type->name);
+        FatalErrorAt(parser->type->location, "Reflect {}: division by zero", fmt_str8(parser->type->name));
     }
     return(divisor ? divisor : 1);
 }
@@ -502,7 +505,7 @@ rfl_emit_value(RFL_Parser *parser, RFL_EnumValue value)
 {
     RFL_Type *type = parser->type;
     if(type->values){
-        DOT_ASSERT(parser->entry_count < type->value_count, "Reflect %S: more values than were counted", type->name);
+        Assert(parser->entry_count < type->value_count, "Reflect {}: more values than were counted", fmt_str8(type->name));
         type->values[parser->entry_count] = value;
     }
     parser->entry_count += 1;
@@ -513,7 +516,7 @@ rfl_emit_field(RFL_Parser *parser, RFL_Field field)
 {
     RFL_Type *type = parser->type;
     if(type->fields){
-        DOT_ASSERT(parser->entry_count < type->field_count, "Reflect %S: more fields than were counted", type->name);
+        Assert(parser->entry_count < type->field_count, "Reflect {}: more fields than were counted", fmt_str8(type->name));
         type->fields[parser->entry_count] = field;
     }
     parser->entry_count += 1;
@@ -535,7 +538,7 @@ rfl_parse_enum(RFL_Parser *parser)
         if(parser->mode == RFL_ParserMode_Evaluate){
             RFL_Const *constant = hm_get(&rfl_g_registry.consts, value_name);
             constant->value = value;
-            constant->known = true;
+            constant->value_resolved = true;
         }
         rfl_emit_value(parser, (RFL_EnumValue){.name = value_name, .value = rfl_int_normalize(value, parser->type->base)});
         next_value = value + 1;
@@ -561,12 +564,12 @@ rfl_parse_struct(RFL_Parser *parser)
     while(!rfl_token_is_punct(parser, '}')){
         // One declaration: [const] [struct|union] Type a, [tags] *b, [tags] c[N]; [tags]
         String8 type_name = rfl_expect_identifier(parser);
-        if(string8_equal(type_name, str8("const"))){
+        if(str8_equal(type_name, str8("const"))){
             type_name = rfl_expect_identifier(parser);
         }
-        if(string8_equal(type_name, str8("struct")) || string8_equal(type_name, str8("union"))){
+        if(str8_equal(type_name, str8("struct")) || str8_equal(type_name, str8("union"))){
             if(rfl_token_is_punct(parser, '{')){
-                DOT_ERROR_LOCATION(SourceLocationGet(parser->type->location),"Reflect %S: nested struct/union bodies are not supported", parser->type->name);
+                FatalErrorAt(parser->type->location, "Reflect {}: nested struct/union bodies are not supported", fmt_str8(parser->type->name));
             }
             type_name = rfl_expect_identifier(parser);
         }
@@ -588,7 +591,7 @@ rfl_parse_struct(RFL_Parser *parser)
                 i64 array_size = rfl_parse_expr(parser);
                 rfl_expect_punct(parser, ']');
                 if(parser->mode == RFL_ParserMode_Evaluate && array_size <= 0){
-                    DOT_ERROR_LOCATION(SourceLocationGet(parser->type->location),"Reflect %S: array '%S' has size %" PRId64, parser->type->name, field_name, array_size);
+                    FatalErrorAt(parser->type->location, "Reflect {}: array '{}' has size {}", fmt_str8(parser->type->name), fmt_str8(field_name), fmt_int(array_size));
                 }
                 array_count = cast(u32)array_size;
             }
@@ -642,14 +645,14 @@ rfl_register_enum_constants(RFL_Type *type)
 {
     RFL_Parser parser = rfl_parser_begin(type, RFL_ParserMode_Scan);
     rfl_parse_enum(&parser);
-    DOT_ASSERT(parser.entry_count == type->value_count, "Reflect %S: fewer values than were counted", type->name);
-    DOT_ASSERT(parser.tag_count == type->tag_count, "Reflect %S: fewer tags than were counted", type->name);
+    Assert(parser.entry_count == type->value_count, "Reflect {}: fewer values than were counted", fmt_str8(type->name));
+    Assert(parser.tag_count == type->tag_count, "Reflect {}: fewer tags than were counted", fmt_str8(type->name));
 
     for(u32 value_index = 0; value_index < type->value_count; ++value_index){
         String8 name = type->values[value_index].name;
         RFL_Const *constant = hm_get_or_create(rfl_g_registry.arena, &rfl_g_registry.consts, name);
-        if(constant->owner || constant->known){
-            DOT_ERROR_LOCATION(SourceLocationGet(type->location),"Reflect %S: constant '%S' is already defined", type->name, name);
+        if(constant->owner || constant->value_resolved){
+            FatalErrorAt(type->location, "Reflect {}: constant '{}' is already defined", fmt_str8(type->name), fmt_str8(name));
         }
         constant->owner = type;
     }
@@ -660,8 +663,8 @@ rfl_resolve_enum(RFL_Type *type)
 {
     RFL_Parser parser = rfl_parser_begin(type, RFL_ParserMode_Evaluate);
     rfl_parse_enum(&parser);
-    DOT_ASSERT(parser.entry_count == type->value_count, "Reflect %S: fewer values than were counted", type->name);
-    DOT_ASSERT(parser.tag_count == type->tag_count, "Reflect %S: fewer tags than were counted", type->name);
+    Assert(parser.entry_count == type->value_count, "Reflect {}: fewer values than were counted", fmt_str8(type->name));
+    Assert(parser.tag_count == type->tag_count, "Reflect {}: fewer tags than were counted", fmt_str8(type->name));
 }
 
 internal void
@@ -669,8 +672,8 @@ rfl_resolve_struct(RFL_Type *type)
 {
     RFL_Parser parser = rfl_parser_begin(type, RFL_ParserMode_Evaluate);
     rfl_parse_struct(&parser);
-    DOT_ASSERT(parser.entry_count == type->field_count, "Reflect %S: fewer fields than were counted", type->name);
-    DOT_ASSERT(parser.tag_count == type->tag_count, "Reflect %S: fewer tags than were counted", type->name);
+    Assert(parser.entry_count == type->field_count, "Reflect {}: fewer fields than were counted", fmt_str8(type->name));
+    Assert(parser.tag_count == type->tag_count, "Reflect {}: fewer tags than were counted", fmt_str8(type->name));
 
     // Lay the fields out the way a C compiler does.
     u32 offset       = 0;
@@ -682,7 +685,7 @@ rfl_resolve_struct(RFL_Type *type)
         u32 field_align = cast(u32)DOT_ALIGNOF(void*);
         if(field->pointer_depth == 0){
             if(!field->type){
-                DOT_ERROR_LOCATION(SourceLocationGet(type->location),"Reflect %S: field '%S' has unknown type '%S'; reflect it with Reflect, ReflectEnum, ReflectAlias or ReflectExtern", type->name, field->name, field->type_name);
+                FatalErrorAt(type->location, "Reflect {}: field '{}' has unknown type '{}'; reflect it with Reflect, ReflectEnum, ReflectAlias or ReflectExtern", fmt_str8(type->name), fmt_str8(field->name), fmt_str8(field->type_name));
             }
             rfl_resolve_type(field->type);
             field_size  = field->type->size;
@@ -695,7 +698,7 @@ rfl_resolve_struct(RFL_Type *type)
     }
     u32 struct_size = ALIGN_POW2(offset, struct_align);
     if(struct_size != type->size || struct_align != type->align){
-        DOT_ERROR_LOCATION(SourceLocationGet(type->location),"Reflect %S: parsed layout is size %u align %u, the compiler says size %u align %u", type->name, struct_size, struct_align, type->size, type->align);
+        FatalErrorAt(type->location, "Reflect {}: parsed layout is size {} align {}, the compiler says size {} align {}", fmt_str8(type->name), fmt_uint(struct_size), fmt_uint(struct_align), fmt_uint(type->size), fmt_uint(type->align));
     }
 }
 
@@ -707,7 +710,7 @@ rfl_resolve_type(RFL_Type *type)
         return;
     }
     if(type->resolve_state == RFL_ResolveState_InProgress){
-        DOT_ERROR_LOCATION(SourceLocationGet(type->location),"Reflect %S: type contains itself", type->name);
+        FatalErrorAt(type->location, "Reflect {}: type contains itself", fmt_str8(type->name));
     }
     type->resolve_state = RFL_ResolveState_InProgress;
     switch(type->kind){
@@ -732,7 +735,7 @@ rfl_type_same_definition(RFL_Type *a, RFL_Type *b)
     return a->kind  == b->kind  &&
            a->size  == b->size  &&
            a->align == b->align &&
-           string8_equal(a->body, b->body);
+           str8_equal(a->body, b->body);
 }
 
 internal u32
@@ -751,7 +754,7 @@ rfl_resolve_alias(RFL_Type *type)
     b32 base_is_number = base->kind == RFL_TypeKind_Int  || base->kind == RFL_TypeKind_Uint ||
                          base->kind == RFL_TypeKind_Float || base->kind == RFL_TypeKind_Bool;
     if(!base_is_number){
-        DOT_ERROR_LOCATION(SourceLocationGet(type->location),"ReflectAlias %S: base %S must be an integer, float or bool type", type->name, base->name);
+        FatalErrorAt(type->location, "ReflectAlias {}: base {} must be an integer, float or bool type", fmt_str8(type->name), fmt_str8(base->name));
     }
     type->kind = base->kind;
 }
@@ -766,7 +769,8 @@ rfl_register_tag_defs(Arena *arena)
             continue;
         }
         if(*def_slot){
-            DOT_ERROR_LOCATION(SourceLocationGet(def->location),"ReflectTag %S: already defined at %S:%u", def->name, SourceLocationGet((*def_slot)->location).file, SourceLocationGet((*def_slot)->location).line);
+            SourceLocation previous = SourceLocationGet((*def_slot)->location);
+            FatalErrorAt(def->location, "ReflectTag {}: already defined at {}:{}", fmt_str8(def->name), fmt_str8(previous.file), fmt_uint(previous.line));
         }
         *def_slot = def;
     }
@@ -787,12 +791,12 @@ rfl_parse_tag_args(Arena *arena)
                 tag->def   = *def_slot;
                 data_size += ALIGN_POW2(cast(u64)tag->def->args_type->canonical->size, 16);
             }else if(tag->args.size){
-                DOT_ERROR_LOCATION(SourceLocationGet(type->location),"Reflect %S: tag '%S' has arguments '%S' but no ReflectTag(%S, ArgsType)", type->name, tag->name, tag->args, tag->name);
+                FatalErrorAt(type->location, "Reflect {}: tag '{}' has arguments '{}' but no ReflectTag({}, ArgsType)", fmt_str8(type->name), fmt_str8(tag->name), fmt_str8(tag->args), fmt_str8(tag->name));
             }
         }
     }
 
-    u8 *next_data = ARENA_PUSH(arena, data_size, 16, true);
+    u8 *next_data = arena_push(arena, data_size, 16, true);
     for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
         if(type->canonical != type){
             continue;
@@ -805,7 +809,7 @@ rfl_parse_tag_args(Arena *arena)
             tag->data  = next_data;
             next_data += ALIGN_POW2(cast(u64)tag->def->args_type->canonical->size, 16);
             if(tag->args.size && !rfl_any_set_from_string8(rfl_any_from_type(tag->def->args_type, tag->data), tag->args)){
-                DOT_ERROR_LOCATION(SourceLocationGet(type->location),"Reflect %S: tag '%S' arguments '%S' don't fit %S", type->name, tag->name, tag->args, tag->def->args_type->name);
+                FatalErrorAt(type->location, "Reflect {}: tag '{}' arguments '{}' don't fit {}", fmt_str8(type->name), fmt_str8(tag->name), fmt_str8(tag->args), fmt_str8(tag->def->args_type->name));
             }
         }
     }
@@ -826,7 +830,8 @@ rfl_init(Arena *arena)
             continue;
         }
         if(*type_slot){
-            DOT_ERROR_LOCATION(SourceLocationGet(type->location),"Reflect %S: already reflected at %S:%u", type->name, SourceLocationGet((*type_slot)->location).file, SourceLocationGet((*type_slot)->location).line);
+            SourceLocation previous = SourceLocationGet((*type_slot)->location);
+            FatalErrorAt(type->location, "Reflect {}: already reflected at {}:{}", fmt_str8(type->name), fmt_str8(previous.file), fmt_uint(previous.line));
         }
         *type_slot      = type;
         type->canonical = type;
@@ -864,9 +869,9 @@ rfl_init(Arena *arena)
         tag_total      += type->tag_count;
     }
 
-    RFL_EnumValue *next_values = PUSH_ARRAY(arena, RFL_EnumValue, value_total);
-    RFL_Field     *next_fields = PUSH_ARRAY(arena, RFL_Field, field_total);
-    RFL_Tag       *next_tags   = PUSH_ARRAY(arena, RFL_Tag, tag_total);
+    RFL_EnumValue *next_values = push_array(arena, RFL_EnumValue, value_total);
+    RFL_Field     *next_fields = push_array(arena, RFL_Field, field_total);
+    RFL_Tag       *next_tags   = push_array(arena, RFL_Tag, tag_total);
     for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
         if(type->canonical != type){
             continue;
@@ -886,12 +891,13 @@ rfl_init(Arena *arena)
         if(constant->def && constant->def->value == def->value){
             continue;
         }
-        if(constant->known){
-            DOT_ERROR_LOCATION(SourceLocationGet(def->location),"ReflectConst %S: already defined at %S:%u", def->name, SourceLocationGet(constant->def->location).file, SourceLocationGet(constant->def->location).line);
+        if(constant->value_resolved){
+            SourceLocation previous = SourceLocationGet(constant->def->location);
+            FatalErrorAt(def->location, "ReflectConst {}: already defined at {}:{}", fmt_str8(def->name), fmt_str8(previous.file), fmt_uint(previous.line));
         }
         constant->def   = def;
         constant->value = def->value;
-        constant->known = true;
+        constant->value_resolved = true;
     }
 
     for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
@@ -914,8 +920,8 @@ rfl_init(Arena *arena)
 internal RFL_Any
 rfl_any_field(RFL_Any value, RFL_Field *field, u32 element_index)
 {
-    DOT_ASSERT(field->pointer_depth == 0, "Field %S is a pointer", field->name);
-    DOT_ASSERT(element_index < field->array_count);
+    Assert(field->pointer_depth == 0, "Field {} is a pointer", fmt_str8(field->name));
+    Assert(element_index < field->array_count);
     RFL_Any result = {
         .type = field->type,
         .data = cast(u8*)value.data + field->offset + element_index * field->type->size,
@@ -933,7 +939,7 @@ internal RFL_Tag *
 rfl_tag_find(RFL_Tag *tags, u32 tag_count, String8 name)
 {
     for(u32 tag_index = 0; tag_index < tag_count; ++tag_index){
-        if(string8_equal(tags[tag_index].name, name)){
+        if(str8_equal(tags[tag_index].name, name)){
             return(&tags[tag_index]);
         }
     }
@@ -941,16 +947,16 @@ rfl_tag_find(RFL_Tag *tags, u32 tag_count, String8 name)
 }
 
 internal String8
-rfl_string8_from_enum_(RFL_Type *type, i64 value)
+rfl__string8_from_enum(RFL_Type *type, i64 value)
 {
-    DOT_ASSERT(type->kind == RFL_TypeKind_Enum, "Reflect %S is not an enum", type->name);
+    Assert(type->kind == RFL_TypeKind_Enum, "Reflect {} is not an enum", fmt_str8(type->name));
     value = rfl_int_normalize(value, type->base);
     for(u32 value_index = 0; value_index < type->value_count; ++value_index){
         if(type->values[value_index].value == value){
             return(type->values[value_index].name);
         }
     }
-    return((String8){0});
+    return(str8());
 }
 
 internal i64
@@ -984,20 +990,20 @@ rfl_int_normalize(i64 value, RFL_Type *int_type)
 }
 
 internal b32
-rfl_enum_name_matches_(String8 name, String8 token)
+rfl_enum_name_matches(String8 name, String8 token)
 {
-    if(string8_equal(name, token)){
+    if(str8_equal(name, token)){
         return(true);
     }
     if(token.size >= name.size){
         return(false);
     }
-    String8 suffix = string8(name.str + name.size - token.size, token.size);
-    return(name.str[name.size - token.size - 1] == '_' && string8_equal(suffix, token));
+    String8 suffix = str8_make(name.str + name.size - token.size, token.size);
+    return(name.str[name.size - token.size - 1] == '_' && str8_equal(suffix, token));
 }
 
 internal b32
-rfl_any_set_from_token_(RFL_Any value, String8 token)
+rfl_any_set_from_token(RFL_Any value, String8 token)
 {
     RFL_Type *type = value.type;
     char buffer[64];
@@ -1020,9 +1026,9 @@ rfl_any_set_from_token_(RFL_Any value, String8 token)
         rfl_int_write(value.data, type->size, cast(i64)parsed);
     }break;
     case RFL_TypeKind_Bool:{
-        if(string8_equal(token, str8("true")) || string8_equal(token, str8("1"))){
+        if(str8_equal(token, str8("true")) || str8_equal(token, str8("1"))){
             rfl_int_write(value.data, type->size, 1);
-        }else if(string8_equal(token, str8("false")) || string8_equal(token, str8("0"))){
+        }else if(str8_equal(token, str8("false")) || str8_equal(token, str8("0"))){
             rfl_int_write(value.data, type->size, 0);
         }else{
             return(false);
@@ -1045,7 +1051,7 @@ rfl_any_set_from_token_(RFL_Any value, String8 token)
     }break;
     case RFL_TypeKind_Enum:{
         for(u32 value_index = 0; value_index < type->value_count; ++value_index){
-            if(rfl_enum_name_matches_(type->values[value_index].name, token)){
+            if(rfl_enum_name_matches(type->values[value_index].name, token)){
                 rfl_int_write(value.data, type->size, type->values[value_index].value);
                 return(true);
             }
@@ -1060,7 +1066,7 @@ rfl_any_set_from_token_(RFL_Any value, String8 token)
 }
 
 internal b32
-rfl_any_set_from_tokens_(RFL_Any value, String8 *tokens, u32 token_count, u32 *cursor)
+rfl_any_set_from_tokens(RFL_Any value, String8 *tokens, u32 token_count, u32 *cursor)
 {
     if(value.type->kind != RFL_TypeKind_Struct){
         if(*cursor >= token_count){
@@ -1068,7 +1074,7 @@ rfl_any_set_from_tokens_(RFL_Any value, String8 *tokens, u32 token_count, u32 *c
         }
         String8 token = tokens[*cursor];
         *cursor += 1;
-        return(rfl_any_set_from_token_(value, token));
+        return(rfl_any_set_from_token(value, token));
     }
     for(u32 field_index = 0; field_index < value.type->field_count; ++field_index){
         RFL_Field *field = &value.type->fields[field_index];
@@ -1076,7 +1082,7 @@ rfl_any_set_from_tokens_(RFL_Any value, String8 *tokens, u32 token_count, u32 *c
             return(false);
         }
         for(u32 element = 0; element < field->array_count; ++element){
-            if(!rfl_any_set_from_tokens_(rfl_any_field(value, field, element), tokens, token_count, cursor)){
+            if(!rfl_any_set_from_tokens(rfl_any_field(value, field, element), tokens, token_count, cursor)){
                 return(false);
             }
         }
@@ -1096,10 +1102,10 @@ rfl_any_set_from_string8(RFL_Any value, String8 text)
         if(!is_separator && start < 0){
             start = c;
         }else if(is_separator && start >= 0){
-            if(token_count == DOT_ARRAY_COUNT(tokens)){
+            if(token_count == ArrayCount(tokens)){
                 return(false);
             }
-            tokens[token_count++] = string8(text.str + start, cast(u64)(c - start));
+            tokens[token_count++] = str8_make(text.str + start, cast(u64)(c - start));
             start = -1;
         }
     }
@@ -1110,7 +1116,7 @@ rfl_any_set_from_string8(RFL_Any value, String8 text)
         MEMORY_COPY(backup, value.data, value.type->size);
     }
     u32 cursor = 0;
-    b32 ok = rfl_any_set_from_tokens_(value, tokens, token_count, &cursor) && cursor == token_count;
+    b32 ok = rfl_any_set_from_tokens(value, tokens, token_count, &cursor) && cursor == token_count;
     if(!ok && can_restore){
         MEMORY_COPY(value.data, backup, value.type->size);
     }
@@ -1123,47 +1129,47 @@ rfl_string8_list_push_any(Arena *arena, String8List *list, RFL_Any value)
     RFL_Type *type = value.type;
     switch(type->kind){
     case RFL_TypeKind_Int:
-        string8_list_push_node(arena, list, string8_format(arena, "%" PRId64, rfl_int_read(value.data, type->size, true)));
+        str8_list_push_node(arena, list, str8_fmt(arena, "{}", fmt_int(rfl_int_read(value.data, type->size, true))));
         break;
     case RFL_TypeKind_Uint:
-        string8_list_push_node(arena, list, string8_format(arena, "%" PRIu64, cast(u64)rfl_int_read(value.data, type->size, false)));
+        str8_list_push_node(arena, list, str8_fmt(arena, "{}", fmt_uint(cast(u64)rfl_int_read(value.data, type->size, false))));
         break;
     case RFL_TypeKind_Bool:
-        string8_list_push_node(arena, list, rfl_int_read(value.data, type->size, false) ? str8("true") : str8("false"));
+        str8_list_push_node(arena, list, rfl_int_read(value.data, type->size, false) ? str8("true") : str8("false"));
         break;
     case RFL_TypeKind_Float:
         if(type->size == sizeof(f64)){
-            string8_list_push_node(arena, list, string8_format(arena, "%f", *cast(f64*)value.data));
+            str8_list_push_node(arena, list, str8_fmt(arena, "{.6}", fmt_float(*cast(f64*)value.data)));
         }else{
-            string8_list_push_node(arena, list, string8_format(arena, "%f", *cast(f32*)value.data));
+            str8_list_push_node(arena, list, str8_fmt(arena, "{.6}", fmt_float(*cast(f32*)value.data)));
         }
         break;
     case RFL_TypeKind_Enum:{
         i64 number = rfl_int_read(value.data, type->size, type->base->kind == RFL_TypeKind_Int);
-        String8 name = rfl_string8_from_enum_(type, number);
-        string8_list_push_node(arena, list, name.size ? name : string8_format(arena, "%" PRId64, number));
+        String8 name = rfl__string8_from_enum(type, number);
+        str8_list_push_node(arena, list, name.size ? name : str8_fmt(arena, "{}", fmt_int(number)));
     }break;
     case RFL_TypeKind_Struct:
-        string8_list_push_node(arena, list, str8("{"));
+        str8_list_push_node(arena, list, str8("{"));
         for(u32 field_index = 0; field_index < type->field_count; ++field_index){
             RFL_Field *field = &type->fields[field_index];
-            string8_list_push_node(arena, list, string8_format(arena, field_index ? ", %S = " : "%S = ", field->name));
+            str8_list_push_node(arena, list, str8_fmt(arena, field_index ? ", {} = " : "{} = ", fmt_str8(field->name)));
             if(field->pointer_depth){
-                string8_list_push_node(arena, list, string8_format(arena, "%p", *cast(void**)(cast(u8*)value.data + field->offset)));
+                str8_list_push_node(arena, list, str8_fmt(arena, "{}", fmt_ptr(*cast(void**)(cast(u8*)value.data + field->offset))));
             }else if(field->array_count > 1){
-                string8_list_push_node(arena, list, str8("["));
+                str8_list_push_node(arena, list, str8("["));
                 for(u32 element_index = 0; element_index < field->array_count; ++element_index){
                     if(element_index){
-                        string8_list_push_node(arena, list, str8(", "));
+                        str8_list_push_node(arena, list, str8(", "));
                     }
                     rfl_string8_list_push_any(arena, list, rfl_any_field(value, field, element_index));
                 }
-                string8_list_push_node(arena, list, str8("]"));
+                str8_list_push_node(arena, list, str8("]"));
             }else{
                 rfl_string8_list_push_any(arena, list, rfl_any_field(value, field, 0));
             }
         }
-        string8_list_push_node(arena, list, str8("}"));
+        str8_list_push_node(arena, list, str8("}"));
         break;
     default:
         break;
@@ -1176,7 +1182,7 @@ rfl_string8_from_any(Arena *arena, RFL_Any value)
     Scratch s = scratch_begin(1, &arena);
     String8List list = {0};
     rfl_string8_list_push_any(s.arena, &list, value);
-    String8 result = string8_list_join(arena, &list);
+    String8 result = str8_list_join(arena, &list);
     scratch_end(s);
     return(result);
 }
@@ -1271,7 +1277,7 @@ DOT_TEST_SUITE(rfl_tests)
     DOT_TEST_CHECK(test, "enum explicit",    kind->values[1].value == RFL_TestKind_B);
     DOT_TEST_CHECK(test, "enum next",        kind->values[2].value == RFL_TestKind_C);
     DOT_TEST_CHECK(test, "enum count value", kind->values[3].value == RFL_TestKind_Count);
-    DOT_TEST_CHECK(test, "enum name",        string8_equal(kind->values[2].name, str8("RFL_TestKind_C")));
+    DOT_TEST_CHECK(test, "enum name",        str8_equal(kind->values[2].name, str8("RFL_TestKind_C")));
 
     RFL_Type *flags = reflect_enum(RFL_TestFlags);
     DOT_TEST_CHECK(test, "flags shift",      flags->values[1].value == RFL_TestFlagBit_Y);
@@ -1294,17 +1300,17 @@ DOT_TEST_SUITE(rfl_tests)
     DOT_TEST_CHECK(test, "offset kind",      s->fields[8].offset == offsetof(RFL_TestStruct, kind));
     DOT_TEST_CHECK(test, "offset m",         s->fields[9].offset == offsetof(RFL_TestStruct, m));
     DOT_TEST_CHECK(test, "no tag",           s->fields[0].tag_count == 0);
-    DOT_TEST_CHECK(test, "tag",              s->fields[1].tag_count == 1 && string8_equal(s->fields[1].tags[0].name, str8("test_tag")));
-    DOT_TEST_CHECK(test, "tag declarators",  s->fields[2].tag_count == 1 && string8_equal(s->fields[2].tags[0].name, str8("test_tag")));
-    DOT_TEST_CHECK(test, "tags all kept",    s->fields[3].tag_count == 2 && string8_equal(s->fields[3].tags[0].name, str8("test_tag")) && string8_equal(s->fields[3].tags[1].name, str8("test_other_tag")));
+    DOT_TEST_CHECK(test, "tag",              s->fields[1].tag_count == 1 && str8_equal(s->fields[1].tags[0].name, str8("test_tag")));
+    DOT_TEST_CHECK(test, "tag declarators",  s->fields[2].tag_count == 1 && str8_equal(s->fields[2].tags[0].name, str8("test_tag")));
+    DOT_TEST_CHECK(test, "tags all kept",    s->fields[3].tag_count == 2 && str8_equal(s->fields[3].tags[0].name, str8("test_tag")) && str8_equal(s->fields[3].tags[1].name, str8("test_other_tag")));
     DOT_TEST_CHECK(test, "tag not leaked",   s->fields[4].tag_count == 0);
-    DOT_TEST_CHECK(test, "enum tag kept",    kind->values[2].tag_count == 1 && string8_equal(kind->values[2].tags[0].name, str8("test_tag")));
-    DOT_TEST_CHECK(test, "enum after tag",   string8_equal(kind->values[3].name, str8("RFL_TestKind_Count")) && kind->values[3].tag_count == 0);
+    DOT_TEST_CHECK(test, "enum tag kept",    kind->values[2].tag_count == 1 && str8_equal(kind->values[2].tags[0].name, str8("test_tag")));
+    DOT_TEST_CHECK(test, "enum after tag",   str8_equal(kind->values[3].name, str8("RFL_TestKind_Count")) && kind->values[3].tag_count == 0);
 
     RFL_Type *tagged = reflect_type(RFL_TestTagStruct);
-    DOT_TEST_CHECK(test, "comma tag",        tagged->fields[0].tag_count == 1 && string8_equal(tagged->fields[0].tags[0].name, str8("test_other_tag")));
-    DOT_TEST_CHECK(test, "decl tag fills",   tagged->fields[1].tag_count == 1 && string8_equal(tagged->fields[1].tags[0].name, str8("test_tag")));
-    DOT_TEST_CHECK(test, "decl tag last",    tagged->fields[2].tag_count == 1 && string8_equal(tagged->fields[2].tags[0].name, str8("test_tag")));
+    DOT_TEST_CHECK(test, "comma tag",        tagged->fields[0].tag_count == 1 && str8_equal(tagged->fields[0].tags[0].name, str8("test_other_tag")));
+    DOT_TEST_CHECK(test, "decl tag fills",   tagged->fields[1].tag_count == 1 && str8_equal(tagged->fields[1].tags[0].name, str8("test_tag")));
+    DOT_TEST_CHECK(test, "decl tag last",    tagged->fields[2].tag_count == 1 && str8_equal(tagged->fields[2].tags[0].name, str8("test_tag")));
 
     RFL_Type *args = reflect_type(RFL_TestArgsTagStruct);
     RFL_Tag *low_range   = rfl_tag_find(args->fields[0].tags, args->fields[0].tag_count, str8("range"));
@@ -1317,7 +1323,7 @@ DOT_TEST_SUITE(rfl_tests)
     RFL_TestTagArgs *bare_data      = bare_args ? bare_args->data : 0;
     DOT_TEST_CHECK(test, "tag args count",   args->field_count == 4);
     DOT_TEST_CHECK(test, "tag range typed",  low_range_data && low_range_data->min == 0.0 && low_range_data->max == 1.5);
-    DOT_TEST_CHECK(test, "tag args raw",     low_range && string8_equal(low_range->args, str8("0, 1.5f")));
+    DOT_TEST_CHECK(test, "tag args raw",     low_range && str8_equal(low_range->args, str8("0, 1.5f")));
     DOT_TEST_CHECK(test, "tag args comma",   high_data && high_data->a == 1 && high_data->b == 2 && high_data->c == 0.5f);
     DOT_TEST_CHECK(test, "tag args empty",   wide_data && wide_data->a == 0 && wide_data->b == 0 && wide_data->c == 0.0f);
     DOT_TEST_CHECK(test, "tag args mixed",   args->fields[3].tag_count == 2 && rfl_tag_find(args->fields[3].tags, args->fields[3].tag_count, str8("test_tag")));
@@ -1325,38 +1331,38 @@ DOT_TEST_SUITE(rfl_tests)
     DOT_TEST_CHECK(test, "tag args offsets", args->fields[3].offset == offsetof(RFL_TestArgsTagStruct, bare));
     DOT_TEST_CHECK(test, "tag find missing", rfl_tag_find(args->fields[0].tags, args->fields[0].tag_count, str8("missing")) == 0);
 
-    DOT_TEST_CHECK(test, "enum to string",   string8_equal(rfl_string8_from_enum(RFL_TestKind, RFL_TestKind_B), str8("RFL_TestKind_B")));
-    DOT_TEST_CHECK(test, "enum to string 0", string8_equal(rfl_string8_from_enum(RFL_TestKind, RFL_TestKind_A), str8("RFL_TestKind_A")));
-    DOT_TEST_CHECK(test, "enum negative",    string8_equal(rfl_string8_from_enum(RFL_TestFlags, RFL_TestFlagBit_Neg), str8("RFL_TestFlagBit_Neg")));
+    DOT_TEST_CHECK(test, "enum to string",   str8_equal(rfl_string8_from_enum(RFL_TestKind, RFL_TestKind_B), str8("RFL_TestKind_B")));
+    DOT_TEST_CHECK(test, "enum to string 0", str8_equal(rfl_string8_from_enum(RFL_TestKind, RFL_TestKind_A), str8("RFL_TestKind_A")));
+    DOT_TEST_CHECK(test, "enum negative",    str8_equal(rfl_string8_from_enum(RFL_TestFlags, RFL_TestFlagBit_Neg), str8("RFL_TestFlagBit_Neg")));
     DOT_TEST_CHECK(test, "enum missing",     rfl_string8_from_enum(RFL_TestKind, 99).size == 0);
 
     RFL_TestUnsigned unsigned_max = cast(RFL_TestUnsigned)RFL_TestUnsigned_Max;
     RFL_TestSmall    small_wrap   = cast(RFL_TestSmall)RFL_TestSmall_Wrap;
-    DOT_TEST_CHECK(test, "enum unsigned var",   string8_equal(rfl_string8_from_enum(RFL_TestUnsigned, unsigned_max), str8("RFL_TestUnsigned_Max")));
-    DOT_TEST_CHECK(test, "enum unsigned const", string8_equal(rfl_string8_from_enum(RFL_TestUnsigned, RFL_TestUnsigned_Max), str8("RFL_TestUnsigned_Max")));
-    DOT_TEST_CHECK(test, "enum small var",      string8_equal(rfl_string8_from_enum(RFL_TestSmall, small_wrap), str8("RFL_TestSmall_Wrap")));
-    DOT_TEST_CHECK(test, "enum small const",    string8_equal(rfl_string8_from_enum(RFL_TestSmall, RFL_TestSmall_Wrap), str8("RFL_TestSmall_Wrap")));
+    DOT_TEST_CHECK(test, "enum unsigned var",   str8_equal(rfl_string8_from_enum(RFL_TestUnsigned, unsigned_max), str8("RFL_TestUnsigned_Max")));
+    DOT_TEST_CHECK(test, "enum unsigned const", str8_equal(rfl_string8_from_enum(RFL_TestUnsigned, RFL_TestUnsigned_Max), str8("RFL_TestUnsigned_Max")));
+    DOT_TEST_CHECK(test, "enum small var",      str8_equal(rfl_string8_from_enum(RFL_TestSmall, small_wrap), str8("RFL_TestSmall_Wrap")));
+    DOT_TEST_CHECK(test, "enum small const",    str8_equal(rfl_string8_from_enum(RFL_TestSmall, RFL_TestSmall_Wrap), str8("RFL_TestSmall_Wrap")));
     DOT_TEST_CHECK(test, "enum base",           reflect_enum(RFL_TestUnsigned)->base == reflect_type(u32) && reflect_enum(RFL_TestSmall)->base == reflect_type(i8));
 
     RFL_Type *alias = reflect_type(RFL_TestAlias);
     RFL_TestAliasChain alias_value = 7;
     DOT_TEST_CHECK(test, "alias kind",          alias->kind == RFL_TypeKind_Uint && alias->size == sizeof(u16));
     DOT_TEST_CHECK(test, "alias base",          alias->base == reflect_type(u16));
-    DOT_TEST_CHECK(test, "alias name",          string8_equal(alias->name, str8("RFL_TestAlias")));
+    DOT_TEST_CHECK(test, "alias name",          str8_equal(alias->name, str8("RFL_TestAlias")));
     DOT_TEST_CHECK(test, "alias chain",         reflect_type(RFL_TestAliasChain)->kind == RFL_TypeKind_Uint && reflect_type(RFL_TestAliasChain)->base == alias);
     Scratch alias_scratch = scratch_begin(0, 0);
-    DOT_TEST_CHECK(test, "alias any",           string8_equal(rfl_string8_from_any(alias_scratch.arena, rfl_any(RFL_TestAliasChain, &alias_value)), str8("7")));
+    DOT_TEST_CHECK(test, "alias any",           str8_equal(rfl_string8_from_any(alias_scratch.arena, rfl_any(RFL_TestAliasChain, &alias_value)), str8("7")));
     scratch_end(alias_scratch);
-    DOT_TEST_CHECK(test, "alias enum base",     string8_equal(rfl_string8_from_enum(RFL_TestAliasEnum, cast(RFL_TestAliasEnum)0xFFFF), str8("RFL_TestAliasEnum_Wrap")));
+    DOT_TEST_CHECK(test, "alias enum base",     str8_equal(rfl_string8_from_enum(RFL_TestAliasEnum, cast(RFL_TestAliasEnum)0xFFFF), str8("RFL_TestAliasEnum_Wrap")));
     RFL_Type *ptr_struct = reflect_type(RFL_TestPtrStruct);
-    DOT_TEST_CHECK(test, "type arg name",       ptr_struct->fields[0].type == reflect_type(RFL_TestPtr) && string8_equal(ptr_struct->fields[0].type_arg, str8("f32x3")));
+    DOT_TEST_CHECK(test, "type arg name",       ptr_struct->fields[0].type == reflect_type(RFL_TestPtr) && str8_equal(ptr_struct->fields[0].type_arg, str8("f32x3")));
     DOT_TEST_CHECK(test, "type arg absent",     ptr_struct->fields[1].type_arg.size == 0);
     DOT_TEST_CHECK(test, "type arg offsets",    ptr_struct->fields[1].offset == offsetof(RFL_TestPtrStruct, count) && ptr_struct->size == sizeof(RFL_TestPtrStruct));
     DOT_TEST_CHECK(test, "array count",      s->fields[4].array_count == RFL_TestKind_Count * RFL_TEST_SCALE);
     DOT_TEST_CHECK(test, "pointer depth",    s->fields[5].pointer_depth == 1 && s->fields[6].pointer_depth == 2);
     DOT_TEST_CHECK(test, "self pointer",     s->fields[5].type == s);
     DOT_TEST_CHECK(test, "enum field",       s->fields[8].type == kind);
-    DOT_TEST_CHECK(test, "extern fields",    s->fields[3].type->field_count == 3 && string8_equal(s->fields[3].type->fields[2].name, str8("z")));
+    DOT_TEST_CHECK(test, "extern fields",    s->fields[3].type->field_count == 3 && str8_equal(s->fields[3].type->fields[2].name, str8("z")));
     DOT_TEST_CHECK(test, "extern offsets",   s->fields[3].type->fields[2].offset == offsetof(f32x3, z));
     DOT_TEST_CHECK(test, "extern nested",    s->fields[9].type->fields[0].type == reflect_type(f32x4) && s->fields[9].type->fields[0].array_count == 4);
     DOT_TEST_CHECK(test, "lookup",           rfl_type_lookup(str8("RFL_TestStruct")) == s);

@@ -67,7 +67,7 @@ hm__hasheq_string8(HashMapOpKind op, void *a, void *b, u64 key_size)
     String8 *sb = cast(String8*) b;
     switch(op){
     case HashMapOpKind_Hash:  return(HASH_MAP_DEFAULT_HASH(sa->str, sa->size));
-    case HashMapOpKind_Equal: return(string8_equal(*sa, *sb));
+    case HashMapOpKind_Equal: return(str8_equal(*sa, *sb));
     }
     return(0);
 }
@@ -75,7 +75,7 @@ hm__hasheq_string8(HashMapOpKind op, void *a, void *b, u64 key_size)
 internal u64
 hm__hasheq_u64(HashMapOpKind op, void *a, void *b, u64 key_size)
 {
-    DOT_ASSERT(key_size == sizeof(u64), "hm_hasheq_u64 needs 8-byte keys, got %" PRIu64, key_size);
+    Assert(key_size == sizeof(u64), "hm_hasheq_u64 needs 8-byte keys, got {}", fmt_uint(key_size));
     u64 ka = *cast(u64*) a;
     switch(op){
     case HashMapOpKind_Hash:  return(hash_mix_u64(ka));
@@ -99,14 +99,14 @@ hm__node_value(HashMapCtx *ctx, HashMapNode *node)
 internal void
 hm__init(Arena *arena, HashMapCtx *ctx, u32 bucket_count, HashMapLayout layout, HashMapHashEq *hasheq)
 {
-    DOT_ASSERT(IS_POW2(bucket_count) && bucket_count > 0, "Bucket count must be a power of 2!");
-    DOT_ASSERT(hasheq, "Hashmap needs a hash/eq function, see hm_hasheq_*");
-    DOT_ASSERT(layout.key_offset >= DOT_OFFSETOF(HashMapNode, payload) 
+    Assert(IS_POW2(bucket_count) && bucket_count > 0, "Bucket count must be a power of 2!");
+    Assert(hasheq, "Hashmap needs a hash/eq function, see hm_hasheq_*");
+    Assert(layout.key_offset >= DOT_OFFSETOF(HashMapNode, payload) 
         && layout.entry_align >= DOT_ALIGNOF(HashMapNode),
         "Entry layout must start with HashMapNode's fields");
 
     MEMORY_ZERO_STRUCT(ctx);
-    ctx->buckets      = PUSH_ARRAY(arena, HashMapNode*, bucket_count);
+    ctx->buckets      = push_array(arena, HashMapNode*, bucket_count);
     ctx->bucket_count = bucket_count;
     ctx->layout       = layout;
     ctx->hasheq       = hasheq;
@@ -115,14 +115,14 @@ hm__init(Arena *arena, HashMapCtx *ctx, u32 bucket_count, HashMapLayout layout, 
 internal u64
 hm__hash(HashMapCtx *ctx, void *key)
 {
-    DOT_ASSERT(ctx->hasheq, "Hashmap may not have been initialized");
+    Assert(ctx->hasheq, "Hashmap may not have been initialized");
     return(ctx->hasheq(HashMapOpKind_Hash, key, NULL, ctx->layout.key_size));
 }
 
 internal HashMapNode *
 hm__find(HashMapCtx *ctx, void *key, u64 hash)
 {
-    DOT_ASSERT(ctx->bucket_count > 0, "Hashmap may not have been initialized");
+    Assert(ctx->bucket_count > 0, "Hashmap may not have been initialized");
     HashMapNode *first = ctx->buckets[MOD_POW2(hash, ctx->bucket_count)];
     for(HashMapNode *it = first; it; it = it->header.next){
         if(it->header.hash == hash && ctx->hasheq(HashMapOpKind_Equal, key, hm__node_key(ctx, it), ctx->layout.key_size)){
@@ -143,16 +143,16 @@ hm__get(HashMapCtx *ctx, void *key)
 internal HashMapNode *
 hm__entry_alloc(Arena *arena, HashMapCtx *ctx)
 {
-    return(ARENA_PUSH(arena, ctx->layout.entry_size, ctx->layout.entry_align, true));
+    return(arena_push(arena, ctx->layout.entry_size, ctx->layout.entry_align, true));
 }
 
 internal void *
 hm__insert(HashMapCtx *ctx, void *key, HashMapNode *node, void *default_value)
 {
     u64 hash = hm__hash(ctx, key);
-    DOT_ASSERT(node, "hm_insert needs a node, see hm_entry_alloc");
+    Assert(node, "hm_insert needs a node, see hm_entry_alloc");
     HashMapNode *existing = hm__find(ctx, key, hash);
-    DOT_ASSERT(!existing, "hm_insert: key is already in the map");
+    Assert(!existing, "hm_insert: key is already in the map");
     node->header.hash = hash;
     MEMORY_COPY(hm__node_key(ctx, node), key, ctx->layout.key_size);
     MEMORY_COPY(hm__node_value(ctx, node), default_value, ctx->layout.value_size);
@@ -212,7 +212,7 @@ hm__remove(HashMapCtx *ctx, void *key)
 DOT_TEST_SUITE(hm_tests)
 {
     DOT_TestResults test = {0};
-    Arena *arena = ARENA_CREATE();
+    Arena *arena = arena_create();
 
     String8 alpha = str8("alpha");
     String8 beta  = str8("beta");
@@ -225,7 +225,7 @@ DOT_TEST_SUITE(hm_tests)
     *cast(u32*)hm_get_or_create(arena, &names, alpha) = 1;
     *cast(u32*)hm_get_or_create(arena, &names, alpha) = 1;
     *cast(u32*)hm_get_or_create(arena, &names, beta)  = 2;
-    String8 alpha_copy = string8_copy(arena, alpha);
+    String8 alpha_copy = str8_copy(arena, alpha);
     DOT_TEST_CHECK(test, "String8 keys compare by content", *cast(u32*)hm_get(&names, alpha_copy) == 1);
     DOT_TEST_CHECK(test, "Missing key returns NULL", hm_get(&names, gamma) == NULL);
     DOT_TEST_CHECK(test, "New values start as default_value", *cast(u32*)hm_get_or_create(arena, &names, gamma) == 7);
@@ -263,6 +263,6 @@ DOT_TEST_SUITE(hm_tests)
     *inserted = 2.5f;
     DOT_TEST_CHECK(test, "Alloc + insert", *cast(f32*)hm_get(&by_id, key_200) == 2.5f && hm_count(&by_id) == 65);
 
-    ARENA_DESTROY(arena);
+    arena_destroy(arena);
     return(test);
 }

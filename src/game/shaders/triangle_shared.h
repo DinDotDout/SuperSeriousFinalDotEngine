@@ -8,40 +8,36 @@ Reflect(TriangleVertex, {
 
 Reflect(TriangleRoot, {
     f32x4x4                   mvp;
-    RB_GpuPtr(TriangleVertex) vertex_addr;
+    RB_GpuPtr(TriangleVertex) vertices;
 });
 
-#ifndef DOT_SHADER
-typedef enum DOT_TrianglePipelineKind
+#ifndef DOT_SHADER_CODE
+typedef enum DOT_TrianglePSOKind
 {
-    DOT_TrianglePipelineKind_Triangle,
-    DOT_TrianglePipelineKind_Cube,
-    DOT_TrianglePipelineKind_Count,
-}DOT_TrianglePipelineKind;
+    DOT_TrianglePSOKind_Triangle,
+    DOT_TrianglePSOKind_Cube,
+    DOT_TrianglePSOKind_Count,
+}DOT_TrianglePSOKind;
 
-global read_only RN_PipelineDesc dot_triangle_pipeline_descs[DOT_TrianglePipelineKind_Count] = {
-    [DOT_TrianglePipelineKind_Triangle] = {
-        .vs_path       = str8_lit("triangle.vert"),
-        .fs_path       = str8_lit("triangle.frag"),
-        .pso_desc      = {
-            .topology   = RB_PrimitiveTopologyKind_TriangleList,
-            .debug_name = str8_lit("Triangle"),
-        },
-        .color_targets = { RN_TargetKind_Hdr },
-        .depth_target  = RN_TargetKind_Depth,
+global read_only RN_PSOGraphicsDesc dot_triangle_pso_descs[DOT_TrianglePSOKind_Count] = {
+    [DOT_TrianglePSOKind_Triangle] = {
+        .vs_path       = ShaderPathGame("triangle.vert"),
+        .fs_path       = ShaderPathGame("triangle.frag"),
+        .topology      = RB_PrimitiveTopologyKind_TriangleList,
+        .color_targets = { {.format = RN_FormatKind_OutputColor} },
+        .depth_format  = RN_FormatKind_DepthStencil,
+        .debug_name    = str8_lit("Triangle"),
     },
-    [DOT_TrianglePipelineKind_Cube] = {
-        .vs_path       = str8_lit("triangle.vert"),
-        .fs_path       = str8_lit("triangle.frag"),
-        .pso_desc      = {
-            .topology               = RB_PrimitiveTopologyKind_TriangleList,
-            .raster_state.cull_mode = RB_CullModeKind_Back,
-            .debug_name             = str8_lit("Cube"),
-        },
-        .color_targets = { RN_TargetKind_Hdr },
-        .depth_target  = RN_TargetKind_Depth,
+    [DOT_TrianglePSOKind_Cube] = {
+        .vs_path                = ShaderPathGame("triangle.vert"),
+        .fs_path                = ShaderPathGame("triangle.frag"),
+        .topology               = RB_PrimitiveTopologyKind_TriangleList,
+        .raster_state.cull_mode = RB_CullModeKind_Back,
+        .color_targets          = { {.format = RN_FormatKind_OutputColor} },
+        .depth_format           = RN_FormatKind_DepthStencil,
+        .debug_name             = str8_lit("Cube"),
     },
 };
-#endif // !DOT_SHADER
+#endif // !DOT_SHADER_CODE
 
 #endif // !TRIANGLE_SHARED_H

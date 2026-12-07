@@ -8,13 +8,15 @@
 #   define THREAD_CTX_FALLBACK_ARENA_SIZE DOT_MB(64)
 #endif
 
-internal thread_local struct ThreadCtx
+typedef struct ThreadCtx
 {
     u32 thread_id;
 
     u32 temp_arena_count;
     Arena **temp_arenas;
-}t_thread_ctx = {0};
+}ThreadCtx;
+
+internal thread_local ThreadCtx t_thread_ctx = {0};
 global u32 g_thread_id_counter;
 
 global Arena *g_backing_fallback;
@@ -34,16 +36,16 @@ typedef TempArena Scratch;
 internal Scratch    scratch_begin(u32 count, Arena *avoid_arenas[]);
 internal void       scratch_end(TempArena temp);
 
-// Opaque storage for pthread_mutex_t / SRWLOCK, implemented in os_posix.c / os_windows.c
+// Handle to a pthread_mutex_t / SRWLOCK allocated by os_posix.c / os_windows.c
 typedef struct Mutex
 {
-    u64 h[8];
+    u64 handle;
 }Mutex;
 
-internal void mutex_init(Mutex *mutex);
-internal void mutex_release(Mutex *mutex);
-internal void mutex_lock(Mutex *mutex);
-internal void mutex_unlock(Mutex *mutex);
+internal Mutex  mutex_alloc(void);
+internal void   mutex_release(Mutex mutex);
+internal void   mutex_lock(Mutex mutex);
+internal void   mutex_unlock(Mutex mutex);
 
 #define MUTEX_SCOPE(mutex) DEFER_LOOP(mutex_lock(mutex), mutex_unlock(mutex))
 #endif // !THREAD_CTX_H

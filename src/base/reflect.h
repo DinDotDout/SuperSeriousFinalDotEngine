@@ -100,7 +100,7 @@ typedef struct RFL_Const
     RFL_Type     *owner;
     RFL_ConstDef *def;
     i64           value;
-    b32           known;
+    b8            value_resolved;
 }RFL_Const;
 
 typedef struct RFL_Registry
@@ -169,7 +169,7 @@ LINKER_SECTION_DECLARE(RFL_TagDef);
     }
 
 #define rfl(name, ...)      rfl_##name(__VA_ARGS__)
-#define rfl_range(min, max) DOT_STATIC_ASSERT_IN_STRUCT((min) < (max), "rfl_range(" #min ", " #max "): min must be less than max")
+#define rfl_range(min, max) StaticAssertStructBody((min) < (max), "rfl_range(" #min ", " #max "): min must be less than max")
 
 ////////////////////////////////
 // Using reflection from code that names the type at compile time.
@@ -179,7 +179,7 @@ LINKER_SECTION_DECLARE(RFL_TagDef);
 #define reflect_type(T)                 ((void)T##_type_is_not_reflected_use_Reflect, rfl_g_type_##T.canonical)
 #define reflect_enum(T)                 ((void)T##_enum_is_not_reflected_use_Reflect, rfl_g_type_##T.canonical)
 #define rfl_any(T, ptr)                 ((RFL_Any){ .type = reflect_type(T), .data = TYPE_CHECKED((T*)0, (ptr)) })
-#define rfl_string8_from_enum(T, value) rfl_string8_from_enum_(reflect_enum(T), cast(i64)(value))
+#define rfl_string8_from_enum(T, value) rfl__string8_from_enum(reflect_enum(T), cast(i64)(value))
 
 ////////////////////////////////
 // Built-in tags.
@@ -198,7 +198,7 @@ internal RFL_Type *rfl_type_lookup(String8 name);
 internal RFL_Any   rfl_any_from_type(RFL_Type *type, void *data);
 internal RFL_Any   rfl_any_field(RFL_Any v, RFL_Field *field, u32 index);
 internal RFL_Tag  *rfl_tag_find(RFL_Tag *tags, u32 tag_count, String8 name);
-internal String8   rfl_string8_from_enum_(RFL_Type *type, i64 value);
+internal String8   rfl__string8_from_enum(RFL_Type *type, i64 value);
 internal String8   rfl_string8_from_any(Arena *arena, RFL_Any value);
 internal b32       rfl_any_set_from_string8(RFL_Any value, String8 text);
 internal i64       rfl_int_read(void *data, u32 size, b32 is_signed);

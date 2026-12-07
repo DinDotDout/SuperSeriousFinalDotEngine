@@ -33,7 +33,7 @@ LINKER_SECTION_DECLARE(Plugin);
 internal inline
 void plugins_init(void) {
     for EACH_LINKER_SECTION_ITEM(Plugin, p){
-        DOT_LOG_LOCATION(SourceLocationGet(p->location),"PLUGIN: %s->Init()", p->name);
+        log_info_at(p->location, "PLUGIN: {}->Init()", fmt_cstr(p->name));
         p->init();
     }
 }
@@ -41,7 +41,7 @@ void plugins_init(void) {
 internal inline
 void plugins_shutdown(){
     for EACH_LINKER_SECTION_ITEM(Plugin, p){
-        DOT_LOG_LOCATION(SourceLocationGet(p->location),"PLUGIN: %s->End()", p->name);
+        log_info_at(p->location, "PLUGIN: {}->End()", fmt_cstr(p->name));
         p->end();
     }
 }
