@@ -59,7 +59,7 @@ int
 entry_point(int argc, String8 arg_values[])
 {
     Arena *core_arena = arena_create(.reserve_size = g_core_reserve_memory_size_b, .name = str8("Core Arena"));
-    threadctx_init(core_arena, g_per_thread_temp_arena_count, g_per_thread_reserve_temp_arena_size_b);
+    threadctx_init(g_per_thread_temp_arena_count, g_per_thread_reserve_temp_arena_size_b);
     rfl_init(core_arena);
 
     dot_settings_register_all(core_arena);
@@ -106,14 +106,15 @@ dot_engine_init(DOT_Engine *engine, b32 headless)
         }
 #endif
         DOT_PROFILE_BLOCK("Window init"){ dot_window_init(&engine->window, engine->engine_name); }
-        DOT_PROFILE_BLOCK("Renderer init"){ rn_init(engine->permanent_arena, &engine->renderer, dot_window_get_native(&engine->window)); }
-        dot_ui_init(&engine->ui, engine->permanent_arena, &engine->renderer);
-        dot_render_modules_init(&engine->render_modules, &engine->renderer, &engine->ui);
+        OS_NativeWindow native_window = dot_window_get_native(&engine->window);
+        DOT_PROFILE_BLOCK("Renderer create"){ engine->renderer = rn_create(native_window); }
+        dot_ui_init(&engine->ui, engine->permanent_arena, engine->renderer);
+        dot_render_modules_init(&engine->render_modules, engine->renderer, &engine->ui);
 
         dot_model_baker_init(&engine->model_baker);
-        dot_asset_cache_init(engine->renderer.permanent_arena, &engine->renderer, &engine->model_baker, &engine->asset_cache);
+        dot_asset_cache_init(engine->renderer->permanent_arena, engine->renderer, &engine->model_baker, &engine->asset_cache);
 
-        DOT_PROFILE_BLOCK("Game init"){ dot_app_init(&engine->app, &engine->game_module, engine->permanent_arena, &engine->renderer, &engine->render_modules, &engine->scene, &engine->window, &engine->ui, &engine->asset_cache); }
+        DOT_PROFILE_BLOCK("Game init"){ dot_app_init(&engine->app, &engine->game_module, engine->permanent_arena, engine->renderer, &engine->render_modules, &engine->scene, &engine->window, &engine->ui, &engine->asset_cache); }
     }
 }
 
@@ -145,13 +146,14 @@ dot_engine_run(DOT_Engine *engine)
             fps_window_start_ns = now_ns;
         }
 
-        DOT_PROFILE_BLOCK("Frame begin"){   rn_frame_begin(&engine->renderer, dot_window_get_framebuffer_size(&engine->window)); }
+        i32x2 framebuffer_size = dot_window_get_framebuffer_size(&engine->window);
+        DOT_PROFILE_BLOCK("Frame begin"){   rn_frame_begin(engine->renderer, framebuffer_size); }
         DOT_PROFILE_BLOCK("Game tick"){     keep_running = game_api.tick(app); }
         if(!dot_window_is_minimized(&engine->window)){
-            DOT_PROFILE_BLOCK("Render passes"){ dot_render_modules_record(&engine->render_modules, &engine->renderer, &engine->scene); }
+            DOT_PROFILE_BLOCK("Render passes"){ dot_render_modules_record(&engine->render_modules, engine->renderer, &engine->scene); }
         }
                                             dot_ui_frame_end(&engine->ui);
-        DOT_PROFILE_BLOCK("Frame end"){     rn_frame_end(&engine->renderer); }
+        DOT_PROFILE_BLOCK("Frame end"){     rn_frame_end(engine->renderer); }
         DOT_PROFILE_FRAME_MARK();
     }
 }
@@ -161,9 +163,11 @@ dot_engine_shutdown(DOT_Engine *engine)
 {
     dot_asset_cache_end(&engine->asset_cache);
     dot_model_baker_end(&engine->model_baker);
-    dot_render_modules_shutdown(&engine->render_modules, &engine->renderer);
-    dot_ui_shutdown(&engine->ui, &engine->renderer);
-    rn_shutdown(&engine->renderer);
+    dot_render_modules_shutdown(&engine->render_modules, engine->renderer);
+    dot_ui_shutdown(&engine->ui, engine->renderer);
+    rn_destroy(engine->renderer);
+    arena_destroy(engine->app.transient_arena);
+    arena_destroy(engine->app.permanent_arena);
     dot_window_shutdown(&engine->window);
     plugins_shutdown();
     threadctx_shutdown();

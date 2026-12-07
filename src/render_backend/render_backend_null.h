@@ -13,11 +13,12 @@ RB_ProcedureXList
 #undef X
 
 internal void                   rb_null_instance_create(Arena *arena){}
-internal void                   rb_null_init(Arena* a, OS_NativeWindow window, RB_DeviceDesc const *desc){}
-internal void                   rb_null_end(){}
+internal RB_Device              rb_null_device_create(OS_NativeWindow window, RB_DeviceDesc const *desc){ return((RB_Device){0}); }
+internal void                   rb_null_device_destroy(RB_Device device){}
 internal void                   rb_null_shutdown(void){} internal RB_DeviceInfo rb_null_device_info(void){ RB_DeviceInfo d = {0}; return(d); }
 internal i32x2                  rb_null_swapchain_extent(void){ return((i32x2){0}); }
 internal void                   rb_null_swapchain_extent_set(i32x2 extent){}
+internal void                   rb_null_swapchain_present_mode_set(RB_PresentModeKind present_mode){}
 internal void                   rb_null_wait_idle(void){}
 internal RB_TimelineSemaphore   rb_null_timeline_create(u64 initial_value){ return((RB_TimelineSemaphore){0}); }
 internal void                   rb_null_timeline_destroy(RB_TimelineSemaphore sema){}

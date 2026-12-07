@@ -19,9 +19,7 @@ typedef struct ThreadCtx
 internal thread_local ThreadCtx t_thread_ctx = {0};
 global u32 g_thread_id_counter;
 
-global Arena *g_backing_fallback;
-
-internal void   threadctx_init(Arena *arena, u32 arena_count, u64 arena_size);
+internal void   threadctx_init(u32 arena_count, u64 arena_size);
 internal void   threadctx_attach(struct ThreadCtx const *ctx);
 internal void   threadctx_destroy();
 internal u32    threadctx_id();

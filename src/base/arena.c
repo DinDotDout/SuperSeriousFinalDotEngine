@@ -2,84 +2,6 @@ internal Arena*
 arena__create(ArenaInitParams *params)
 {
     AssertAt(params->location, params->reserve_size > ARENA_HEADER_SIZE_B, "Arena metadata cannot fit in reserved space");
-    Arena *arena;
-    if(params->buffer){
-        arena = arena_create_from_memory(params);
-    }else if(params->parent){
-        arena = arena_create_from_arena(params);
-    }else{
-        arena = arena_create_from_os(params);
-    }
-    return arena;
-}
-
-internal Arena*
-arena_create_from_memory(ArenaInitParams *params)
-{
-    log_info_at(params->location, "Allocating arena from buffer with {}", fmt_mem_size(params->reserve_size));
-    uptr base = cast(uptr)params->buffer;
-    uptr align = ALIGN_POW2(base, ARENA_HEADER_ALIGN);
-    iptr diff = align - base;
-    u64 usable_reserved = params->reserve_size - diff;
-    if(params->sparse){
-        log_warning("Trying to create sparse non owning arena, this flag only applies to OS arenas");
-    }
-
-    // If the buffer came from a sparse parent, it is raw reserved-but-uncommitted
-    // VA space (mprotect(PROT_NONE)/PAGE_NOACCESS): we must physically commit our
-    // own initial slice and track real committed state, same as an OS-backed
-    // arena would, instead of assuming the memory is already backed.
-    b32 sparse_backing = params->parent && DOT_BITS_MATCH(params->parent->flags, ArenaFlags_Sparse);
-    u64 committed = usable_reserved; // NOTE: default assumes caller-owned memory is already backed
-    u64 page_size = params->large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
-    u64 commit_size = ALIGN_POW2(DOT_MAX(params->commit_size, page_size), page_size);
-    if(sparse_backing){
-        u64 initial_commit = DOT_MIN(commit_size, usable_reserved);
-        if(params->large_pages){
-            os_commit_large(cast(void*)align, initial_commit);
-        }else{
-            os_commit(cast(void*)align, initial_commit);
-        }
-        committed = initial_commit;
-    }
-
-    Arena *arena =              cast(Arena*)align;
-    arena->base               = cast(u8*)align,
-    arena->reserved           = usable_reserved,
-    arena->committed          = committed,
-    arena->commit_size        = commit_size,
-    arena->flags              = params->large_pages ? ArenaFlags_LargePages : 0,
-    arena->name               = params->name,
-
-    arena_reset(arena);
-    return arena;
-}
-
-internal Arena*
-arena_create_from_arena(ArenaInitParams *params)
-{
-    log_info_at(params->location, "Allocating arena from parent:");
-    arena_print_debug(params->parent);
-    if(DOT_BITS_MATCH(params->parent->flags, ArenaFlags_Sparse)){
-        // Sub-arenas carved from a sparse parent commit their own memory
-        // independently via os_commit/mprotect, which only operates at page
-        // granularity: both the start and size of each slice must land on a
-        // page boundary so siblings can never share (and fight over) a page.
-        u64 page_size = params->large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
-        params->reserve_size = ALIGN_POW2(params->reserve_size, page_size);
-        params->buffer = arena_push(params->parent, params->reserve_size, page_size, false);
-    }else{
-        params->buffer = push_array_no_zero(params->parent, u8, params->reserve_size);
-    }
-    Arena *arena = arena_create_from_memory(params);
-    return arena;
-}
-
-internal Arena*
-arena_create_from_os(ArenaInitParams *params)
-{
-    AssertAt(params->location, params->reserve_size > 0, "No reserve_size provided");
-    log_info_at(params->location, "Allocating arena from os");
     log_info_at(params->location, "Arena \"{}\": requested {}", fmt_str8(params->name), fmt_mem_size(params->reserve_size));
 
     u64 page_size = params->large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
@@ -89,13 +11,7 @@ arena_create_from_os(ArenaInitParams *params)
 
     void *memory = os_reserve(reserved);
 
-    u64 initial_commit;
-    if(params->sparse){
-        initial_commit = ALIGN_POW2(ARENA_HEADER_SIZE_B, page_size);
-    }else{
-        initial_commit = DOT_MIN(commit_size, reserved);
-    }
-
+    u64 initial_commit = DOT_MIN(commit_size, reserved);
     if(params->large_pages){
         os_commit_large(memory, initial_commit);
     }else{
@@ -105,11 +21,9 @@ arena_create_from_os(ArenaInitParams *params)
     *arena = (Arena){
         .base               = memory,
         .reserved           = reserved,
-        .committed          = params->sparse ? reserved : initial_commit, // Force max commited to prevent this allocating space
+        .committed          = initial_commit,
         .commit_size        = commit_size,
-        .flags              = ArenaFlags_OwnsMemory
-                             | (params->large_pages ? ArenaFlags_LargePages : 0)
-                             | (params->sparse ? ArenaFlags_Sparse : 0),
+        .flags              = params->large_pages ? ArenaFlags_LargePages : 0,
         .name               = params->name,
     };
     arena_reset(arena);
@@ -148,14 +62,7 @@ arena__destroy(Arena *arena, SourceLocation location)
     arena->used                 = 0;
     arena->reserved             = 0;
     arena->commit_size          = 0;
-    if(!DOT_BITS_MATCH(arena->flags, ArenaFlags_OwnsMemory)){
-        log_warning_at(location,
-            "Trying to free sub-arena '{}'! This arena does not own the memory!",
-            fmt_str8(arena->name)
-        );
-        return;
-    }
-    log_info("Arena \"{}\": freed {}", fmt_str8(arena->name), fmt_mem_size(arena->reserved));
+    log_info_at(location, "Arena \"{}\": freed {}", fmt_str8(arena->name), fmt_mem_size(reserved));
     os_release(base, reserved);
 }
 
@@ -178,9 +85,6 @@ arena__push(Arena *arena, u64 alloc_size, u64 alignment, b32 should_zero, Source
     usize required_padded = aligned_address - current_address + alloc_size;
     arena->used += required_padded;
 
-    // NOTE: sparse arenas force committed == reserved so the grow-on-demand
-    // path below never runs for them; without this check they'd have no
-    // guard at all against handing out a pointer past the reserved region.
     if(DOT_UNLIKELY(arena->used > arena->reserved)){
         arena_print_debug(arena);
         arena->used -= required_padded;
@@ -188,8 +92,7 @@ arena__push(Arena *arena, u64 alloc_size, u64 alignment, b32 should_zero, Source
     }
 
     b32 need_more_pages = arena->used > arena->committed;
-    b32 is_sparse = DOT_BITS_MATCH(arena->flags, ArenaFlags_Sparse);
-    if(need_more_pages && !is_sparse){
+    if(need_more_pages){
         i64 needed_memory = arena->used - arena->committed;
 
         b32 large_pages = DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages);
@@ -213,7 +116,7 @@ arena__push(Arena *arena, u64 alloc_size, u64 alignment, b32 should_zero, Source
     ASAN_UNPOISON(mem_offset, required_padded);
 
     // New pages are zeroed out + we could incurr writting into non mapped regions
-    if(should_zero && !is_sparse){
+    if(should_zero){
         MEMORY_ZERO(mem_offset, required_padded);
     }
     return mem_offset;
@@ -244,24 +147,22 @@ arena_to_string(Arena *arena)
     b32 large_pages = DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages);
     const u64 page_size = large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
 
-    b32 sparse = DOT_BITS_MATCH(arena->flags, ArenaFlags_Sparse);
     const u64 committed_pages = arena->committed / page_size;
     const u64 reserved_pages  = arena->reserved / page_size;
     String8 name        = arena->name.size > 0 ? arena->name : str8("<unnamed>");
-    String8 sparse_note = sparse ? str8(" [sparse: not actually backed]") : str8();
     String8 page_kind   = large_pages ? str8("large pages") : str8("regular pages");
     str = str8_fmt(arena,
         "Arena '{}'\n"
         "  Base:              {}\n"
         "  Used:              {}\n"
-        "  Committed:         {} ({} pages){}\n"
+        "  Committed:         {} ({} pages)\n"
         "  Reserved:          {} ({} pages)\n"
         "  Page size:         {} ({})\n"
         "  Commit size:       {}\n",
         fmt_str8(name),
         fmt_ptr(arena->base),
         fmt_mem_size(arena->used),
-        fmt_mem_size(arena->committed), fmt_uint(committed_pages), fmt_str8(sparse_note),
+        fmt_mem_size(arena->committed), fmt_uint(committed_pages),
         fmt_mem_size(arena->reserved), fmt_uint(reserved_pages),
         fmt_mem_size(page_size), fmt_str8(page_kind),
         fmt_mem_size(arena->commit_size)
@@ -280,16 +181,14 @@ arena_print_debug(Arena *arena)
     b32 large_pages = DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages);
     const u64 page_size = large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
 
-    b32 sparse = DOT_BITS_MATCH(arena->flags, ArenaFlags_Sparse);
     const u64 committed_pages = arena->committed / page_size;
     const u64 reserved_pages  = arena->reserved / page_size;
     String8 name        = arena->name.size > 0 ? arena->name : str8("<unnamed>");
-    String8 sparse_note = sparse ? str8(" [sparse: not actually backed]") : str8();
     String8 page_kind   = large_pages ? str8("large pages") : str8("regular pages");
     log_info("Arena '{}'", fmt_str8(name));
     log_info("  Base:              {}", fmt_ptr(arena->base));
     log_info("  Used:              {}", fmt_mem_size(arena->used));
-    log_info("  Committed:         {} ({} pages){}", fmt_mem_size(arena->committed), fmt_uint(committed_pages), fmt_str8(sparse_note));
+    log_info("  Committed:         {} ({} pages)", fmt_mem_size(arena->committed), fmt_uint(committed_pages));
     log_info("  Reserved:          {} ({} pages)", fmt_mem_size(arena->reserved), fmt_uint(reserved_pages));
     log_info("  Page size:         {} ({})", fmt_mem_size(page_size), fmt_str8(page_kind));
     log_info("  Commit size:       {}", fmt_mem_size(arena->commit_size));
@@ -399,47 +298,6 @@ test_large_pages_fn(void)
 }
 
 internal inline DOT_TestResults
-test_sparse_fn(void)
-{
-    DOT_TestResults test = {0};
-
-    Arena *root = arena_create(.reserve_size = DOT_MB(64), .sparse = true);
-
-    DOT_TEST_CHECK(test, "Sparse root created", root != NULL);
-    DOT_TEST_CHECK(test, "Sparse flag set", DOT_BITS_MATCH(root->flags, ArenaFlags_Sparse));
-    DOT_TEST_CHECK(test, "Sparse committed forced to reserved", root->committed == root->reserved);
-
-    Arena *child_a = arena_create(.parent = root, .reserve_size = DOT_MB(16), .commit_size = DOT_KB(64));
-    Arena *child_b = arena_create(.parent = root, .reserve_size = DOT_MB(16), .commit_size = DOT_KB(64));
-
-    DOT_TEST_CHECK(test, "Child A created", child_a != NULL);
-    DOT_TEST_CHECK(test, "Child B created", child_b != NULL);
-    DOT_TEST_CHECK(test, "Child A not itself sparse", !DOT_BITS_MATCH(child_a->flags, ArenaFlags_Sparse));
-    DOT_TEST_CHECK(test, "Child A committed tracks real memory", child_a->committed < child_a->reserved);
-    DOT_TEST_CHECK(test, "Child A committed at least commit_size", child_a->committed >= DOT_KB(64));
-
-    u8 *p = push_array(child_a, u8, DOT_MB(1));
-    DOT_TEST_CHECK(test, "Child A push succeeded", p != NULL);
-    if(p){
-        p[0] = 0xAB;
-        p[DOT_MB(1) - 1] = 0xCD;
-        DOT_TEST_CHECK(test, "Child A memory is actually writable", p[0] == 0xAB && p[DOT_MB(1) - 1] == 0xCD);
-    }
-    DOT_TEST_CHECK(test, "Child A grew its own commit", child_a->committed >= child_a->used);
-
-    u8 *q = push_array(child_b, u8, 64);
-    DOT_TEST_CHECK(test, "Child B push independent of A", q != NULL);
-    if(q){
-        q[0] = 0xEF;
-        DOT_TEST_CHECK(test, "Child B memory is actually writable", q[0] == 0xEF);
-    }
-    DOT_TEST_CHECK(test, "Siblings didn't overlap", (void*)p != (void*)q);
-
-    arena_destroy(root);
-    return test;
-}
-
-internal inline DOT_TestResults
 test_padding_behavior_fn(void)
 {
     DOT_TestResults test = {0};
@@ -536,7 +394,6 @@ DOT_TEST_SUITE(arena_tests)
     // DOT_MERGE_TEST_RESULTS(test, test_out_of_bounds_fn());
     DOT_MERGE_TEST_RESULTS(test, test_reset_fn());
     DOT_MERGE_TEST_RESULTS(test, test_large_pages_fn());
-    DOT_MERGE_TEST_RESULTS(test, test_sparse_fn());
     DOT_MERGE_TEST_RESULTS(test, test_padding_behavior_fn());
     // test_page_fault_progression(); // This one is just informative
     return test;

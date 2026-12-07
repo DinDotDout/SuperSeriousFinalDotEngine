@@ -46,7 +46,7 @@
 typedef struct DOT_Engine
 {
     String8 engine_name;
-    RN_RenderCtx renderer;
+    RN_RenderCtx *renderer;
     DOT_RenderModules render_modules;
     DOT_Scene scene;
     DOT_Window window;

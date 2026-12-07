@@ -26,7 +26,7 @@ DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_frame_overlap, 3);
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_swapchain_format, RB_FormatKind_Rgba8_Srgb);
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_depth_stencil_format, RB_FormatKind_D32_Float);
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_output_color_format, RB_FormatKind_Rg11b10_Float);
-DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_present_mode, RB_PresentModeKind_Mailbox);
+DOT_SETTING(u32,"RenderDevice", rn_g_present_mode, RB_PresentModeKind_Mailbox);
 
 DOT_BOOT_SETTING(u32,"ShaderCache", rn_g_shader_cache_bucket_count, 64);
 DOT_SETTING(u32,"Shader", rn_g_shader_optimization_level, DOT_DEBUG ? RN_ShaderOptimizationLevel_None : RN_ShaderOptimizationLevel_Default);
@@ -67,16 +67,16 @@ rn_renderdoc_attached(void)
 #endif
 }
 
-internal void
-rn_init(Arena *arena, RN_RenderCtx *renderer, OS_NativeWindow native_window)
+internal RN_RenderCtx *
+rn_create(OS_NativeWindow native_window)
 {
-    renderer->permanent_arena = arena_create(
-        .parent       = arena,
+    Arena *permanent_arena = arena_create(
         .reserve_size = rn_gpermanent_memory_size_b,
         .name         = str8("Application render permanent"));
 
+    RN_RenderCtx *renderer    = push_struct(permanent_arena, RN_RenderCtx);
+    renderer->permanent_arena = permanent_arena;
     renderer->transient_arena = arena_create(
-        .parent       = arena,
         .reserve_size = rn_gtransient_memory_size_b,
         .name         = str8("Application renderer transient"));
 
@@ -94,8 +94,8 @@ rn_init(Arena *arena, RN_RenderCtx *renderer, OS_NativeWindow native_window)
     for(u8 i = 0; i < renderer->frame_slot_count; ++i){
         renderer->frame_slots[i].slot_index = i;
         renderer->frame_slots[i].temp_arena = arena_create(
-            .parent       = renderer->permanent_arena,
-            .reserve_size = rn_g_frame_arena_size_b);
+            .reserve_size = rn_g_frame_arena_size_b,
+            .name         = str8("Renderer frame slot"));
     }
 
     RB_DeviceDesc device_desc = {
@@ -114,7 +114,7 @@ rn_init(Arena *arena, RN_RenderCtx *renderer, OS_NativeWindow native_window)
             .sampler_binding = RN_BINDLESS_SAMPLER_BINDING,
         },
     };
-    rb_begin(cast(RB_BackendKind) rn_g_device_kind, renderer->permanent_arena, native_window, &device_desc);
+    renderer->device = rb_device_create(cast(RB_BackendKind) rn_g_device_kind, native_window, &device_desc);
 
     RB_DeviceInfo device_info = rb_device_info();
     log_info("Render device: {} ({})", fmt_str8(device_info.name), fmt_cstr(device_info.is_integrated_gpu ? "integrated" : "discrete"));
@@ -181,10 +181,11 @@ rn_init(Arena *arena, RN_RenderCtx *renderer, OS_NativeWindow native_window)
     Assert(RB_HANDLE_VALID(null_texture), "Could not create the null texture");
     rb_texture_descriptor_write(texture_descriptor_slots->texture_heap, RN_NULL_TEXTURE_SLOT, null_texture, RB_TextureDescriptorKind_Sampled);
     renderer->null_texture = (RN_Texture){ .handle = null_texture, .slot = RN_NULL_TEXTURE_SLOT, .heap_allocation = null_texture_heap_allocation };
+    return(renderer);
 }
 
 internal void
-rn_shutdown(RN_RenderCtx *renderer)
+rn_destroy(RN_RenderCtx *renderer)
 {
     rb_wait_idle();
     rn_frame_targets_destroy(renderer);
@@ -212,7 +213,13 @@ rn_shutdown(RN_RenderCtx *renderer)
     mutex_release(renderer->resources.mutex);
     rb_timeline_destroy(renderer->standalone_submit_timeline);
     rb_timeline_destroy(renderer->frame_timeline);
-    rb_end();
+    rb_device_destroy(renderer->device);
+
+    for EACH_INDEX(i, renderer->frame_slot_count){
+        arena_destroy(renderer->frame_slots[i].temp_arena);
+    }
+    arena_destroy(renderer->transient_arena);
+    arena_destroy(renderer->permanent_arena);
 }
 
 void
@@ -1039,6 +1046,7 @@ rn_frame_begin(RN_RenderCtx *renderer, i32x2 swapchain_extent)
     };
     rb_descriptor_heaps_set(cmd, renderer->resources.texture_descriptor_slots.texture_heap, renderer->sampler_descriptor_slots.sampler_heap);
     rb_swapchain_extent_set(swapchain_extent);
+    rb_swapchain_present_mode_set(cast(RB_PresentModeKind) rn_g_present_mode);
 
     RB_SwapchainFrame frame = rb_swapchain_frame_acquire(cmd);
     renderer->frame_render_targets.swapchain_view = frame.view;

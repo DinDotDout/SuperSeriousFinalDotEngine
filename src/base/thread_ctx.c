@@ -1,23 +1,25 @@
 internal void
-threadctx_init_arenas(Arena *arena, u32 arena_count, u64 arena_size)
+threadctx_init_arenas(u32 arena_count, u64 arena_size)
 {
-    Assert(t_thread_ctx.temp_arenas == NULL && t_thread_ctx.temp_arenas == 0, "Thread {} ctx was already initialized", fmt_uint(t_thread_ctx.thread_id));
-    u64 per_arena_memory = arena_size;
-    t_thread_ctx.temp_arena_count = arena_count;
-    t_thread_ctx.temp_arenas = push_array(arena, Arena*, arena_count);
-    for(u8 i = 0; i < t_thread_ctx.temp_arena_count; ++i){
-        t_thread_ctx.temp_arenas[i] = arena_create(
-            .parent       = arena,
-            .reserve_size = per_arena_memory,
-            .name         = str8_fmt(arena, "Thread SubArena {}", fmt_uint(i)),
-        );
+    Assert(t_thread_ctx.temp_arenas == NULL, "Thread {} ctx was already initialized", fmt_uint(t_thread_ctx.thread_id));
+    Assert(arena_count > 0, "A thread ctx needs at least one temp arena");
+    Arena **temp_arenas = NULL;
+    for(u32 i = 0; i < arena_count; ++i){
+        Arena *temp_arena = arena_create(.reserve_size = arena_size);
+        temp_arena->name  = str8_fmt(temp_arena, "Thread temp arena {}", fmt_uint(i));
+        if(i == 0){
+            temp_arenas = push_array(temp_arena, Arena*, arena_count);
+        }
+        temp_arenas[i] = temp_arena;
     }
+    t_thread_ctx.temp_arena_count = arena_count;
+    t_thread_ctx.temp_arenas      = temp_arenas;
 }
 
 internal void
-threadctx_init(Arena *arena, u32 arena_count, u64 arena_size)
+threadctx_init(u32 arena_count, u64 arena_size)
 {
-    threadctx_init_arenas(arena, arena_count, arena_size);
+    threadctx_init_arenas(arena_count, arena_size);
     t_thread_ctx.thread_id = ins_atomic_u32_add_eval(&g_thread_id_counter, 1);
 }
 
@@ -31,12 +33,13 @@ threadctx_attach(struct ThreadCtx const *ctx)
 internal void
 threadctx_shutdown()
 {
-    for(u8 i = 0; i < t_thread_ctx.temp_arena_count; ++i){
-        arena_print_debug(t_thread_ctx.temp_arenas[i]);
+    Arena **temp_arenas = t_thread_ctx.temp_arenas;
+    for(u32 i = t_thread_ctx.temp_arena_count; i > 0; --i){
+        arena_print_debug(temp_arenas[i - 1]);
+        arena_destroy(temp_arenas[i - 1]);
     }
-    if(g_backing_fallback){
-        arena_destroy(g_backing_fallback);
-    }
+    t_thread_ctx.temp_arenas      = NULL;
+    t_thread_ctx.temp_arena_count = 0;
 }
 
 internal u32
@@ -58,8 +61,7 @@ scratch_begin(u32 avoid_count, Arena *avoid_arenas[])
 {
     b32 thread_ctx_uninitialized = !t_thread_ctx.temp_arenas || t_thread_ctx.temp_arena_count == 0;
     if(thread_ctx_uninitialized){
-        g_backing_fallback = arena_create(.reserve_size = THREAD_CTX_DEFAULT_ARENA_COUNT * THREAD_CTX_FALLBACK_ARENA_SIZE + DOT_MB(1), .name = str8("Thread ctx fallback"));
-        threadctx_init_arenas(g_backing_fallback, THREAD_CTX_DEFAULT_ARENA_COUNT, THREAD_CTX_FALLBACK_ARENA_SIZE);
+        threadctx_init_arenas(THREAD_CTX_DEFAULT_ARENA_COUNT, THREAD_CTX_FALLBACK_ARENA_SIZE);
         Assert(t_thread_ctx.temp_arenas && t_thread_ctx.temp_arena_count > 0, "Thread context not initialized");
     }
 

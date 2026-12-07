@@ -693,11 +693,11 @@ typedef void RB_DebugMessageFn(RB_DebugMessage *msg, void *user_data);
 /// RB_PROCEDURES
 
 #define RB_ProcedureXList \
-X(init,                             void,                   (Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc))\
-X(end,                              void,                   (void))\
+X(device_destroy,                   void,                   (RB_Device device))\
 X(device_info,                      RB_DeviceInfo,          (void))\
 X(swapchain_extent,                 i32x2,                  (void))\
 X(swapchain_extent_set,             void,                   (i32x2 extent))\
+X(swapchain_present_mode_set,       void,                   (RB_PresentModeKind present_mode))\
 X(wait_idle,                        void,                   (void))\
 X(timeline_create,                  RB_TimelineSemaphore,   (u64 initial_value))\
 X(timeline_destroy,                 void,                   (RB_TimelineSemaphore sema))\
@@ -754,10 +754,11 @@ X(submit,                           void,                   (RB_SubmitDesc *desc
 X(submit_and_present,               void,                   (RB_SubmitDesc *desc))\
 
 
-// Points every rb_<name> at the chosen backend, then runs its init. Asserts if kind's backend
-// isn't compiled in (RB_BACKEND_*). With RB_BACKEND_SINGLE, rb_<name> are const pointers fixed
-// to the one backend (direct calls once optimized), so kind must be that backend: no Null switch
-internal void rb_begin(RB_BackendKind kind, Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc);
+// Points every rb_<name> at the chosen backend, then creates its device. The backend allocates
+// its own memory and rb_device_destroy frees it. Asserts if kind's backend isn't compiled in
+// (RB_BACKEND_*). With RB_BACKEND_SINGLE, rb_<name> are const pointers fixed to the one backend
+// (direct calls once optimized), so kind must be that backend: no Null switch
+internal RB_Device rb_device_create(RB_BackendKind kind, OS_NativeWindow window, RB_DeviceDesc const *desc);
 
 internal RB_TextureFormatInfo   rb_texture_format_info_from_format(RB_FormatKind fmt);
 internal RB_FormatKind          rb_texture_format_from_info(RB_TextureFormatInfo info);

@@ -1896,8 +1896,7 @@ rb_vk_swapchain_create(void)
         swapchain_create_info.imageColorSpace  = details.best_surface_format.colorSpace;
         swapchain_create_info.imageExtent      = details.surface_extent;
         swapchain_create_info.preTransform     = details.current_transform;
-        swapchain_create_info.presentMode      = details.best_present_mode;
-        swapchain_create_info.clipped          = VK_TRUE;
+        swapchain_create_info.presentMode      = details.best_present_mode;        swapchain_create_info.clipped          = VK_TRUE;
         swapchain_create_info.imageArrayLayers = 1;
         swapchain_create_info.imageUsage       = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         swapchain_create_info.compositeAlpha   = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
@@ -2062,12 +2061,22 @@ rb_vk_swapchain_extent_set(i32x2 extent)
 }
 
 internal void
-rb_vk_init(Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc)
+rb_vk_swapchain_present_mode_set(RB_PresentModeKind present_mode)
+{
+    b32 present_mode_changed = rb_vk_g_ctx->desc.present_mode != present_mode;
+    if(present_mode_changed){
+        rb_vk_g_ctx->desc.present_mode           = present_mode;
+        rb_vk_g_ctx->swapchain.recreate_required = true;
+    }
+}
+
+internal RB_Device
+rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc const *desc)
 {
     Scratch s = scratch_begin(0,0);
     Arena *backend_arena = arena_create(
-        .parent = arena,
-        .reserve_size = desc->permanent_memory_size);
+        .reserve_size = desc->permanent_memory_size,
+        .name         = str8("Vk permanent"));
 
     rb_vk_g_ctx = push_struct(backend_arena, RB_VK_BackendCtx);
     rb_vk_g_ctx->permanent_arena = backend_arena;
@@ -2083,11 +2092,9 @@ rb_vk_init(Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc)
             fmt_uint(desc->bindless_layout.texture_set), fmt_uint(desc->bindless_layout.sampler_set));
     }
     rb_vk_g_ctx->transient_arena = arena_create(
-        .parent = arena,
-        .reserve_size = desc->transient_memory_size,);
-    // (jd) This is all super messy and error prone. Cleanup
-    Arena *ctx_arena = rb_vk_g_ctx->permanent_arena;
-    rb_vk_g_ctx->swapchain_arena = arena_create(.parent = ctx_arena, .reserve_size = DOT_KB(16), .name = str8("Vk Swapchain"));
+        .reserve_size = desc->transient_memory_size,
+        .name         = str8("Vk transient"));
+    rb_vk_g_ctx->swapchain_arena = arena_create(.reserve_size = DOT_KB(16), .name = str8("Vk Swapchain"));
 
     volkInitialize();
     // rb_vk_g_ctx->vk_allocator = VkAllocatorParams(ctx_arena);
@@ -2164,7 +2171,7 @@ rb_vk_init(Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc)
     {
         RB_VK_Device *device = &rb_vk_g_ctx->device;
         *device = rb_vk_pick_best_device(&rb_vk_g_config, rb_vk_g_ctx->instance, rb_vk_g_ctx->surface);
-        device->device_properties = push_struct(arena, VkPhysicalDeviceProperties);
+        device->device_properties = push_struct(backend_arena, VkPhysicalDeviceProperties);
 
         vkGetPhysicalDeviceProperties(device->vk_gpu, device->device_properties);
         log_info("Vulkan version: {}.{}.{}",
@@ -2332,7 +2339,7 @@ rb_vk_init(Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc)
         VkDevice device = rb_vk_g_ctx->device.vk_device;
         {
             rb_vk_g_ctx->present_context_count = desc->frame_overlap;
-            rb_vk_g_ctx->present_contexts      = push_array(ctx_arena, RB_VK_PresentContext, rb_vk_g_ctx->present_context_count);
+            rb_vk_g_ctx->present_contexts      = push_array(backend_arena, RB_VK_PresentContext, rb_vk_g_ctx->present_context_count);
             for(u32 i = 0; i < rb_vk_g_ctx->present_context_count; ++i){
                 RB_VK_PresentContext *context = &rb_vk_g_ctx->present_contexts[i];
                 RB_VK_CHECK(vkCreateFence(device,
@@ -2359,6 +2366,8 @@ rb_vk_init(Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc)
     }
 
     scratch_end(s);
+    RB_Device device = RB_HANDLE_PACK(RB_Device, rb_vk_g_ctx);
+    return(device);
 }
 
 internal RB_DeviceInfo
@@ -3325,8 +3334,10 @@ rb_vk_submit_and_present(RB_SubmitDesc *desc)
 }
 
 internal void
-rb_vk_end()
+rb_vk_device_destroy(RB_Device device_handle)
 {
+    RB_VK_BackendCtx *ctx = RB_HANDLE_UNPACK(RB_VK_BackendCtx*, device_handle);
+    Assert(ctx == rb_vk_g_ctx, "Destroying a device that isn't the live one");
     VkDevice device = rb_vk_g_ctx->device.vk_device;
 
     vkDeviceWaitIdle(device);
@@ -3354,6 +3365,11 @@ rb_vk_end()
     }
     vkDestroyInstance(rb_vk_g_ctx->instance, NULL);
     mutex_release(rb_vk_g_ctx->texture_mutex);
+
+    arena_destroy(ctx->swapchain_arena);
+    arena_destroy(ctx->transient_arena);
+    rb_vk_g_ctx = NULL;
+    arena_destroy(ctx->permanent_arena);
 }
 
 internal SizeAlign

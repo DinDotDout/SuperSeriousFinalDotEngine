@@ -2,18 +2,11 @@
 #define ARENA_H
 
 // --- ARENA ----
-// Bump style allocator that allows specifying how much memory we want to
-// physically back it instead of allowing regular OS lazy page mapping. We can
-// specify initial commit size as well as how often subsequent ones will force
-// prefaulting again. Optionally, on LINUX we may use huge pages through THP
-//
-// A "sparse" arena (ArenaFlags_Sparse) reserves a large chunk of virtual
-// address space (eg 64GB) but never commits any of it itself: its committed
-// field is forced to equal reserved right away, so arena_push's grow-on-demand
-// path is never triggered on it. It exists only to be carved up: sub-arenas
-// created with .parent pointing at it (eg 8GB each) get their own slice of
-// that VA range and are the ones that actually commit pages, independently,
-// as they are used.
+// Bump style allocator over its own OS reservation. We can specify the initial
+// commit size as well as how often subsequent ones will force prefaulting
+// again. Optionally, on LINUX we may use huge pages through THP. Every arena
+// owns its memory: a system creates the arenas it needs, puts its own state at
+// the start and destroys them when it dies
 
 #ifndef ARENA_DEFAULT_RESERVE_SIZE
 #   define ARENA_DEFAULT_RESERVE_SIZE DOT_MB(64)
@@ -32,25 +25,8 @@ enum
 
 typedef enum ArenaFlags
 {
-    ArenaFlags_OwnsMemory = DOT_BIT(0),
-    ArenaFlags_LargePages = DOT_BIT(1),
-    ArenaFlags_Sparse     = DOT_BIT(2), // Reserve-only: committed is forced to reserved so it never self-commits; meant to be carved into sub-arenas
-    // ArenaFlags_ChainArena = DOT_BIT(3),
+    ArenaFlags_LargePages = DOT_BIT(0),
 }ArenaFlags;
-
-typedef struct ArenaDebugScope ArenaDebugScope;
-struct ArenaDebugScope
-{
-    Arena *this;
-    ArenaDebugScope *next_sibling;
-    ArenaDebugScope *last_child;
-};
-
-global ArenaDebugScope g_arena_debug_scope_root = {
-    .this = NULL,
-    .next_sibling = &g_arena_debug_scope_root,
-    .last_child   = &g_arena_debug_scope_root,
-};
 
 struct Arena
 {
@@ -71,33 +47,18 @@ StaticAssert(sizeof(Arena) <= ARENA_HEADER_SIZE_B, "Arena header should fit in A
 
 typedef struct ArenaInitParams
 {
-    // These 2 will be used to alloc from if not empty, otherwise we will make a new os alloc
-    Arena *parent;
-    u8 *buffer;
-
     u64 reserve_size; // Virt reserved memory
     u64 commit_size; // Initial commit and the step every later commit grows by
     bool large_pages;
 
-    // If true, this arena only reserves virtual memory (committed is forced
-    // to reserved so arena_push never grows it). Intended to be a single big
-    // VA-space source (eg 64GB) that sub-arenas carve fixed-size ranges out
-    // of via .parent; each sub-arena then commits its own memory on demand
-    // as it is used, independently of its siblings.
-    bool sparse;
-
     String8 name;
- 
+
     // Debug
     SourceLocationField(location)
 }ArenaInitParams;
 
 internal Arena *arena__create(ArenaInitParams *);
 internal void   arena__destroy(Arena *arena, SourceLocation location);
-
-internal Arena  *arena_create_from_memory(ArenaInitParams *);
-internal Arena  *arena_create_from_arena(ArenaInitParams *);
-internal Arena  *arena_create_from_os(ArenaInitParams *);
 
 internal void  *arena__push(Arena *arena, u64 alloc_size, u64 alignment, b32 should_zero, SourceLocation location);
 internal void  *arena__push_copy(Arena *arena, void const *data, u64 size, u64 alignment, SourceLocation location);
@@ -113,8 +74,7 @@ internal String8    arena_to_string(Arena *arena);
 #define arena_create(...) arena__create( \
     &(ArenaInitParams){ \
         .reserve_size       = ARENA_DEFAULT_RESERVE_SIZE,\
-        .parent             = NULL, \
-        .commit_size        = ARENA_DEFAULT_COMMIT_SIZE, \
+        .commit_size       = ARENA_DEFAULT_COMMIT_SIZE, \
         .large_pages        = false, \
         .name               = DOT_FILE_LINE, \
         SourceLocationInit(location) \

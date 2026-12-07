@@ -209,7 +209,7 @@ typedef struct RN_Resources
 
     RB_DeleteQueue delete_queue;
 
-    // Created through rn_ and not destroyed yet, rn_shutdown destroys what is left
+    // Created through rn_ and not destroyed yet, rn_destroy destroys what is left
     RN_LiveHandles live_textures;
     RN_LiveHandles live_render_views;
 
@@ -265,6 +265,8 @@ typedef struct RN_RenderCtx
     Arena *permanent_arena;
     Arena *transient_arena;
 
+    RB_Device device;
+
     b8            has_descriptor_heap; // otherwise shaders use the mutable descriptor set path
     RB_FormatKind format_presets[RN_FormatKind_PresetCount];
 
@@ -304,8 +306,9 @@ typedef struct RN_RenderCtx
 /// RN_RENDERER
 
 internal b32  rn_renderdoc_attached(void);
-internal void rn_init(Arena *arena, RN_RenderCtx *renderer, OS_NativeWindow native_window);
-internal void rn_shutdown(RN_RenderCtx *renderer);
+// The renderer lives at the start of its own permanent arena, rn_destroy frees all of it
+internal RN_RenderCtx *rn_create(OS_NativeWindow native_window);
+internal void          rn_destroy(RN_RenderCtx *renderer);
 internal void rn_frame_begin(RN_RenderCtx *renderer, i32x2 swapchain_extent);
 internal void rn_frame_end(RN_RenderCtx *renderer);
 

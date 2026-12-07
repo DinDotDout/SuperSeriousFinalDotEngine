@@ -59,8 +59,8 @@ rb_debug_message_emit(RB_DebugMessage *msg)
     rb_g_debug_message_fn(msg, rb_g_debug_message_user_data);
 }
 
-internal void
-rb_begin(RB_BackendKind kind, Arena *arena, OS_NativeWindow window, RB_DeviceDesc const *desc)
+internal RB_Device
+rb_device_create(RB_BackendKind kind, OS_NativeWindow window, RB_DeviceDesc const *desc)
 {
     Assert(window.kind < OS_WindowSystemKind_Count);
     Assert(kind == RB_BackendKind_Null || os_window_system_is_native(window.kind), "Window system {} is not native to this OS", fmt_str8(os_window_system_name(window.kind)));
@@ -90,10 +90,24 @@ rb_begin(RB_BackendKind kind, Arena *arena, OS_NativeWindow window, RB_DeviceDes
         #undef X
     }break;
 #endif
-    default: FatalError("Device kind {} is not compiled in (see RB_BACKEND_*)", fmt_int(kind)); return;
+    default: FatalError("Device kind {} is not compiled in (see RB_BACKEND_*)", fmt_int(kind)); return((RB_Device){0});
     }partial_switch_end;
 #endif
-    rb_init(arena, window, desc);
+
+    RB_Device device = {0};
+    partial_switch_begin(kind){
+#if !DOT_ENABLED(RB_BACKEND_SINGLE)
+    case RB_BackendKind_Null: device = rb_null_device_create(window, desc); break;
+#endif
+#if DOT_ENABLED(RB_BACKEND_VK)
+    case RB_BackendKind_Vk:   device = rb_vk_device_create(window, desc);   break;
+#endif
+#if DOT_ENABLED(RB_BACKEND_DX12)
+    case RB_BackendKind_Dx12: device = rb_dx12_device_create(window, desc); break;
+#endif
+    default: break;
+    }partial_switch_end;
+    return(device);
 }
 
 internal RB_TextureFormatInfo
