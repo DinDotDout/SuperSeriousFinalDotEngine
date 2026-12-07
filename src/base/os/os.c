@@ -51,7 +51,7 @@ internal OS_StacktraceEntry *os_stacktrace_frame_push_entry(OS_StacktraceFrame *
 internal void
 os_set_working_directory_to_project_root(void)
 {
-    TempArena temp = temp_arena_start(os_ctx.arena);
+    TempArena temp = temp_arena_start(g_base->os->arena);
 
     String8 exe_path    = os_executable_path(temp.arena);
     String8 exe_folder  = str8_chop_last_slash(exe_path);
@@ -72,7 +72,7 @@ cleanup:
 internal void
 os_init(void)
 {
-    os_ctx.arena = arena_create(.name = str8("OS"));
+    g_base->os = os_ctx_create();
 #if DOT_DEBUG
 #   if DOT_USE_HANDLERS
     os_install_handlers();

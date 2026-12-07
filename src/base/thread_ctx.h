@@ -14,13 +14,18 @@ typedef struct ThreadCtx
 
     u32 temp_arena_count;
     Arena **temp_arenas;
+
+    i32 log_nesting_depth;
 }ThreadCtx;
 
-internal thread_local ThreadCtx t_thread_ctx = {0};
-global u32 g_thread_id_counter;
+// Only the image that ran base_init uses its storage. Every image caches a pointer to it per
+// thread, resolved through BaseState.thread_ctx_get on first use
+internal thread_local ThreadCtx  t_thread_ctx_storage;
+internal thread_local ThreadCtx *t_thread_ctx;
 
+internal ThreadCtx *threadctx_storage_get(void);
+internal ThreadCtx *threadctx_current(void);
 internal void   threadctx_init(u32 arena_count, u64 arena_size);
-internal void   threadctx_attach(struct ThreadCtx const *ctx);
 internal void   threadctx_destroy();
 internal u32    threadctx_id();
 internal u32    threadctx_count();

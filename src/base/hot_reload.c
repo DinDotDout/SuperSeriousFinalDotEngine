@@ -41,7 +41,7 @@ hot_reload_load(Arena *arena, HotReloadModule *module)
 
     HotReloadEntryFn *entry = NULL;
     if(attach){
-        attach(&module->host);
+        attach(g_base);
         entry = cast(HotReloadEntryFn*)os_library_symbol(library, module->entry_point_fn);
     }
 
@@ -69,11 +69,7 @@ hot_reload_open(Arena *arena, HotReloadModule *module, String8 file_name, String
 
     module->path = str8_fmt(arena, "{}/{}", fmt_str8(str8_chop_last_slash(exe_path)), fmt_str8(file_name));
     module->entry_point_fn = str8_copy(arena, entry_point_fn);
-    module->api        = api;
-    module->host       = (HotReloadHost){
-        .thread_ctx        = &t_thread_ctx,
-        .exit_point_target = exit_point_target(),
-    };
+    module->api            = api;
 
     scratch_end(s);
     b32 loaded = hot_reload_load(arena, module);
@@ -94,10 +90,9 @@ hot_reload_poll(Arena *arena, HotReloadModule *module)
 
 #if DOT_HOT_RELOAD_MODULE
 HOT_RELOAD_MODULE_EXPORT void
-hot_reload_module_attach(HotReloadHost const *host)
+hot_reload_module_attach(BaseState *base_state)
 {
-    threadctx_attach(host->thread_ctx);
-    exit_point_set_target(host->exit_point_target);
+    g_base = base_state;
     Arena *rfl_arena = arena_create(.name = str8("Hot reload module reflection"));
     rfl_init(rfl_arena);
 }

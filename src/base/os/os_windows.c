@@ -31,12 +31,21 @@ typedef struct OS_Ctx
     b8      stacktrace_symbols_initialized;
 }OS_Ctx;
 
-global OS_Ctx os_ctx = { .lock = SRWLOCK_INIT, .stacktrace_lock = SRWLOCK_INIT };
-
 ////////////////////////////////////////////////////////////////
 //
 // Setup
 //
+internal OS_Ctx *
+os_ctx_create(void)
+{
+    Arena  *arena  = arena_create(.name = str8("OS"));
+    OS_Ctx *os_ctx = push_struct(arena, OS_Ctx);
+    os_ctx->arena  = arena;
+    InitializeSRWLock(&os_ctx->lock);
+    InitializeSRWLock(&os_ctx->stacktrace_lock);
+    return(os_ctx);
+}
+
 internal LONG WINAPI
 os_exception_handler(EXCEPTION_POINTERS *exception_info)
 {
@@ -118,12 +127,12 @@ os_stacktrace_capture(void **frames, u32 capacity)
 internal void
 os_symbolizer_begin(OS_Symbolizer *symbolizer)
 {
-    AcquireSRWLockExclusive(&os_ctx.stacktrace_lock);
+    AcquireSRWLockExclusive(&g_base->os->stacktrace_lock);
     symbolizer->process = GetCurrentProcess();
-    if(!os_ctx.stacktrace_symbols_initialized){
+    if(!g_base->os->stacktrace_symbols_initialized){
         SymSetOptions(SymGetOptions() | SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
         SymInitialize(symbolizer->process, NULL, TRUE);
-        os_ctx.stacktrace_symbols_initialized = true;
+        g_base->os->stacktrace_symbols_initialized = true;
     }else{
         SymRefreshModuleList(symbolizer->process);
     }
@@ -187,7 +196,7 @@ internal void
 os_symbolizer_end(OS_Symbolizer *symbolizer)
 {
     DOT_UNUSED(symbolizer);
-    ReleaseSRWLockExclusive(&os_ctx.stacktrace_lock);
+    ReleaseSRWLockExclusive(&g_base->os->stacktrace_lock);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -461,14 +470,14 @@ os_library_is_loaded(String8 name)
 internal Mutex
 mutex_alloc(void)
 {
-    AcquireSRWLockExclusive(&os_ctx.lock);
-    OS_MutexEntry *entry = os_ctx.free_mutexes;
+    AcquireSRWLockExclusive(&g_base->os->lock);
+    OS_MutexEntry *entry = g_base->os->free_mutexes;
     if(entry){
-        os_ctx.free_mutexes = entry->next;
+        g_base->os->free_mutexes = entry->next;
     }else{
-        entry = push_struct(os_ctx.arena, OS_MutexEntry);
+        entry = push_struct(g_base->os->arena, OS_MutexEntry);
     }
-    ReleaseSRWLockExclusive(&os_ctx.lock);
+    ReleaseSRWLockExclusive(&g_base->os->lock);
 
     MEMORY_ZERO_STRUCT(entry);
     InitializeSRWLock(&entry->lock);
@@ -480,10 +489,10 @@ internal void
 mutex_release(Mutex mutex)
 {
     OS_MutexEntry *entry = cast(OS_MutexEntry*)mutex.handle;
-    AcquireSRWLockExclusive(&os_ctx.lock);
-    entry->next = os_ctx.free_mutexes;
-    os_ctx.free_mutexes = entry;
-    ReleaseSRWLockExclusive(&os_ctx.lock);
+    AcquireSRWLockExclusive(&g_base->os->lock);
+    entry->next = g_base->os->free_mutexes;
+    g_base->os->free_mutexes = entry;
+    ReleaseSRWLockExclusive(&g_base->os->lock);
 }
 
 internal void

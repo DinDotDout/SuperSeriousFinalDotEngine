@@ -72,6 +72,14 @@ enum
     LOG_SeverityKind_Count,
 };
 
+typedef struct LOG_Ctx
+{
+    b8 initialized;
+    b8 stderr_has_color;
+
+    LOG_SeverityKind min_severity;
+}LOG_Ctx;
+
 internal void log_init(void);
 internal void log_set_min_severity(LOG_SeverityKind min_severity);
 internal void log_write_args(LOG_SeverityKind severity, SourceLocation location, String8 condition, char *fmt, FMT_Args args);

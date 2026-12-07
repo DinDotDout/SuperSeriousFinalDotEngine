@@ -19,15 +19,8 @@
 ////////////////////////////////////////////////////////////////
 /// HOT_RELOAD_TYPES
 
-// What a module's own copy of base takes over from the host on every load. Base globals that a
-// module has to share with its host go here, and hot_reload_module_attach applies them
-typedef struct HotReloadHost
-{
-    struct ThreadCtx *thread_ctx;
-    String8           exit_point_target;
-}HotReloadHost;
-
-typedef void HotReloadAttachFn(HotReloadHost const *host);
+// Points the module's copy of base at the host's BaseState
+typedef void HotReloadAttachFn(BaseState *base_state);
 
 // The module's entry point, it fills the host's api struct with the module's functions
 typedef void HotReloadEntryFn(void *api);
@@ -37,13 +30,12 @@ typedef void HotReloadEntryFn(void *api);
 // into them stay valid. After every load the entry refills api
 typedef struct HotReloadModule
 {
-    String8       path;
-    String8       entry_point_fn;
-    void         *api;
-    HotReloadHost host;
-    void         *library;
-    u64           modified_ns;
-    u32           load_count;
+    String8  path;
+    String8  entry_point_fn;
+    void    *api;
+    void    *library;
+    u64      modified_ns;
+    u32      load_count;
 }HotReloadModule;
 
 ////////////////////////////////////////////////////////////////
@@ -56,7 +48,7 @@ internal b32 hot_reload_poll(Arena *arena, HotReloadModule *module);
 
 #if DOT_HOT_RELOAD_MODULE
 // Defined by base inside every module, called by the host right after it opens the module
-HOT_RELOAD_MODULE_EXPORT void hot_reload_module_attach(HotReloadHost const *host);
+HOT_RELOAD_MODULE_EXPORT void hot_reload_module_attach(BaseState *base_state);
 #endif
 
 #endif // !HOT_RELOAD_H

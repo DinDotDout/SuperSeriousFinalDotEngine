@@ -77,6 +77,9 @@ program_entry_flags_apply(i32 flags_count, ProgramEntryFlagCtx *flags, i32 arg_c
 int
 main(int argc, char *argv[])
 {
+    local_persist BaseState base_state = {0};
+    base_init(&base_state);
+
     Assert(argc < PROGRAM_ENTRY_MAX_FLAGS);
     String8 flags[PROGRAM_ENTRY_MAX_FLAGS];
 

@@ -11,17 +11,6 @@ enum
     LOG_OutputKind_Report,
 };
 
-typedef struct LOG_Ctx
-{
-    b8 initialized;
-    b8 stderr_has_color;
-
-    LOG_SeverityKind min_severity;
-}LOG_Ctx;
-
-global LOG_Ctx          g_log_ctx;
-global thread_local i32 t_log_nesting_depth;
-
 global read_only String8 log_severity_names[] = {
     [LOG_SeverityKind_Debug]   = str8_lit("debug"),
     [LOG_SeverityKind_Info]    = str8_lit("info"),
@@ -48,14 +37,14 @@ StaticAssert(LOG_SeverityKind_Count == ArrayCount(log_severity_colors));
 internal void
 log_init(void)
 {
-    g_log_ctx.stderr_has_color = cast(b8)os_stderr_color_enable();
-    g_log_ctx.initialized      = true;
+    g_base->log.stderr_has_color = cast(b8)os_stderr_color_enable();
+    g_base->log.initialized      = true;
 }
 
 internal void
 log_set_min_severity(LOG_SeverityKind min_severity)
 {
-    g_log_ctx.min_severity = min_severity;
+    g_base->log.min_severity = min_severity;
 }
 
 internal void
@@ -76,7 +65,7 @@ log_line_format(FMT_Buffer *buffer, LOG_SeverityKind severity, SourceLocation lo
     buffer->capacity  = DOT_MAX(full_capacity - LOG_LINE_END_RESERVE, 0);
 
     fmt_to_buffer(buffer, "{}:{}: ", fmt_str8(location.file), fmt_uint(location.line));
-    b32 term_has_color = g_log_ctx.stderr_has_color;
+    b32 term_has_color = g_base->log.stderr_has_color;
     if(term_has_color){
         fmt_buffer_write_string8(buffer, log_severity_colors[severity]);
     }
@@ -101,13 +90,14 @@ internal void
 log_write_args(LOG_SeverityKind severity, SourceLocation location, String8 condition, char *fmt, FMT_Args args)
 {
     b32 always_written = severity == LOG_SeverityKind_Fatal || severity == LOG_SeverityKind_Assert;
-    if(!always_written && severity < g_log_ctx.min_severity){
+    if(!always_written && severity < g_base->log.min_severity){
         return;
     }
-    if(!g_log_ctx.initialized){
+    if(!g_base->log.initialized){
         log_init();
     }
-    t_log_nesting_depth += 1;
+    ThreadCtx *thread_ctx = threadctx_current();
+    thread_ctx->log_nesting_depth += 1;
 
     u8 stack_memory[FMT_STACK_BUFFER_SIZE];
     FMT_Buffer buffer = fmt_buffer_from_memory(stack_memory, sizeof(stack_memory));
@@ -116,7 +106,7 @@ log_write_args(LOG_SeverityKind severity, SourceLocation location, String8 condi
     Scratch scratch     = {0};
     b32 use_scratch = fmt_buffer_truncated(buffer)
         && severity != LOG_SeverityKind_Fatal
-        && t_log_nesting_depth == 1;
+        && thread_ctx->log_nesting_depth == 1;
 
     if(use_scratch){
         scratch = scratch_begin(0,0);
@@ -131,7 +121,7 @@ log_write_args(LOG_SeverityKind severity, SourceLocation location, String8 condi
     if(use_scratch){
         scratch_end(scratch);
     }
-    t_log_nesting_depth -= 1;
+    thread_ctx->log_nesting_depth -= 1;
 }
 
 internal void

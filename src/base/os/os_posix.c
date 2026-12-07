@@ -24,12 +24,20 @@ typedef struct OS_Ctx
     OS_MutexEntry  *free_mutexes;
 }OS_Ctx;
 
-global OS_Ctx os_ctx = { .lock = PTHREAD_MUTEX_INITIALIZER };
-
 ////////////////////////////////////////////////////////////////
 //
 // Setup
 //
+internal OS_Ctx *
+os_ctx_create(void)
+{
+    Arena  *arena  = arena_create(.name = str8("OS"));
+    OS_Ctx *os_ctx = push_struct(arena, OS_Ctx);
+    os_ctx->arena  = arena;
+    pthread_mutex_init(&os_ctx->lock, NULL);
+    return(os_ctx);
+}
+
 internal void
 os_signal_handler(int sig, siginfo_t *_info, void *_arg)
 {
@@ -367,14 +375,14 @@ os_library_is_loaded(String8 name)
 internal Mutex
 mutex_alloc(void)
 {
-    pthread_mutex_lock(&os_ctx.lock);
-    OS_MutexEntry *entry = os_ctx.free_mutexes;
+    pthread_mutex_lock(&g_base->os->lock);
+    OS_MutexEntry *entry = g_base->os->free_mutexes;
     if(entry){
-        os_ctx.free_mutexes = entry->next;
+        g_base->os->free_mutexes = entry->next;
     }else{
-        entry = push_struct(os_ctx.arena, OS_MutexEntry);
+        entry = push_struct(g_base->os->arena, OS_MutexEntry);
     }
-    pthread_mutex_unlock(&os_ctx.lock);
+    pthread_mutex_unlock(&g_base->os->lock);
 
     MEMORY_ZERO_STRUCT(entry);
     pthread_mutex_init(&entry->mutex, NULL);
@@ -388,10 +396,10 @@ mutex_release(Mutex mutex)
     OS_MutexEntry *entry = cast(OS_MutexEntry*)mutex.handle;
     pthread_mutex_destroy(&entry->mutex);
 
-    pthread_mutex_lock(&os_ctx.lock);
-    entry->next = os_ctx.free_mutexes;
-    os_ctx.free_mutexes = entry;
-    pthread_mutex_unlock(&os_ctx.lock);
+    pthread_mutex_lock(&g_base->os->lock);
+    entry->next = g_base->os->free_mutexes;
+    g_base->os->free_mutexes = entry;
+    pthread_mutex_unlock(&g_base->os->lock);
 }
 
 internal void
