@@ -13,9 +13,6 @@
 RB_ProcedureXList
 #undef X
 
-global RB_DebugMessageFn *rb_g_debug_message_fn = rb_debug_message_default;
-global void              *rb_g_debug_message_user_data;
-
 internal void
 rb_debug_message_default(RB_DebugMessage *msg, void *user_data)
 {
@@ -44,19 +41,6 @@ rb_debug_message_default(RB_DebugMessage *msg, void *user_data)
     }partial_switch_end;
 
     scratch_end(s);
-}
-
-internal void
-rb_debug_message_set(RB_DebugMessageFn *fn, void *user_data)
-{
-    rb_g_debug_message_fn = fn ? fn : rb_debug_message_default;
-    rb_g_debug_message_user_data = fn ? user_data : 0;
-}
-
-internal void
-rb_debug_message_emit(RB_DebugMessage *msg)
-{
-    rb_g_debug_message_fn(msg, rb_g_debug_message_user_data);
 }
 
 internal RB_Device

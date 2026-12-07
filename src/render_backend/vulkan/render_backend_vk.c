@@ -992,7 +992,7 @@ rb_vk_debug_callback(
     const VkDebugUtilsMessengerCallbackDataEXT* callback_data,
     void* user_data)
 {
-    DOT_UNUSED(user_data);
+    RB_VK_BackendCtx *backend = cast(RB_VK_BackendCtx*) user_data;
     RB_DebugMessage msg = {
         .backend_kind = RB_BackendKind_Vk,
         .severity    = RB_DebugSeverity_Info,
@@ -1008,7 +1008,7 @@ rb_vk_debug_callback(
 
     if(callback_data->pMessageIdName){  msg.id_name = str8_from_cstring(cast(char*)callback_data->pMessageIdName); }
     if(callback_data->pMessage){        msg.text = str8_from_cstring(cast(char*)callback_data->pMessage); }
-    rb_debug_message_emit(&msg);
+    backend->desc.debug_message_fn(&msg, backend->desc.debug_message_user_data);
     return VK_FALSE;
 }
 
@@ -2065,6 +2065,14 @@ rb_vk_swapchain_present_mode_set(RB_Device device, RB_PresentModeKind present_mo
     }
 }
 
+internal void
+rb_vk_debug_message_set(RB_Device device, RB_DebugMessageFn *fn, void *user_data)
+{
+    RB_VK_BackendCtx *backend = RB_HANDLE_UNPACK(RB_VK_BackendCtx*, device);
+    backend->desc.debug_message_fn        = fn ? fn : rb_debug_message_default;
+    backend->desc.debug_message_user_data = fn ? user_data : NULL;
+}
+
 internal RB_Device
 rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc const *desc)
 {
@@ -2078,6 +2086,8 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc const *desc)
     backend->texture_mutex   = mutex_alloc();
     backend->native_window = window;
     backend->desc = *desc;
+    RB_Device device = RB_HANDLE_PACK(RB_Device, backend);
+    rb_vk_debug_message_set(device, desc->debug_message_fn, desc->debug_message_user_data);
     if(desc->bindless_layout.texture_set == desc->bindless_layout.sampler_set){
         FatalError("RB_DeviceDesc.bindless_layout texture and sampler sets are both {} (default initialized?): provide the sets and bindings your shaders use for the bindless texture and sampler arrays",
             fmt_uint(desc->bindless_layout.texture_set));
@@ -2117,6 +2127,7 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc const *desc)
                 | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT
                 | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT,
             .pfnUserCallback = rb_vk_debug_callback,
+            .pUserData       = backend,
         };
         debug_utils_info_ptr = &debug_utils_info;
     }
@@ -2360,7 +2371,6 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc const *desc)
     }
 
     scratch_end(s);
-    RB_Device device = RB_HANDLE_PACK(RB_Device, backend);
     return(device);
 }
 

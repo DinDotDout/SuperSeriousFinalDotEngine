@@ -15,6 +15,7 @@ RB_ProcedureXList
 internal void                   rb_null_instance_create(Arena *arena){}
 internal RB_Device              rb_null_device_create(OS_NativeWindow window, RB_DeviceDesc const *desc){ return((RB_Device){0}); }
 internal void                   rb_null_device_destroy(RB_Device device){}
+internal void                   rb_null_debug_message_set(RB_Device device, RB_DebugMessageFn *fn, void *user_data){}
 internal void                   rb_null_shutdown(void){} internal RB_DeviceInfo rb_null_device_info(RB_Device device){ RB_DeviceInfo d = {0}; return(d); }
 internal i32x2                  rb_null_swapchain_extent(RB_Device device){ return((i32x2){0}); }
 internal void                   rb_null_swapchain_extent_set(RB_Device device, i32x2 extent){}

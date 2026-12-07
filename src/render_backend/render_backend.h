@@ -618,6 +618,9 @@ typedef struct RB_BindlessLayout
     u32 sampler_binding;
 }RB_BindlessLayout;
 
+typedef struct RB_DebugMessage RB_DebugMessage;
+typedef void RB_DebugMessageFn(RB_DebugMessage *msg, void *user_data);
+
 typedef struct RB_DeviceDesc
 {
     u64                permanent_memory_size;
@@ -631,6 +634,9 @@ typedef struct RB_DeviceDesc
     RB_FormatKind      output_color_format; // falls back to Rgba16_Float, which every device supports
     RB_PresentModeKind present_mode;
     RB_BindlessLayout  bindless_layout;
+
+    RB_DebugMessageFn *debug_message_fn; // NULL uses rb_debug_message_default
+    void              *debug_message_user_data;
 }RB_DeviceDesc;
 
 typedef struct RB_DeviceInfo
@@ -676,7 +682,7 @@ enum
     RB_DebugCategoryBit_Performance = 1 << 2,
 };
 
-typedef struct RB_DebugMessage
+struct RB_DebugMessage
 {
     RB_BackendKind        backend_kind;
     RB_DebugSeverity      severity;
@@ -685,9 +691,7 @@ typedef struct RB_DebugMessage
     String8               id_name;
     String8               text;
     void                 *native;
-}RB_DebugMessage;
-
-typedef void RB_DebugMessageFn(RB_DebugMessage *msg, void *user_data);
+};
 
 ////////////////////////////////////////////////////////////////
 /// RB_PROCEDURES
@@ -695,6 +699,7 @@ typedef void RB_DebugMessageFn(RB_DebugMessage *msg, void *user_data);
 #define RB_ProcedureXList \
 X(device_destroy,                   void,                   (RB_Device device))\
 X(device_info,                      RB_DeviceInfo,          (RB_Device device))\
+X(debug_message_set,                void,                   (RB_Device device, RB_DebugMessageFn *fn, void *user_data))\
 X(swapchain_extent,                 i32x2,                  (RB_Device device))\
 X(swapchain_extent_set,             void,                   (RB_Device device, i32x2 extent))\
 X(swapchain_present_mode_set,       void,                   (RB_Device device, RB_PresentModeKind present_mode))\
@@ -763,8 +768,6 @@ internal RB_Device rb_device_create(RB_BackendKind kind, OS_NativeWindow window,
 internal RB_TextureFormatInfo   rb_texture_format_info_from_format(RB_FormatKind fmt);
 internal RB_FormatKind          rb_texture_format_from_info(RB_TextureFormatInfo info);
 
-internal void rb_debug_message_set(RB_DebugMessageFn *fn, void *user_data);
-internal void rb_debug_message_emit(RB_DebugMessage *msg);
 internal void rb_debug_message_default(RB_DebugMessage *msg, void *user_data);
 
 #endif // !RB_DEVICE_H
