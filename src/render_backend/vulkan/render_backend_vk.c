@@ -92,8 +92,7 @@ typedef struct RB_VK_DescriptorHeapLayout
 ////////////////////////////////////////////////////////////////
 /// RB_VK_TEXTURE
 
-internal VkDeviceMemory rb_vk_image_memory_alloc(RB_VK_BackendCtx *backend, VkImage vk_image);
-internal b8             rb_vk_image_create_info_supported(RB_VK_BackendCtx *backend, VkImageCreateInfo *info);
+internal b8            rb_vk_image_create_info_supported(RB_VK_BackendCtx *backend, VkImageCreateInfo *info);
 internal void           rb_vk_texture_memory_select(RB_VK_BackendCtx *backend);
 
 ////////////////////////////////////////////////////////////////
@@ -985,19 +984,6 @@ rb_vk_image_transition(
     vkCmdPipelineBarrier2(cmd, &dep_info);
 }
 
-internal VkMemoryRequirements2
-rb_vk_image_memory_requirements(VkDevice vk_device, VkImage vk_image)
-{
-    VkMemoryRequirements2 reqs = { .sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2 };
-    vkGetImageMemoryRequirements2(
-        vk_device,
-        &(VkImageMemoryRequirementsInfo2){
-            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2,
-            .image = vk_image,
-        },
-        &reqs);
-    return(reqs);
-}
 
 internal inline VKAPI_ATTR u32 VKAPI_CALL
 rb_vk_debug_callback(
@@ -1103,12 +1089,12 @@ rb_vk_image_create_info_from_texture_desc(RB_TextureDesc *desc)
 }
 
 internal RB_Texture
-rb_vk_texture_create(RB_Device device, RB_TextureDesc *desc, RB_TextureHeap heap_h, i64 offset)
+rb_vk_texture_create(RB_TextureDesc *desc, RB_TextureHeap heap_h, i64 offset)
 {
     Assert(desc, "Missing texture desc");
-    RB_VK_BackendCtx  *backend = RB_HANDLE_UNPACK(RB_VK_BackendCtx*, device);
-    RB_VK_TextureHeap *heap    = RB_HANDLE_UNPACK(RB_VK_TextureHeap*, heap_h);
-    Assert(!heap || heap->backend == backend, "Texture '{}' placed in a heap of another device", fmt_str8(desc->debug_name));
+    RB_VK_TextureHeap *heap = RB_HANDLE_UNPACK(RB_VK_TextureHeap*, heap_h);
+    Assert(heap, "Texture '{}' needs a texture heap to be placed in", fmt_str8(desc->debug_name));
+    RB_VK_BackendCtx *backend = heap->backend;
 
     RB_VK_Texture *texture = NULL;
     MUTEX_SCOPE(backend->texture_mutex){
@@ -1130,14 +1116,7 @@ rb_vk_texture_create(RB_Device device, RB_TextureDesc *desc, RB_TextureHeap heap
 
     VkDevice vk_device = backend->device.vk_device;
     RB_VK_CHECK(vkCreateImage(vk_device, &image_create_info, NULL, &texture->vk_image));
-
-    b32 placed_in_heap = heap != NULL;
-    if(placed_in_heap){
-        RB_VK_CHECK(vkBindImageMemory(vk_device, texture->vk_image, heap->vk_memory, cast(u64)offset));
-        texture->vk_memory = VK_NULL_HANDLE;
-    }else{
-        texture->vk_memory = rb_vk_image_memory_alloc(backend, texture->vk_image);
-    }
+    RB_VK_CHECK(vkBindImageMemory(vk_device, texture->vk_image, heap->vk_memory, cast(u64)offset));
     rb_vk_resource_set_name(backend, VK_OBJECT_TYPE_IMAGE, cast(u64)texture->vk_image, desc->debug_name);
 
     VkImageAspectFlags aspect_mask = texture->vk_aspect;
@@ -1864,9 +1843,6 @@ rb_vk_texture_destroy(RB_Texture handle)
     vkDestroyImageView(device, texture->vk_image_view, NULL);
     vkDestroyImage(device, texture->vk_image, NULL);
 
-    if(texture->vk_memory != VK_NULL_HANDLE){
-        vkFreeMemory(device, texture->vk_memory, NULL);
-    }
     MUTEX_SCOPE(backend->texture_mutex){
         SLL_STACK_PUSH(backend->texture_free, texture);
     }
@@ -2316,8 +2292,6 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc const *desc)
             // vkGetDeviceQueue(device->vk_device, device->graphics_queue_idx, 0, &device->present_queue);
         }
     }
-    rb_vk_texture_memory_select(backend);
-
     {
         RB_VK_SwapchainDetails details = {
             .preferred_format       = rb_vk_format_from_format_kind(desc->swapchain_format),
@@ -2353,6 +2327,7 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc const *desc)
             backend->output_color_format = VK_FORMAT_R16G16B16A16_SFLOAT;
         }
     }
+    rb_vk_texture_memory_select(backend);
 
     {
         VkDevice device = backend->device.vk_device;
@@ -3704,29 +3679,6 @@ rb_vk_gpu_heap_write(RB_GpuHeap heap, i64 offset, void *data, i64 size)
     MEMORY_COPY(cast(u8*)vk_gpu_heap->memory.cpu_base + offset, data, cast(u64)size);
 }
 
-internal VkDeviceMemory
-rb_vk_image_memory_alloc(RB_VK_BackendCtx *backend, VkImage vk_image)
-{
-    VkDevice vk_device = backend->device.vk_device;
-    VkMemoryRequirements2 reqs = rb_vk_image_memory_requirements(vk_device, vk_image);
-
-    RB_VK_GpuMemoryProperties props = rb_vk_gpu_memory_properties_from_memory_kind(backend, RB_MemoryKind_GpuOnly);
-    u32 memory_type_idx = rb_vk_find_memory_type(backend, reqs.memoryRequirements.memoryTypeBits, props, reqs.memoryRequirements.size);
-    if(memory_type_idx == U32_MAX){
-        FatalError("No suitable device-local memory type for image");
-    }
-
-    VkMemoryAllocateInfo alloc_info = {0};
-    alloc_info.sType           = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-    alloc_info.memoryTypeIndex = memory_type_idx;
-    alloc_info.allocationSize  = reqs.memoryRequirements.size;
-
-    VkDeviceMemory vk_memory = VK_NULL_HANDLE;
-    RB_VK_CHECK(vkAllocateMemory(vk_device, &alloc_info, NULL, &vk_memory));
-    RB_VK_CHECK(vkBindImageMemory(vk_device, vk_image, vk_memory, 0));
-    return(vk_memory);
-}
-
 internal b8
 rb_vk_image_create_info_supported(RB_VK_BackendCtx *backend, VkImageCreateInfo *info)
 {
@@ -3781,6 +3733,29 @@ rb_vk_texture_memory_select(RB_VK_BackendCtx *backend)
             .samples     = VK_SAMPLE_COUNT_1_BIT,
             .tiling      = VK_IMAGE_TILING_OPTIMAL,
             .usage       = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+        },
+        {
+            .sType       = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+            .imageType   = VK_IMAGE_TYPE_2D,
+            .format      = backend->depth_format,
+            .extent      = {1024, 1024, 1},
+            .mipLevels   = 1,
+            .arrayLayers = 1,
+            .samples     = VK_SAMPLE_COUNT_1_BIT,
+            .tiling      = VK_IMAGE_TILING_OPTIMAL,
+            .usage       = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+        },
+        {
+            .sType       = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+            .imageType   = VK_IMAGE_TYPE_2D,
+            .format      = backend->output_color_format,
+            .extent      = {1024, 1024, 1},
+            .mipLevels   = 1,
+            .arrayLayers = 1,
+            .samples     = VK_SAMPLE_COUNT_1_BIT,
+            .tiling      = VK_IMAGE_TILING_OPTIMAL,
+            .usage       = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+                         | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
         },
     };
 

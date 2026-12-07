@@ -52,6 +52,8 @@ typedef struct RN_FrameRenderTargets
 
     RB_RenderView swapchain_view;
 
+    RB_TextureHeap texture_heap;
+
     RB_Texture     depth_texture;
     RB_RenderView  depth_view;
     RN_TextureSlot depth_slot;

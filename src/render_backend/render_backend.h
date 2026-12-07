@@ -717,7 +717,7 @@ X(texture_descriptor_write,         void,                   (RB_GpuHeap heap, u3
 X(sampler_descriptor_write,         void,                   (RB_GpuHeap heap, u32 index, RB_SamplerDesc *desc))\
 X(texture_heap_create,              RB_TextureHeap,         (RB_Device device, i64 bytes))\
 X(texture_heap_destroy,             void,                   (RB_TextureHeap heap))\
-X(texture_create,                   RB_Texture,             (RB_Device device, RB_TextureDesc *desc, RB_TextureHeap heap, i64 offset))\
+X(texture_create,                   RB_Texture,             (RB_TextureDesc *desc, RB_TextureHeap heap, i64 offset))\
 X(texture_initialize,               void,                   (RB_CommandBuffer cmd, RB_Texture *textures, u32 texture_count))\
 X(texture_destroy,                  void,                   (RB_Texture texture_handle))\
 X(texture_size_align,               SizeAlign,              (RB_Device device, RB_TextureDesc *desc))\

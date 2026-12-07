@@ -424,9 +424,11 @@ rn_frame_targets_destroy(RN_RenderCtx *renderer)
     {
         rb_delete_queue_defer_texture(&renderer->resources.delete_queue, renderer->frame_render_targets.depth_texture);
         rb_delete_queue_defer_texture(&renderer->resources.delete_queue, renderer->frame_render_targets.output_color_texture);
+        rb_delete_queue_defer_texture_heap(&renderer->resources.delete_queue, renderer->frame_render_targets.texture_heap);
     }
     rn_texture_slot_free(renderer, renderer->frame_render_targets.depth_slot);
     rn_texture_slot_free(renderer, renderer->frame_render_targets.output_color_slot);
+    renderer->frame_render_targets.texture_heap         = (RB_TextureHeap){0};
     renderer->frame_render_targets.depth_view           = (RB_RenderView){0};
     renderer->frame_render_targets.depth_texture        = (RB_Texture){0};
     renderer->frame_render_targets.output_color_view    = (RB_RenderView){0};
@@ -444,25 +446,33 @@ rn_frame_targets_resize(RN_RenderCtx *renderer, i32x2 extent)
     }
     rn_frame_targets_destroy(renderer);
 
-    RB_TextureDesc desc = {0};
-    desc.dimension_kind = RB_TextureDimensionKind_2D;
-    desc.format_kind    = rn_format_resolve(renderer, RN_FormatKind_DepthStencil);
-    desc.width          = cast(u16) extent.x;
-    desc.height         = cast(u16) extent.y;
-    desc.depth          = 1;
-    desc.array_layers   = 1;
-    desc.mip_levels     = 1;
-    desc.debug_name     = str8("Depth");
+    RB_TextureDesc depth_desc = {0};
+    depth_desc.dimension_kind = RB_TextureDimensionKind_2D;
+    depth_desc.format_kind    = rn_format_resolve(renderer, RN_FormatKind_DepthStencil);
+    depth_desc.width          = cast(u16) extent.x;
+    depth_desc.height         = cast(u16) extent.y;
+    depth_desc.depth          = 1;
+    depth_desc.array_layers   = 1;
+    depth_desc.mip_levels     = 1;
+    depth_desc.debug_name     = str8("Depth");
 
-    renderer->frame_render_targets.depth_texture    = rb_texture_create(renderer->device, &desc, (RB_TextureHeap){0}, 0);
+    RB_TextureDesc output_color_desc = depth_desc;
+    output_color_desc.format_kind         = rn_format_resolve(renderer, RN_FormatKind_OutputColor);
+    output_color_desc.texture_usage_flags = RB_TextureUsageBit_RenderTarget;
+    output_color_desc.debug_name          = str8("Output color");
+
+    SizeAlign depth_size_align        = rb_texture_size_align(renderer->device, &depth_desc);
+    SizeAlign output_color_size_align = rb_texture_size_align(renderer->device, &output_color_desc);
+    i64 depth_offset        = 0;
+    i64 output_color_offset = ALIGN_POW2(depth_offset + depth_size_align.size, output_color_size_align.align);
+    i64 heap_size           = output_color_offset + output_color_size_align.size;
+    renderer->frame_render_targets.texture_heap = rb_texture_heap_create(renderer->device, heap_size);
+
+    renderer->frame_render_targets.depth_texture    = rb_texture_create(&depth_desc, renderer->frame_render_targets.texture_heap, depth_offset);
     renderer->frame_render_targets.depth_view       = rb_render_view_create(renderer->frame_render_targets.depth_texture, (RB_RenderViewDesc){0});
     renderer->frame_render_targets.depth_slot       = rn_texture_slot_alloc(renderer, renderer->frame_render_targets.depth_texture, RB_TextureDescriptorKind_Sampled);
 
-    desc.format_kind         = rn_format_resolve(renderer, RN_FormatKind_OutputColor);
-    desc.texture_usage_flags = RB_TextureUsageBit_RenderTarget;
-    desc.debug_name          = str8("Output color");
-
-    renderer->frame_render_targets.output_color_texture       = rb_texture_create(renderer->device, &desc, (RB_TextureHeap){0}, 0);
+    renderer->frame_render_targets.output_color_texture       = rb_texture_create(&output_color_desc, renderer->frame_render_targets.texture_heap, output_color_offset);
     renderer->frame_render_targets.output_color_view          = rb_render_view_create(renderer->frame_render_targets.output_color_texture, (RB_RenderViewDesc){0});
     renderer->frame_render_targets.output_color_slot = rn_texture_slot_alloc(renderer, renderer->frame_render_targets.output_color_texture, RB_TextureDescriptorKind_Sampled);
 
@@ -793,7 +803,7 @@ rn_texture_handle_create(RN_RenderCtx *renderer, RB_TextureDesc *desc, void *dat
     MUTEX_SCOPE(renderer->resources.mutex)
     {
         allocation = rb_texture_heap_arena_place(&renderer->resources.texture_heap, size_align);
-        handle     = rb_texture_create(renderer->device, desc, renderer->resources.texture_heap.heap, allocation.offset);
+        handle     = rb_texture_create(desc, renderer->resources.texture_heap.heap, allocation.offset);
         success = RB_HANDLE_VALID(handle);
         if(success){
             rn_live_handles_add(&renderer->resources.live_textures, handle.h);

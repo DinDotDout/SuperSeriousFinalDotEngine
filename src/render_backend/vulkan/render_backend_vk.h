@@ -148,9 +148,6 @@ struct RB_VK_Texture
     VkImageAspectFlags vk_aspect;
     VkImageUsageFlags  vk_usage;
 
-    // (jd) This is only filled in when requires / prefers dedicated alloc is true
-    VkDeviceMemory vk_memory;
-
     u8 mip_levels;
     u16 array_layers;
 

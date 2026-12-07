@@ -54,7 +54,7 @@ internal SizeAlign              rb_null_texture_size_align(RB_Device device, RB_
 internal RB_TextureHeap         rb_null_texture_heap_create(RB_Device device, i64 bytes){ return((RB_TextureHeap){0}); }
 internal void                   rb_null_texture_heap_destroy(RB_TextureHeap heap){}
 
-internal RB_Texture             rb_null_texture_create(RB_Device device, RB_TextureDesc *desc, RB_TextureHeap heap, i64 offset) { return((RB_Texture){0}); }
+internal RB_Texture             rb_null_texture_create(RB_TextureDesc *desc, RB_TextureHeap heap, i64 offset) { return((RB_Texture){0}); }
 internal void                   rb_null_texture_initialize(RB_CommandBuffer cmd, RB_Texture *textures, u32 texture_count){}
 internal void                   rb_null_texture_destroy(RB_Texture h){}
 
