@@ -317,7 +317,8 @@ dot_model_load(DOT_AssetCache *cache, String8 gltf_path)
     }else{
         log_info("Baking {} into {}", fmt_str8(gltf_path), fmt_str8(baked_path));
         DOT_PROFILE_BLOCK("Model bake"){
-            model = dot_model_bake(cache, gltf_path, baked_path, rb_device_info().has_texture_compression_bc);
+            RB_DeviceInfo device_info = rb_device_info(cache->renderer->device);
+            model = dot_model_bake(cache, gltf_path, baked_path, device_info.has_texture_compression_bc);
         }
     }
     scratch_end(s);

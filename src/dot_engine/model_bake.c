@@ -896,14 +896,14 @@ dot_model_file_material_from_cgltf_material(const cgltf_data *gltf_data, DOT_Mod
 /// DOT_MODEL_BAKER_FUNCTIONS
 
 internal void
-dot_model_baker_init(DOT_ModelBaker *baker)
+dot_model_baker_init(DOT_ModelBaker *baker, RB_Device device)
 {
     for EACH_INDEX(i, DOT_BAKE_BATCH_COUNT){
-        baker->batch_pools[i]    = rb_command_pool_create();
-        baker->batch_staging[i]  = rb_gpu_arena_create(RB_MemoryKind_Staging,  dot_g_bake_staging_size_b);
-        baker->batch_scratch[i]  = rb_gpu_arena_create(RB_MemoryKind_GpuOnly,  dot_g_bake_scratch_size_b);
-        baker->batch_readback[i] = rb_gpu_arena_create(RB_MemoryKind_Readback, dot_g_bake_readback_size_b);
-        baker->batch_roots[i]    = rb_gpu_arena_create(RB_MemoryKind_CpuToGpu, dot_g_bake_roots_size_b);
+        baker->batch_pools[i]    = rb_command_pool_create(device);
+        baker->batch_staging[i]  = rb_gpu_arena_create(device, RB_MemoryKind_Staging,  dot_g_bake_staging_size_b);
+        baker->batch_scratch[i]  = rb_gpu_arena_create(device, RB_MemoryKind_GpuOnly,  dot_g_bake_scratch_size_b);
+        baker->batch_readback[i] = rb_gpu_arena_create(device, RB_MemoryKind_Readback, dot_g_bake_readback_size_b);
+        baker->batch_roots[i]    = rb_gpu_arena_create(device, RB_MemoryKind_CpuToGpu, dot_g_bake_roots_size_b);
     }
     os_directory_create_if_not_exists(str8("build"));
     os_directory_create_if_not_exists(dot_model_cache_path);

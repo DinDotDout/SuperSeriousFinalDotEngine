@@ -111,7 +111,7 @@ dot_engine_init(DOT_Engine *engine, b32 headless)
         dot_ui_init(&engine->ui, engine->permanent_arena, engine->renderer);
         dot_render_modules_init(&engine->render_modules, engine->renderer, &engine->ui);
 
-        dot_model_baker_init(&engine->model_baker);
+        dot_model_baker_init(&engine->model_baker, engine->renderer->device);
         dot_asset_cache_init(engine->renderer->permanent_arena, engine->renderer, &engine->model_baker, &engine->asset_cache);
 
         DOT_PROFILE_BLOCK("Game init"){ dot_app_init(&engine->app, &engine->game_module, engine->permanent_arena, engine->renderer, &engine->render_modules, &engine->scene, &engine->window, &engine->ui, &engine->asset_cache); }

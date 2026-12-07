@@ -24,7 +24,7 @@ typedef struct RB_CpuGpuRange
     RB_GpuRange gpu;
 }RB_CpuGpuRange;
 
-internal RB_GpuArena   rb_gpu_arena_create(RB_MemoryKind kind, i64 size);
+internal RB_GpuArena   rb_gpu_arena_create(RB_Device device, RB_MemoryKind kind, i64 size);
 internal void          rb_gpu_arena_destroy(RB_GpuArena *arena);
 internal RB_CpuGpuRange rb_gpu_arena_push_atomic(RB_GpuArena *arena, i64 size);
 internal RB_GpuRange   rb_gpu_arena_push_data_atomic(RB_GpuArena *arena, void *data, i64 size);
@@ -110,7 +110,7 @@ typedef struct RB_GpuTlsfAllocation
     RB_TlsfAllocation tlsf_allocation;
 }RB_GpuTlsfAllocation;
 
-internal RB_GpuTlsfHeap       rb_gpu_tlsf_heap_create(Arena *arena, i64 size, i64 block_capacity);
+internal RB_GpuTlsfHeap       rb_gpu_tlsf_heap_create(RB_Device device, Arena *arena, i64 size, i64 block_capacity);
 internal RB_GpuTlsfAllocation rb_gpu_tlsf_heap_alloc(RB_GpuTlsfHeap *tlsf_heap, i64 size);
 internal void                 rb_gpu_tlsf_heap_destroy(RB_GpuTlsfHeap *tlsf_heap);
 
@@ -124,7 +124,7 @@ typedef struct RB_TextureHeapArena
     RB_Tlsf        tlsf;
 }RB_TextureHeapArena;
 
-internal RB_TextureHeapArena rb_texture_heap_arena_create(Arena *arena, i64 size, i64 block_capacity);
+internal RB_TextureHeapArena rb_texture_heap_arena_create(RB_Device device, Arena *arena, i64 size, i64 block_capacity);
 internal RB_TlsfAllocation   rb_texture_heap_arena_place(RB_TextureHeapArena *heap_arena, SizeAlign size_align);
 internal void                rb_texture_heap_arena_free(RB_TextureHeapArena *heap_arena, RB_TlsfAllocation allocation);
 internal void                rb_texture_heap_arena_destroy(RB_TextureHeapArena *heap_arena);

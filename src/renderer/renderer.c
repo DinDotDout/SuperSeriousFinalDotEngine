@@ -116,20 +116,20 @@ rn_create(OS_NativeWindow native_window)
     };
     renderer->device = rb_device_create(cast(RB_BackendKind) rn_g_device_kind, native_window, &device_desc);
 
-    RB_DeviceInfo device_info = rb_device_info();
+    RB_DeviceInfo device_info = rb_device_info(renderer->device);
     log_info("Render device: {} ({})", fmt_str8(device_info.name), fmt_cstr(device_info.is_integrated_gpu ? "integrated" : "discrete"));
     renderer->has_descriptor_heap = device_info.has_descriptor_heap;
     renderer->format_presets[RN_FormatKind_OutputColor    - RN_FormatKind_FirstPreset] = device_info.output_color_format;
     renderer->format_presets[RN_FormatKind_SwapchainColor - RN_FormatKind_FirstPreset] = device_info.swapchain_format;
     renderer->format_presets[RN_FormatKind_DepthStencil   - RN_FormatKind_FirstPreset] = device_info.depth_format;
 
-    renderer->resources.texture_heap = rb_texture_heap_arena_create(renderer->permanent_arena, rn_g_texture_heap_size_b, rn_g_texture_heap_block_max);
-    renderer->resources.data_heap    = rb_gpu_tlsf_heap_create(renderer->permanent_arena, rn_g_data_heap_size_b, rn_g_data_heap_block_max);
+    renderer->resources.texture_heap = rb_texture_heap_arena_create(renderer->device, renderer->permanent_arena, rn_g_texture_heap_size_b, rn_g_texture_heap_block_max);
+    renderer->resources.data_heap    = rb_gpu_tlsf_heap_create(renderer->device, renderer->permanent_arena, rn_g_data_heap_size_b, rn_g_data_heap_block_max);
     for EACH_INDEX(i, renderer->frame_slot_count){
-        renderer->frame_slots[i].frame_heap = rb_gpu_arena_create(RB_MemoryKind_CpuToGpu, rn_g_frame_heap_size_b);
-        renderer->frame_slots[i].frame_pool = rb_command_pool_create();
+        renderer->frame_slots[i].frame_heap = rb_gpu_arena_create(renderer->device, RB_MemoryKind_CpuToGpu, rn_g_frame_heap_size_b);
+        renderer->frame_slots[i].frame_pool = rb_command_pool_create(renderer->device);
         if(rn_g_timestamp_query_max){
-            renderer->frame_slots[i].timestamp_heap = rb_gpu_arena_create(RB_MemoryKind_Readback, rn_g_timestamp_query_max * sizeof(u64));
+            renderer->frame_slots[i].timestamp_heap = rb_gpu_arena_create(renderer->device, RB_MemoryKind_Readback, rn_g_timestamp_query_max * sizeof(u64));
         }
     }
     renderer->uploads.pending_upload_mutex = mutex_alloc();
@@ -137,8 +137,8 @@ rn_create(OS_NativeWindow native_window)
     renderer->uploads.batch_count = rn_g_upload_batch_count;
     renderer->uploads.batches     = push_array(renderer->permanent_arena, RN_UploadBatch, rn_g_upload_batch_count);
     for(i64 i = 0; i < renderer->uploads.batch_count; ++i){
-        renderer->uploads.batches[i].pool    = rb_command_pool_create();
-        renderer->uploads.batches[i].staging = rb_gpu_arena_create(RB_MemoryKind_Staging, rn_g_upload_batch_staging_size_b);
+        renderer->uploads.batches[i].pool    = rb_command_pool_create(renderer->device);
+        renderer->uploads.batches[i].staging = rb_gpu_arena_create(renderer->device, RB_MemoryKind_Staging, rn_g_upload_batch_staging_size_b);
     }
 
     renderer->uploads.uninitialized_textures = push_array(renderer->permanent_arena, RB_Texture, rn_g_upload_init_max);
@@ -146,18 +146,18 @@ rn_create(OS_NativeWindow native_window)
     renderer->uploads.memory_copies          = push_array(renderer->permanent_arena, RN_UploadMemoryCopy, rn_g_upload_copy_max);
 
     renderer->queue_submit_mutex  = mutex_alloc();
-    renderer->standalone_submit_timeline = rb_timeline_create(0);
+    renderer->standalone_submit_timeline = rb_timeline_create(renderer->device, 0);
 
-    renderer->frame_timeline         = rb_timeline_create(0);
+    renderer->frame_timeline         = rb_timeline_create(renderer->device, 0);
     renderer->resources.delete_queue = rb_delete_queue_create(renderer->frame_timeline, rn_g_delete_queue_reserve_size_b);
 
     RN_TextureDescriptorSlots *texture_descriptor_slots = &renderer->resources.texture_descriptor_slots;
-    texture_descriptor_slots->texture_heap = rb_gpu_heap_create(RB_MemoryKind_TextureDescriptorHeap, cast(i64)(rn_g_texture_descriptor_max * device_info.texture_descriptor_size));
+    texture_descriptor_slots->texture_heap = rb_gpu_heap_create(renderer->device, RB_MemoryKind_TextureDescriptorHeap, cast(i64)(rn_g_texture_descriptor_max * device_info.texture_descriptor_size));
     texture_descriptor_slots->first_unused_slot = RN_NULL_TEXTURE_SLOT + 1;
     texture_descriptor_slots->free_slots        = push_array(renderer->permanent_arena, RN_TextureSlot, rn_g_texture_descriptor_max);
     texture_descriptor_slots->retired_slots     = push_array(renderer->permanent_arena, RN_RetiredTextureSlot, rn_g_texture_descriptor_max);
 
-    renderer->sampler_descriptor_slots.sampler_heap    = rb_gpu_heap_create(RB_MemoryKind_SamplerDescriptorHeap, cast(i64)(rn_g_sampler_descriptor_max * device_info.sampler_descriptor_size));
+    renderer->sampler_descriptor_slots.sampler_heap    = rb_gpu_heap_create(renderer->device, RB_MemoryKind_SamplerDescriptorHeap, cast(i64)(rn_g_sampler_descriptor_max * device_info.sampler_descriptor_size));
     renderer->sampler_descriptor_slots.slot_descs      = push_array(renderer->permanent_arena, RB_SamplerDesc, rn_g_sampler_descriptor_max);
 
     rn_gpu_profile_init(renderer, &device_info);
@@ -187,7 +187,7 @@ rn_create(OS_NativeWindow native_window)
 internal void
 rn_destroy(RN_RenderCtx *renderer)
 {
-    rb_wait_idle();
+    rb_wait_idle(renderer->device);
     rn_frame_targets_destroy(renderer);
     rb_delete_queue_drain(&renderer->resources.delete_queue);
     rb_delete_queue_destroy(&renderer->resources.delete_queue);
@@ -345,7 +345,7 @@ rn_gpu_profile_collect(RN_RenderCtx *renderer, RN_FrameSlot *frame_slot)
         ___tracy_emit_gpu_time_serial((struct ___tracy_gpu_time_data){ .gpuTime = cast(i64)values[i], .queryId = query_id, .context = RN_PROFILE_GPU_CONTEXT_ID });
     }
     if(renderer->profile.supports_calibration){
-        RB_TimestampCalibration calibration = rb_timestamp_calibrate();
+        RB_TimestampCalibration calibration = rb_timestamp_calibrate(renderer->device);
         if(calibration.valid && calibration.cpu_ns > renderer->profile.last_calibration_cpu_ns){
             i64 cpu_delta = cast(i64)(calibration.cpu_ns - renderer->profile.last_calibration_cpu_ns);
             renderer->profile.last_calibration_cpu_ns = calibration.cpu_ns;
@@ -382,7 +382,7 @@ rn_gpu_profile_init(RN_RenderCtx *renderer, RB_DeviceInfo *device_info)
 
     i64 gpu_time = 0;
     u8  flags    = 0;
-    RB_TimestampCalibration calibration = rb_timestamp_calibrate();
+    RB_TimestampCalibration calibration = rb_timestamp_calibrate(renderer->device);
     if(calibration.valid){
         gpu_time = cast(i64)calibration.gpu_ticks;
         flags    = RN_TRACY_GPU_CONTEXT_FLAG_CALIBRATION;
@@ -454,7 +454,7 @@ rn_frame_targets_resize(RN_RenderCtx *renderer, i32x2 extent)
     desc.mip_levels     = 1;
     desc.debug_name     = str8("Depth");
 
-    renderer->frame_render_targets.depth_texture    = rb_texture_create(&desc, (RB_TextureHeap){0}, 0);
+    renderer->frame_render_targets.depth_texture    = rb_texture_create(renderer->device, &desc, (RB_TextureHeap){0}, 0);
     renderer->frame_render_targets.depth_view       = rb_render_view_create(renderer->frame_render_targets.depth_texture, (RB_RenderViewDesc){0});
     renderer->frame_render_targets.depth_slot       = rn_texture_slot_alloc(renderer, renderer->frame_render_targets.depth_texture, RB_TextureDescriptorKind_Sampled);
 
@@ -462,7 +462,7 @@ rn_frame_targets_resize(RN_RenderCtx *renderer, i32x2 extent)
     desc.texture_usage_flags = RB_TextureUsageBit_RenderTarget;
     desc.debug_name          = str8("Output color");
 
-    renderer->frame_render_targets.output_color_texture       = rb_texture_create(&desc, (RB_TextureHeap){0}, 0);
+    renderer->frame_render_targets.output_color_texture       = rb_texture_create(renderer->device, &desc, (RB_TextureHeap){0}, 0);
     renderer->frame_render_targets.output_color_view          = rb_render_view_create(renderer->frame_render_targets.output_color_texture, (RB_RenderViewDesc){0});
     renderer->frame_render_targets.output_color_slot = rn_texture_slot_alloc(renderer, renderer->frame_render_targets.output_color_texture, RB_TextureDescriptorKind_Sampled);
 
@@ -528,7 +528,7 @@ rn_standalone_submit(RN_RenderCtx *renderer, RB_CommandBuffer cmd)
     {
         renderer->standalone_submit_count += 1;
         completion = (RB_TimelinePoint){ renderer->standalone_submit_timeline, renderer->standalone_submit_count };
-        rb_submit(&(RB_SubmitDesc){ .command_buffers = &cmd, .command_buffer_count = 1, .completion = completion });
+        rb_submit(renderer->device, &(RB_SubmitDesc){ .command_buffers = &cmd, .command_buffer_count = 1, .completion = completion });
     }
     return(completion);
 }
@@ -785,7 +785,7 @@ rn_texture_slots_reclaim(RN_RenderCtx *renderer, u64 last_completed_frame)
 internal RB_Texture
 rn_texture_handle_create(RN_RenderCtx *renderer, RB_TextureDesc *desc, void *data, RB_TlsfAllocation *heap_allocation)
 {
-    SizeAlign size_align = rb_texture_size_align(desc);
+    SizeAlign size_align = rb_texture_size_align(renderer->device, desc);
     RB_TlsfAllocation allocation = {0};
     RB_Texture handle = {0};
 
@@ -793,7 +793,7 @@ rn_texture_handle_create(RN_RenderCtx *renderer, RB_TextureDesc *desc, void *dat
     MUTEX_SCOPE(renderer->resources.mutex)
     {
         allocation = rb_texture_heap_arena_place(&renderer->resources.texture_heap, size_align);
-        handle     = rb_texture_create(desc, renderer->resources.texture_heap.heap, allocation.offset);
+        handle     = rb_texture_create(renderer->device, desc, renderer->resources.texture_heap.heap, allocation.offset);
         success = RB_HANDLE_VALID(handle);
         if(success){
             rn_live_handles_add(&renderer->resources.live_textures, handle.h);
@@ -886,13 +886,13 @@ rn_pso_slot_build(RN_RenderCtx *renderer, RN_PSOSlot *slot, b32 only_if_up_to_da
         b32 stages_up_to_date = vs.up_to_date && fs.up_to_date;
         if(stages_up_to_date || !only_if_up_to_date){
             RB_PSOGraphicsDesc pso_desc = rn_pso_graphics_resolve(renderer, graphics);
-            pso = rb_pso_graphics_create(vs.spirv, fs.spirv, &pso_desc);
+            pso = rb_pso_graphics_create(renderer->device, vs.spirv, fs.spirv, &pso_desc);
         }
     }else if(slot->kind == RN_PSOKind_Compute){
         RN_PSOComputeDesc *compute = &slot->compute;
         RN_ShaderCompileResult cs = rn_shader_spirv_get_or_compile(renderer, RB_ShaderStageKind_Compute, compute->cs_path, compute->entry);
         if(cs.spirv.size && (cs.up_to_date || !only_if_up_to_date)){
-            pso = rb_pso_compute_create(cs.spirv);
+            pso = rb_pso_compute_create(renderer->device, cs.spirv);
         }
     }
     return(pso);
@@ -1045,8 +1045,8 @@ rn_frame_begin(RN_RenderCtx *renderer, i32x2 swapchain_extent)
         .frame_slot = frame_slot,
     };
     rb_descriptor_heaps_set(cmd, renderer->resources.texture_descriptor_slots.texture_heap, renderer->sampler_descriptor_slots.sampler_heap);
-    rb_swapchain_extent_set(swapchain_extent);
-    rb_swapchain_present_mode_set(cast(RB_PresentModeKind) rn_g_present_mode);
+    rb_swapchain_extent_set(renderer->device, swapchain_extent);
+    rb_swapchain_present_mode_set(renderer->device, cast(RB_PresentModeKind) rn_g_present_mode);
 
     RB_SwapchainFrame frame = rb_swapchain_frame_acquire(cmd);
     renderer->frame_render_targets.swapchain_view = frame.view;
@@ -1069,7 +1069,7 @@ rn_frame_end(RN_RenderCtx *renderer)
             MUTEX_SCOPE(renderer->queue_submit_mutex)
             {
                 RB_TimelinePoint completion = { renderer->frame_timeline, renderer->submitted_frame_count + 1 };
-                rb_submit_and_present(&(RB_SubmitDesc){ .command_buffers = &renderer->current_record.cmd, .command_buffer_count = 1, .completion = completion });
+                rb_submit_and_present(renderer->device, &(RB_SubmitDesc){ .command_buffers = &renderer->current_record.cmd, .command_buffer_count = 1, .completion = completion });
                 RN_FrameSlot *frame_slot = rn_frame_slot_current(renderer);
                 frame_slot->pending_completion  = completion;
                 renderer->submitted_frame_count = completion.value;

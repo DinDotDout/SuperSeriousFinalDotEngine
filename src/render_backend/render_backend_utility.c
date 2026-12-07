@@ -8,7 +8,7 @@ rb_gpu_bump_atomic(i64 *used, i64 capacity, i64 size)
 }
 
 internal RB_GpuArena
-rb_gpu_arena_create(RB_MemoryKind kind, i64 size)
+rb_gpu_arena_create(RB_Device device, RB_MemoryKind kind, i64 size)
 {
     Assert(size > 0, "Size must be bigger than 0");
     Assert(kind == RB_MemoryKind_GpuOnly || kind == RB_MemoryKind_CpuToGpu || kind == RB_MemoryKind_Staging || kind == RB_MemoryKind_Readback,
@@ -16,7 +16,7 @@ rb_gpu_arena_create(RB_MemoryKind kind, i64 size)
     RB_GpuArena arena = {0};
     arena.kind     = kind;
     arena.size     = size;
-    arena.heap     = rb_gpu_heap_create(kind, size);
+    arena.heap     = rb_gpu_heap_create(device, kind, size);
     arena.gpu_base = rb_gpu_heap_address(arena.heap);
     if(kind != RB_MemoryKind_GpuOnly){
         arena.cpu_base = cast(u8*)rb_gpu_heap_cpu_address(arena.heap);
@@ -308,11 +308,11 @@ rb_tlsf_free(RB_Tlsf *tlsf, RB_TlsfAllocation allocation)
 /// Gpu TLSF heap
 
 internal RB_GpuTlsfHeap
-rb_gpu_tlsf_heap_create(Arena *arena, i64 size, i64 block_capacity)
+rb_gpu_tlsf_heap_create(RB_Device device, Arena *arena, i64 size, i64 block_capacity)
 {
     Assert(size > 0, "Size must be bigger than 0");
     RB_GpuTlsfHeap tlsf_heap = {0};
-    tlsf_heap.heap     = rb_gpu_heap_create(RB_MemoryKind_GpuOnly, size);
+    tlsf_heap.heap     = rb_gpu_heap_create(device, RB_MemoryKind_GpuOnly, size);
     tlsf_heap.gpu_base = rb_gpu_heap_address(tlsf_heap.heap);
     tlsf_heap.tlsf     = rb_tlsf_create(arena, size, block_capacity);
     return(tlsf_heap);
@@ -343,10 +343,10 @@ rb_gpu_tlsf_heap_destroy(RB_GpuTlsfHeap *tlsf_heap)
 /// Texture heap
 
 internal RB_TextureHeapArena
-rb_texture_heap_arena_create(Arena *arena, i64 size, i64 block_capacity)
+rb_texture_heap_arena_create(RB_Device device, Arena *arena, i64 size, i64 block_capacity)
 {
     RB_TextureHeapArena heap_arena = {0};
-    heap_arena.heap = rb_texture_heap_create(size);
+    heap_arena.heap = rb_texture_heap_create(device, size);
     heap_arena.tlsf = rb_tlsf_create(arena, size, block_capacity);
     return(heap_arena);
 }

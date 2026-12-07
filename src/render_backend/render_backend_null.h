@@ -15,23 +15,23 @@ RB_ProcedureXList
 internal void                   rb_null_instance_create(Arena *arena){}
 internal RB_Device              rb_null_device_create(OS_NativeWindow window, RB_DeviceDesc const *desc){ return((RB_Device){0}); }
 internal void                   rb_null_device_destroy(RB_Device device){}
-internal void                   rb_null_shutdown(void){} internal RB_DeviceInfo rb_null_device_info(void){ RB_DeviceInfo d = {0}; return(d); }
-internal i32x2                  rb_null_swapchain_extent(void){ return((i32x2){0}); }
-internal void                   rb_null_swapchain_extent_set(i32x2 extent){}
-internal void                   rb_null_swapchain_present_mode_set(RB_PresentModeKind present_mode){}
-internal void                   rb_null_wait_idle(void){}
-internal RB_TimelineSemaphore   rb_null_timeline_create(u64 initial_value){ return((RB_TimelineSemaphore){0}); }
+internal void                   rb_null_shutdown(void){} internal RB_DeviceInfo rb_null_device_info(RB_Device device){ RB_DeviceInfo d = {0}; return(d); }
+internal i32x2                  rb_null_swapchain_extent(RB_Device device){ return((i32x2){0}); }
+internal void                   rb_null_swapchain_extent_set(RB_Device device, i32x2 extent){}
+internal void                   rb_null_swapchain_present_mode_set(RB_Device device, RB_PresentModeKind present_mode){}
+internal void                   rb_null_wait_idle(RB_Device device){}
+internal RB_TimelineSemaphore   rb_null_timeline_create(RB_Device device, u64 initial_value){ return((RB_TimelineSemaphore){0}); }
 internal void                   rb_null_timeline_destroy(RB_TimelineSemaphore sema){}
 internal u64                    rb_null_timeline_completed_value(RB_TimelineSemaphore sema){ return(0); }
-internal RB_TimestampCalibration rb_null_timestamp_calibrate(void){ return((RB_TimestampCalibration){0}); }
+internal RB_TimestampCalibration rb_null_timestamp_calibrate(RB_Device device){ return((RB_TimestampCalibration){0}); }
 internal void                   rb_null_timeline_wait(RB_TimelinePoint point){}
 internal RB_SwapchainFrame      rb_null_swapchain_frame_acquire(RB_CommandBuffer cmd){ return((RB_SwapchainFrame){0}); }
-internal RB_CommandPool         rb_null_command_pool_create(void){ return((RB_CommandPool){0}); }
+internal RB_CommandPool         rb_null_command_pool_create(RB_Device device){ return((RB_CommandPool){0}); }
 internal void                   rb_null_command_pool_destroy(RB_CommandPool pool){}
 internal void                   rb_null_command_pool_reset(RB_CommandPool pool){}
 internal RB_CommandBuffer       rb_null_commands_begin(RB_CommandPool pool){ return((RB_CommandBuffer){0}); }
-internal void                   rb_null_submit(RB_SubmitDesc *desc){}
-internal void                   rb_null_submit_and_present(RB_SubmitDesc *desc){}
+internal void                   rb_null_submit(RB_Device device, RB_SubmitDesc *desc){}
+internal void                   rb_null_submit_and_present(RB_Device device, RB_SubmitDesc *desc){}
 internal void                   rb_null_render_pass_begin(RB_CommandBuffer cmd, RB_RenderingDesc const *desc, RB_RenderingFlags flags){}
 internal void                   rb_null_render_pass_end(RB_CommandBuffer cmd){}
 internal void                   rb_null_set_viewport(RB_CommandBuffer cmd, RB_Viewport viewport){}
@@ -48,25 +48,25 @@ internal void                   rb_null_copy_texture_to_memory(RB_CommandBuffer 
 internal void                   rb_null_write_timestamp(RB_CommandBuffer cmd, RB_GpuAddress dst, RB_StageFlags stage){}
 internal void                   rb_null_debug_label_begin(RB_CommandBuffer cmd, String8 name){}
 internal void                   rb_null_debug_label_end(RB_CommandBuffer cmd){}
-internal SizeAlign              rb_null_texture_size_align(RB_TextureDesc *desc){ return((SizeAlign){0}); }
+internal SizeAlign              rb_null_texture_size_align(RB_Device device, RB_TextureDesc *desc){ return((SizeAlign){0}); }
 
 // (jd) Empty handles
-internal RB_TextureHeap         rb_null_texture_heap_create(i64 bytes){ return((RB_TextureHeap){0}); }
+internal RB_TextureHeap         rb_null_texture_heap_create(RB_Device device, i64 bytes){ return((RB_TextureHeap){0}); }
 internal void                   rb_null_texture_heap_destroy(RB_TextureHeap heap){}
 
-internal RB_Texture             rb_null_texture_create(RB_TextureDesc *desc, RB_TextureHeap heap, i64 offset) { return((RB_Texture){0}); }
+internal RB_Texture             rb_null_texture_create(RB_Device device, RB_TextureDesc *desc, RB_TextureHeap heap, i64 offset) { return((RB_Texture){0}); }
 internal void                   rb_null_texture_initialize(RB_CommandBuffer cmd, RB_Texture *textures, u32 texture_count){}
 internal void                   rb_null_texture_destroy(RB_Texture h){}
 
 internal RB_RenderView          rb_null_render_view_create(RB_Texture texture, RB_RenderViewDesc desc){ return((RB_RenderView){0}); }
 internal void                   rb_null_render_view_destroy(RB_RenderView view){}
-internal RB_PSO                 rb_null_pso_mesh_create(String8 ts_spirv, String8 ms_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc){ return((RB_PSO){0}); }
+internal RB_PSO                 rb_null_pso_mesh_create(RB_Device device, String8 ts_spirv, String8 ms_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc){ return((RB_PSO){0}); }
 
-internal RB_PSO                 rb_null_pso_compute_create(String8 cs_spirv){ return((RB_PSO){0}); }
-internal RB_PSO                 rb_null_pso_graphics_create(String8 vs_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc) { return((RB_PSO){0}); }
+internal RB_PSO                 rb_null_pso_compute_create(RB_Device device, String8 cs_spirv){ return((RB_PSO){0}); }
+internal RB_PSO                 rb_null_pso_graphics_create(RB_Device device, String8 vs_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc) { return((RB_PSO){0}); }
 internal void                   rb_null_pso_destroy(RB_PSO pso){}
 
-internal RB_GpuHeap             rb_null_gpu_heap_create(RB_MemoryKind kind, i64 bytes){ RB_GpuHeap h = {0}; return(h); }
+internal RB_GpuHeap             rb_null_gpu_heap_create(RB_Device device, RB_MemoryKind kind, i64 bytes){ RB_GpuHeap h = {0}; return(h); }
 internal void                   rb_null_gpu_heap_destroy(RB_GpuHeap h){}
 
 internal void                   rb_null_texture_descriptor_write(RB_GpuHeap heap, u32 index, RB_Texture texture, RB_TextureDescriptorKind kind){}

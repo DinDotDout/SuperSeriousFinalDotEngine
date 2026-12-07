@@ -60,7 +60,7 @@ internal cgltf_data *dot_gltf_load_from_path(Arena *arena, String8 path);
 ////////////////////////////////////////////////////////////////
 /// DOT_MODEL_BAKE_FUNCTIONS
 
-internal void      dot_model_baker_init(DOT_ModelBaker *baker);
+internal void      dot_model_baker_init(DOT_ModelBaker *baker, RB_Device device);
 internal void      dot_model_baker_end(DOT_ModelBaker *baker);
 internal DOT_Model dot_model_bake(DOT_AssetCache *cache, String8 gltf_path, String8 baked_path, bool compress);
 

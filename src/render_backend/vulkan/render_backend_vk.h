@@ -13,8 +13,24 @@
 ////////////////////////////////////////////////////////////////
 /// RB_VK_HANDLES
 
-typedef VkDeviceMemory RB_VK_TextureHeap ;
-typedef VkSemaphore RB_VK_TimelineSemaphore;
+// Every object keeps the backend it was created from, so only creation takes the device
+typedef struct RB_VK_BackendCtx RB_VK_BackendCtx;
+
+typedef struct RB_VK_TextureHeap RB_VK_TextureHeap;
+struct RB_VK_TextureHeap
+{
+    RB_VK_TextureHeap *next;
+    RB_VK_BackendCtx  *backend;
+    VkDeviceMemory     vk_memory;
+};
+
+typedef struct RB_VK_TimelineSemaphore RB_VK_TimelineSemaphore;
+struct RB_VK_TimelineSemaphore
+{
+    RB_VK_TimelineSemaphore *next;
+    RB_VK_BackendCtx        *backend;
+    VkSemaphore              vk_semaphore;
+};
 
 ////////////////////////////////////////////////////////////////
 /// RB_VK_DEVICE
@@ -60,6 +76,7 @@ typedef enum RB_VK_GpuHeapBackingKind
 typedef struct RB_VK_GpuHeap RB_VK_GpuHeap;
 struct RB_VK_GpuHeap{
     RB_VK_GpuHeap       *next;
+    RB_VK_BackendCtx    *backend;
 
     i64                  size;
     RB_MemoryKind        memory_kind;
@@ -120,7 +137,8 @@ typedef struct RB_VK_DescriptorSetLayout
 typedef struct RB_VK_Texture RB_VK_Texture;
 struct RB_VK_Texture
 {
-    RB_VK_Texture *next;
+    RB_VK_Texture    *next;
+    RB_VK_BackendCtx *backend;
     VkImage     vk_image;
     VkImageView vk_image_view;
     VkExtent3D  vk_extent3d;
@@ -146,6 +164,7 @@ typedef struct RB_VK_PSO RB_VK_PSO;
 struct RB_VK_PSO
 {
     RB_VK_PSO           *next;
+    RB_VK_BackendCtx    *backend;
     VkPipeline           vk_pipeline;
     VkPipelineBindPoint  vk_bind_point;
 };
@@ -158,6 +177,7 @@ typedef struct RB_VK_RenderView RB_VK_RenderView;
 struct RB_VK_RenderView
 {
     RB_VK_RenderView  *next; // free list; only meaningful once destroyed
+    RB_VK_BackendCtx  *backend;
     VkImage            vk_image;
     VkImageView        vk_image_view;
     VkFormat           vk_format;
@@ -173,6 +193,7 @@ typedef struct RB_VK_CommandBuffer RB_VK_CommandBuffer;
 struct RB_VK_CommandBuffer
 {
     RB_VK_CommandBuffer *next;
+    RB_VK_BackendCtx    *backend;
     VkCommandBuffer      vk_cmd;
 
     VkQueryPool    timestamp_pool;
@@ -202,6 +223,7 @@ typedef struct RB_VK_CommandPool RB_VK_CommandPool;
 struct RB_VK_CommandPool
 {
     RB_VK_CommandPool   *next;
+    RB_VK_BackendCtx    *backend;
     VkCommandPool        vk_pool;
     RB_VK_CommandBuffer *first;
     RB_VK_CommandBuffer *last;
@@ -259,7 +281,7 @@ typedef struct RB_VK_Swapchain
 ////////////////////////////////////////////////////////////////
 /// RB_VK_CONTEXT
 
-typedef struct RB_VK_BackendCtx
+struct RB_VK_BackendCtx
 {
     Arena            *permanent_arena;
     Arena            *transient_arena;
@@ -298,6 +320,8 @@ typedef struct RB_VK_BackendCtx
     Mutex              texture_mutex;
     RB_VK_Texture     *texture_free;
     RB_VK_PSO         *pso_free;
+    RB_VK_TextureHeap       *texture_heap_free;
+    RB_VK_TimelineSemaphore *timeline_free;
 
     // (jd) Debug
     VkDebugUtilsMessengerEXT debug_messenger;
@@ -306,7 +330,7 @@ typedef struct RB_VK_BackendCtx
     // NOTE: vk expects a malloc like allocator, which I don't intend on make or using for now
     // so our push arenas do not work for this :(
     VkAllocationCallbacks    vk_allocator;
-}RB_VK_BackendCtx;
+};
 
 ////////////////////////////////////////////////////////////////
 /// RB_VK_PROCEDURES
