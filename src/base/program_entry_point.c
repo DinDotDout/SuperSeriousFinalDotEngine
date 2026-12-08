@@ -1,7 +1,29 @@
 #ifndef DOT_PROGRAM_ENTRY_POINT_H
 #define DOT_PROGRAM_ENTRY_POINT_H
 
-int entry_point(int arg_count, String8 arg_values[]);
+#if DOT_HOT_RELOAD_MODULE
+#   define APP_EXPORT HOT_RELOAD_MODULE_EXPORT
+#else
+#   define APP_EXPORT
+#endif
+
+// Defined by the program when DOT_APP_MAIN is on: base's main calls create, ticks until tick
+// returns false, then destroys. create returns false when there's nothing to run. A hot reload
+// host gets them from the module instead
+APP_EXPORT b32  app_create(i32 arg_count, String8 arg_values[]);
+APP_EXPORT b32  app_tick(void);
+APP_EXPORT void app_destroy(void);
+
+typedef b32  AppCreateFn(i32 arg_count, String8 arg_values[]);
+typedef b32  AppTickFn(void);
+typedef void AppDestroyFn(void);
+
+typedef struct AppProcedures
+{
+    AppCreateFn  *create;
+    AppTickFn    *tick;
+    AppDestroyFn *destroy;
+}AppProcedures;
 
 typedef i32 ProgramEntryFlag;
 
@@ -74,11 +96,20 @@ program_entry_flags_apply(i32 flags_count, ProgramEntryFlagCtx *flags, i32 arg_c
     return show_help;
 }
 
+internal void
+app_procedures_from_module(AppProcedures *app, HotReloadModule *module)
+{
+    app->create  = cast(AppCreateFn*)os_library_symbol(module->library, str8("app_create"));
+    app->tick    = cast(AppTickFn*)os_library_symbol(module->library, str8("app_tick"));
+    app->destroy = cast(AppDestroyFn*)os_library_symbol(module->library, str8("app_destroy"));
+}
+
+#if DOT_APP_MAIN && !DOT_HOT_RELOAD_MODULE
 int
 main(int argc, char *argv[])
 {
-    local_persist BaseState base_state = {0};
-    base_init(&base_state);
+    base_init();
+    os_init();
 
     Assert(argc < PROGRAM_ENTRY_MAX_FLAGS);
     String8 flags[PROGRAM_ENTRY_MAX_FLAGS];
@@ -87,9 +118,33 @@ main(int argc, char *argv[])
         flags[i] = str8_from_cstring(argv[i]);
     }
 
-    os_init();
-    int ret = entry_point(argc, flags);
-    return ret;
+    int res = 0;
+    AppProcedures app = { .create = app_create, .tick = app_tick, .destroy = app_destroy };
+    HotReloadModule app_module = {0};
+    if(DOT_HOT_RELOAD_HOST){
+        b32 is_loaded = hot_reload_open(&app_module, str8(HOT_RELOAD_MODULE_FILE), str8(), NULL);
+        if(is_loaded){
+            app_procedures_from_module(&app, &app_module);
+        }else{
+            log_error("Could not load the app module {}", fmt_str8(app_module.path));
+            res = 1;
+        }
+    }
+
+    b32 is_created   = res == 0 && app.create(argc, flags);
+    b32 keep_running = is_created;
+    while(keep_running){
+        b32 is_reloaded = DOT_HOT_RELOAD_HOST && hot_reload_poll(&app_module);
+        if(is_reloaded){
+            app_procedures_from_module(&app, &app_module);
+        }
+        keep_running = app.tick();
+    }
+    if(is_created){
+        app.destroy();
+    }
+    return(res);
 }
+#endif
 
 #endif // !DOT_PROGRAM_ENTRY_POINT_H

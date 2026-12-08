@@ -37,14 +37,14 @@ StaticAssert(LOG_SeverityKind_Count == ArrayCount(log_severity_colors));
 internal void
 log_init(void)
 {
-    g_base->log.stderr_has_color = cast(b8)os_stderr_color_enable();
-    g_base->log.initialized      = true;
+    g_log->stderr_has_color = cast(b8)os_stderr_color_enable();
+    g_log->initialized      = true;
 }
 
 internal void
 log_set_min_severity(LOG_SeverityKind min_severity)
 {
-    g_base->log.min_severity = min_severity;
+    g_log->min_severity = min_severity;
 }
 
 internal void
@@ -65,7 +65,7 @@ log_line_format(FMT_Buffer *buffer, LOG_SeverityKind severity, SourceLocation lo
     buffer->capacity  = DOT_MAX(full_capacity - LOG_LINE_END_RESERVE, 0);
 
     fmt_to_buffer(buffer, "{}:{}: ", fmt_str8(location.file), fmt_uint(location.line));
-    b32 term_has_color = g_base->log.stderr_has_color;
+    b32 term_has_color = g_log->stderr_has_color;
     if(term_has_color){
         fmt_buffer_write_string8(buffer, log_severity_colors[severity]);
     }
@@ -90,10 +90,10 @@ internal void
 log_write_args(LOG_SeverityKind severity, SourceLocation location, String8 condition, char *fmt, FMT_Args args)
 {
     b32 always_written = severity == LOG_SeverityKind_Fatal || severity == LOG_SeverityKind_Assert;
-    if(!always_written && severity < g_base->log.min_severity){
+    if(!always_written && severity < g_log->min_severity){
         return;
     }
-    if(!g_base->log.initialized){
+    if(!g_log->initialized){
         log_init();
     }
     ThreadCtx *thread_ctx = threadctx_current();

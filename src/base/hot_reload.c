@@ -1,19 +1,21 @@
 ////////////////////////////////////////////////////////////////
 /// HOT_RELOAD_FUNCTIONS
 
+// Null terminates the buffer's path, empty when it didn't fit
 internal String8
-hot_reload_copy_path(Arena *arena, String8 path, u32 load_index)
+hot_reload_path_from_fmt_buffer(FMT_Buffer *buffer)
 {
-    String8 extension = str8_file_extension(path);
-    String8 stem = path;
-    if(extension.size){
-        stem.size = path.size - extension.size - 1;
+    String8 res = {0};
+    fmt_buffer_write_char(buffer, 0);
+    b32 is_truncated = fmt_buffer_truncated(*buffer);
+    if(!is_truncated){
+        res = str8_make(buffer->data, cast(u64)(buffer->size - 1));
     }
-    return(str8_fmt(arena, "{}_{}.{}", fmt_str8(stem), fmt_uint(load_index), fmt_str8(extension)));
+    return(res);
 }
 
 internal b32
-hot_reload_load(Arena *arena, HotReloadModule *module)
+hot_reload_load(HotReloadModule *module)
 {
     b32 res = false;
     OS_FileProperties properties = os_file_properties(module->path);
@@ -23,11 +25,23 @@ hot_reload_load(Arena *arena, HotReloadModule *module)
     }
     module->modified_ns = properties.modified_ns;
 
-    Scratch s = scratch_begin(1, &arena);
+    String8 extension = str8_file_extension(module->path);
+    String8 stem      = module->path;
+    if(extension.size){
+        stem.size = module->path.size - extension.size - 1;
+    }
+    u8         copy_path_memory[OS_PATH_MAX];
+    FMT_Buffer copy_path_buffer = fmt_buffer_from_memory(copy_path_memory, sizeof(copy_path_memory));
+    fmt_to_buffer(&copy_path_buffer, "{}_{}.{}", fmt_str8(stem), fmt_uint(module->load_count), fmt_str8(extension));
+    String8 copy_path = hot_reload_path_from_fmt_buffer(&copy_path_buffer);
 
-    String8 bytes = os_read_entire_file(s.arena, module->path);
-    String8 copy_path = hot_reload_copy_path(arena, module->path, module->load_count);
-    b32 copied = bytes.size && os_write_entire_file(copy_path, bytes.str, cast(u64)bytes.size);
+    b32 copied = copy_path.size && os_file_copy(module->path, copy_path);
+
+    base_state_publish();
+    if(module->library){
+        HotReloadPublishFn *publish = cast(HotReloadPublishFn*)os_library_symbol(module->library, str8("hot_reload_module_publish"));
+        publish();
+    }
 
     void *library = NULL;
     if(copied){
@@ -39,14 +53,17 @@ hot_reload_load(Arena *arena, HotReloadModule *module)
         attach = cast(HotReloadAttachFn*)os_library_symbol(library, str8("hot_reload_module_attach"));
     }
 
+    b32 is_attached = attach && attach(g_base);
     HotReloadEntryFn *entry = NULL;
-    if(attach){
-        attach(g_base);
+    if(is_attached && module->entry_point_fn.size){
         entry = cast(HotReloadEntryFn*)os_library_symbol(library, module->entry_point_fn);
     }
+    b32 is_entry_found = !module->entry_point_fn.size || entry;
 
-    if(entry){ 
-        entry(module->api);
+    if(is_attached && is_entry_found){
+        if(entry){
+            entry(module->api);
+        }
         module->library    = library;
         module->load_count += 1;
         log_info("Loaded hot reload module {}", fmt_str8(copy_path));
@@ -56,44 +73,49 @@ hot_reload_load(Arena *arena, HotReloadModule *module)
         if(library){ os_library_close(library); }
     }
 
-    scratch_end(s);
     return(res);
 }
 
 internal b32
-hot_reload_open(Arena *arena, HotReloadModule *module, String8 file_name, String8 entry_point_fn, void *api)
+hot_reload_open(HotReloadModule *module, String8 file_name, String8 entry_point_fn, void *api)
 {
-    Scratch s = scratch_begin(1, &arena);
+    u8      exe_path_memory[OS_PATH_MAX];
+    String8 exe_path   = os_executable_path(exe_path_memory, sizeof(exe_path_memory));
+    String8 exe_folder = str8_chop_last_slash(exe_path);
 
-    String8 exe_path = os_executable_path(s.arena);
-
-    module->path = str8_fmt(arena, "{}/{}", fmt_str8(str8_chop_last_slash(exe_path)), fmt_str8(file_name));
-    module->entry_point_fn = str8_copy(arena, entry_point_fn);
+    FMT_Buffer path_buffer = fmt_buffer_from_memory(module->path_memory, sizeof(module->path_memory));
+    fmt_to_buffer(&path_buffer, "{}/{}", fmt_str8(exe_folder), fmt_str8(file_name));
+    module->path           = hot_reload_path_from_fmt_buffer(&path_buffer);
+    module->entry_point_fn = entry_point_fn;
     module->api            = api;
 
-    scratch_end(s);
-    b32 loaded = hot_reload_load(arena, module);
+    b32 loaded = hot_reload_load(module);
     return(loaded);
 }
 
 internal b32
-hot_reload_poll(Arena *arena, HotReloadModule *module)
+hot_reload_poll(HotReloadModule *module)
 {
     OS_FileProperties properties = os_file_properties(module->path);
     b32 module_unchanged = !properties.exists || properties.modified_ns == module->modified_ns;
     if(module_unchanged){
         return(false);
     }
-    b32 loaded = hot_reload_load(arena, module);
+    b32 loaded = hot_reload_load(module);
     return(loaded);
 }
 
 #if DOT_HOT_RELOAD_MODULE
 HOT_RELOAD_MODULE_EXPORT void
+hot_reload_module_publish(void)
+{
+    base_state_publish();
+}
+
+HOT_RELOAD_MODULE_EXPORT b32
 hot_reload_module_attach(BaseState *base_state)
 {
-    g_base = base_state;
-    Arena *rfl_arena = arena_create(.name = str8("Hot reload module reflection"));
-    rfl_init(rfl_arena);
+    b32 res = base_state_adopt(base_state);
+    return(res);
 }
 #endif

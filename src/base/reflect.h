@@ -111,6 +111,8 @@ typedef struct RFL_Registry
     HashMap(String8, RFL_TagDef*) tag_defs;
 }RFL_Registry;
 
+BASE_STATE(RFL_Registry, rfl_g_registry);
+
 LINKER_SECTION_DECLARE(RFL_Type);
 LINKER_SECTION_DECLARE(RFL_ConstDef);
 LINKER_SECTION_DECLARE(RFL_TagDef);
@@ -208,5 +210,7 @@ internal void      rfl_int_write(void *data, u32 size, i64 value);
 // Setup: run once at startup, before anything above is used at runtime.
 
 internal void      rfl_init(Arena *arena);
+// Registers this image's types into the existing registry, run again in every hot reloaded image
+internal void      rfl_types_register(void);
 
 #endif // !REFLECT_H

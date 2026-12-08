@@ -681,7 +681,7 @@ dot_ui_settings(DOT_UI *ui)
     Scratch s = scratch_begin(0,0);
     HashMapIter it = {0};
     int scope_id = 0;
-    for(DOT_SettingScope *scope = hm_iter_next(&g_settings.setting_scopes, &it); scope; scope = hm_iter_next(&g_settings.setting_scopes, &it)){
+    for(DOT_SettingScope *scope = hm_iter_next(&g_settings->setting_scopes, &it); scope; scope = hm_iter_next(&g_settings->setting_scopes, &it)){
         char *scope_label = dot_ui_label_from_string8(s.arena, scope->scope_name);
         if(nk_tree_push_id(nk, NK_TREE_NODE, scope_label, NK_MINIMIZED, scope_id++)){
             for(DOT_Setting *setting = scope->first_setting; setting; setting = setting->next){

@@ -6,17 +6,15 @@
 // Setup
 //
 internal String8
-os_executable_path(Arena *arena)
+os_executable_path(u8 *memory, i64 capacity)
 {
     String8 result = {0};
-    char    memory[OS_PATH_MAX];
-    u32     size = OS_PATH_MAX;
-    if(_NSGetExecutablePath(memory, &size) != 0){
+    u32     size = cast(u32)capacity;
+    if(_NSGetExecutablePath(cast(char*)memory, &size) != 0){
         log_warning("Could not resolve executable path, it needs {} bytes", fmt_uint(size));
         return(result);
     }
-    String8 path = str8_from_cstring(memory);
-    result = str8_copy(arena, path);
+    result = str8_from_cstring(cast(char*)memory);
     return(result);
 }
 

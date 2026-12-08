@@ -30,8 +30,6 @@
 // belong to the declarator before it, tags after the ';' apply to every declarator in that
 // decl that has none of its own. Only the last tag in a run is kept.
 
-global RFL_Registry rfl_g_registry;
-
 #define RFL_PRIMITIVE(T, k) \
     RFL_TYPE_MARKER(T); \
     RFL_DEFINE_TYPE(T, k, "", 0)
@@ -395,7 +393,7 @@ rfl_parse_tags(RFL_Parser *parser, RFL_Tag **out_tags)
 internal i64
 rfl_lookup_constant_value(RFL_Parser *parser, String8 name)
 {
-    RFL_Const *constant = hm_get(&rfl_g_registry.consts, name);
+    RFL_Const *constant = hm_get(&rfl_g_registry->consts, name);
     if(!constant){
         FatalErrorAt(parser->type->location, "Reflect {}: unknown constant '{}'; reflect its enum with ReflectEnum or add ReflectConst({})", fmt_str8(parser->type->name), fmt_str8(name), fmt_str8(name));
     }
@@ -536,7 +534,7 @@ rfl_parse_enum(RFL_Parser *parser)
             value = rfl_parse_expr(parser);
         }
         if(parser->mode == RFL_ParserMode_Evaluate){
-            RFL_Const *constant = hm_get(&rfl_g_registry.consts, value_name);
+            RFL_Const *constant = hm_get(&rfl_g_registry->consts, value_name);
             constant->value = value;
             constant->value_resolved = true;
         }
@@ -634,7 +632,7 @@ DOT_DIAGNOSTIC_POP
 internal RFL_Type *
 rfl_type_lookup(String8 name)
 {
-    RFL_Type **type_slot = hm_get(&rfl_g_registry.types, name);
+    RFL_Type **type_slot = hm_get(&rfl_g_registry->types, name);
     return(type_slot ? *type_slot : 0);
 }
 
@@ -650,7 +648,7 @@ rfl_register_enum_constants(RFL_Type *type)
 
     for(u32 value_index = 0; value_index < type->value_count; ++value_index){
         String8 name = type->values[value_index].name;
-        RFL_Const *constant = hm_get_or_create(rfl_g_registry.arena, &rfl_g_registry.consts, name);
+        RFL_Const *constant = hm_get_or_create(rfl_g_registry->arena, &rfl_g_registry->consts, name);
         if(constant->owner || constant->value_resolved){
             FatalErrorAt(type->location, "Reflect {}: constant '{}' is already defined", fmt_str8(type->name), fmt_str8(name));
         }
@@ -762,9 +760,9 @@ rfl_resolve_alias(RFL_Type *type)
 internal void
 rfl_register_tag_defs(Arena *arena)
 {
-    hm_init(arena, &rfl_g_registry.tag_defs, rfl_bucket_count(LINKER_SECTION_COUNT(RFL_TagDef)), hm_hasheq_string8);
+    hm_init(arena, &rfl_g_registry->tag_defs, rfl_bucket_count(LINKER_SECTION_COUNT(RFL_TagDef)), hm_hasheq_string8);
     for EACH_LINKER_SECTION_ITEM(RFL_TagDef, def){
-        RFL_TagDef **def_slot = hm_get_or_create(arena, &rfl_g_registry.tag_defs, def->name);
+        RFL_TagDef **def_slot = hm_get_or_create(arena, &rfl_g_registry->tag_defs, def->name);
         if(*def_slot && (*def_slot)->args_type->canonical == def->args_type->canonical){
             continue;
         }
@@ -786,7 +784,7 @@ rfl_parse_tag_args(Arena *arena)
         }
         for(u32 tag_index = 0; tag_index < type->tag_count; ++tag_index){
             RFL_Tag *tag = &type->tags[tag_index];
-            RFL_TagDef **def_slot = hm_get(&rfl_g_registry.tag_defs, tag->name);
+            RFL_TagDef **def_slot = hm_get(&rfl_g_registry->tag_defs, tag->name);
             if(def_slot){
                 tag->def   = *def_slot;
                 data_size += ALIGN_POW2(cast(u64)tag->def->args_type->canonical->size, 16);
@@ -818,13 +816,21 @@ rfl_parse_tag_args(Arena *arena)
 internal void
 rfl_init(Arena *arena)
 {
+    rfl_g_registry        = push_struct(arena, RFL_Registry);
+    rfl_g_registry->arena = arena;
+    rfl_types_register();
+}
+
+internal void
+rfl_types_register(void)
+{
+    Arena *arena = rfl_g_registry->arena;
     rfl_char_flags_init();
 
-    rfl_g_registry.arena = arena;
-    hm_init(arena, &rfl_g_registry.types, rfl_bucket_count(LINKER_SECTION_COUNT(RFL_Type)), hm_hasheq_string8);
+    hm_init(arena, &rfl_g_registry->types, rfl_bucket_count(LINKER_SECTION_COUNT(RFL_Type)), hm_hasheq_string8);
 
     for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
-        RFL_Type **type_slot = hm_get_or_create(arena, &rfl_g_registry.types, type->name);
+        RFL_Type **type_slot = hm_get_or_create(arena, &rfl_g_registry->types, type->name);
         if(*type_slot && rfl_type_same_definition(*type_slot, type)){
             type->canonical = *type_slot;
             continue;
@@ -884,10 +890,10 @@ rfl_init(Arena *arena)
         next_tags    += type->tag_count;
     }
 
-    hm_init(arena, &rfl_g_registry.consts, rfl_bucket_count(LINKER_SECTION_COUNT(RFL_ConstDef) + value_total), hm_hasheq_string8);
+    hm_init(arena, &rfl_g_registry->consts, rfl_bucket_count(LINKER_SECTION_COUNT(RFL_ConstDef) + value_total), hm_hasheq_string8);
 
     for EACH_LINKER_SECTION_ITEM(RFL_ConstDef, def){
-        RFL_Const *constant = hm_get_or_create(arena, &rfl_g_registry.consts, def->name);
+        RFL_Const *constant = hm_get_or_create(arena, &rfl_g_registry->consts, def->name);
         if(constant->def && constant->def->value == def->value){
             continue;
         }
@@ -1391,7 +1397,7 @@ DOT_TEST_SUITE(rfl_tests)
         SourceLocationInit(location)
     };
     String8 scale_name = str8("RFL_TEST_SCALE");
-    RFL_Const *scale = hm_get(&rfl_g_registry.consts, scale_name);
+    RFL_Const *scale = hm_get(&rfl_g_registry->consts, scale_name);
     DOT_TEST_CHECK(test, "duplicate const",     scale && scale->value == RFL_TEST_SCALE && scale->def != &rfl_test_scale_other_tu);
     DOT_TEST_CHECK(test, "values reserved",     flags->values == kind->values + kind->value_count || kind->values == flags->values + flags->value_count);
 

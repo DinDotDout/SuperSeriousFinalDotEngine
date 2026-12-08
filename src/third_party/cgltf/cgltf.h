@@ -97,6 +97,11 @@
 #include <stddef.h>
 #include <stdint.h> /* For uint8_t, uint32_t */
 
+// DOT_PATCH_BEGIN | added so the public functions can be exported from a shared library
+#ifndef CGLTF_API
+#define CGLTF_API
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -843,68 +848,68 @@ typedef struct cgltf_data
 	cgltf_file_options file;
 } cgltf_data;
 
-cgltf_result cgltf_parse(
+CGLTF_API cgltf_result cgltf_parse(
 		const cgltf_options* options,
 		const void* data,
 		cgltf_size size,
 		cgltf_data** out_data);
 
-cgltf_result cgltf_parse_file(
+CGLTF_API cgltf_result cgltf_parse_file(
 		const cgltf_options* options,
 		const char* path,
 		cgltf_data** out_data);
 
-cgltf_result cgltf_load_buffers(
+CGLTF_API cgltf_result cgltf_load_buffers(
 		const cgltf_options* options,
 		cgltf_data* data,
 		const char* gltf_path);
 
-cgltf_result cgltf_load_buffer_base64(const cgltf_options* options, cgltf_size size, const char* base64, void** out_data);
+CGLTF_API cgltf_result cgltf_load_buffer_base64(const cgltf_options* options, cgltf_size size, const char* base64, void** out_data);
 
-cgltf_size cgltf_decode_string(char* string);
-cgltf_size cgltf_decode_uri(char* uri);
+CGLTF_API cgltf_size cgltf_decode_string(char* string);
+CGLTF_API cgltf_size cgltf_decode_uri(char* uri);
 
-cgltf_result cgltf_validate(cgltf_data* data);
+CGLTF_API cgltf_result cgltf_validate(cgltf_data* data);
 
-void cgltf_free(cgltf_data* data);
+CGLTF_API void cgltf_free(cgltf_data* data);
 
-void cgltf_node_transform_local(const cgltf_node* node, cgltf_float* out_matrix);
-void cgltf_node_transform_world(const cgltf_node* node, cgltf_float* out_matrix);
+CGLTF_API void cgltf_node_transform_local(const cgltf_node* node, cgltf_float* out_matrix);
+CGLTF_API void cgltf_node_transform_world(const cgltf_node* node, cgltf_float* out_matrix);
 
-const uint8_t* cgltf_buffer_view_data(const cgltf_buffer_view* view);
+CGLTF_API const uint8_t* cgltf_buffer_view_data(const cgltf_buffer_view* view);
 
-const cgltf_accessor* cgltf_find_accessor(const cgltf_primitive* prim, cgltf_attribute_type type, cgltf_int index);
+CGLTF_API const cgltf_accessor* cgltf_find_accessor(const cgltf_primitive* prim, cgltf_attribute_type type, cgltf_int index);
 
-cgltf_bool cgltf_accessor_read_float(const cgltf_accessor* accessor, cgltf_size index, cgltf_float* out, cgltf_size element_size);
-cgltf_bool cgltf_accessor_read_uint(const cgltf_accessor* accessor, cgltf_size index, cgltf_uint* out, cgltf_size element_size);
-cgltf_size cgltf_accessor_read_index(const cgltf_accessor* accessor, cgltf_size index);
+CGLTF_API cgltf_bool cgltf_accessor_read_float(const cgltf_accessor* accessor, cgltf_size index, cgltf_float* out, cgltf_size element_size);
+CGLTF_API cgltf_bool cgltf_accessor_read_uint(const cgltf_accessor* accessor, cgltf_size index, cgltf_uint* out, cgltf_size element_size);
+CGLTF_API cgltf_size cgltf_accessor_read_index(const cgltf_accessor* accessor, cgltf_size index);
 
-cgltf_size cgltf_num_components(cgltf_type type);
-cgltf_size cgltf_component_size(cgltf_component_type component_type);
-cgltf_size cgltf_calc_size(cgltf_type type, cgltf_component_type component_type);
+CGLTF_API cgltf_size cgltf_num_components(cgltf_type type);
+CGLTF_API cgltf_size cgltf_component_size(cgltf_component_type component_type);
+CGLTF_API cgltf_size cgltf_calc_size(cgltf_type type, cgltf_component_type component_type);
 
-cgltf_size cgltf_accessor_unpack_floats(const cgltf_accessor* accessor, cgltf_float* out, cgltf_size float_count);
-cgltf_size cgltf_accessor_unpack_indices(const cgltf_accessor* accessor, void* out, cgltf_size out_component_size, cgltf_size index_count);
+CGLTF_API cgltf_size cgltf_accessor_unpack_floats(const cgltf_accessor* accessor, cgltf_float* out, cgltf_size float_count);
+CGLTF_API cgltf_size cgltf_accessor_unpack_indices(const cgltf_accessor* accessor, void* out, cgltf_size out_component_size, cgltf_size index_count);
 
 /* this function is deprecated and will be removed in the future; use cgltf_extras::data instead */
-cgltf_result cgltf_copy_extras_json(const cgltf_data* data, const cgltf_extras* extras, char* dest, cgltf_size* dest_size);
+CGLTF_API cgltf_result cgltf_copy_extras_json(const cgltf_data* data, const cgltf_extras* extras, char* dest, cgltf_size* dest_size);
 
-cgltf_size cgltf_mesh_index(const cgltf_data* data, const cgltf_mesh* object);
-cgltf_size cgltf_material_index(const cgltf_data* data, const cgltf_material* object);
-cgltf_size cgltf_accessor_index(const cgltf_data* data, const cgltf_accessor* object);
-cgltf_size cgltf_buffer_view_index(const cgltf_data* data, const cgltf_buffer_view* object);
-cgltf_size cgltf_buffer_index(const cgltf_data* data, const cgltf_buffer* object);
-cgltf_size cgltf_image_index(const cgltf_data* data, const cgltf_image* object);
-cgltf_size cgltf_texture_index(const cgltf_data* data, const cgltf_texture* object);
-cgltf_size cgltf_sampler_index(const cgltf_data* data, const cgltf_sampler* object);
-cgltf_size cgltf_skin_index(const cgltf_data* data, const cgltf_skin* object);
-cgltf_size cgltf_camera_index(const cgltf_data* data, const cgltf_camera* object);
-cgltf_size cgltf_light_index(const cgltf_data* data, const cgltf_light* object);
-cgltf_size cgltf_node_index(const cgltf_data* data, const cgltf_node* object);
-cgltf_size cgltf_scene_index(const cgltf_data* data, const cgltf_scene* object);
-cgltf_size cgltf_animation_index(const cgltf_data* data, const cgltf_animation* object);
-cgltf_size cgltf_animation_sampler_index(const cgltf_animation* animation, const cgltf_animation_sampler* object);
-cgltf_size cgltf_animation_channel_index(const cgltf_animation* animation, const cgltf_animation_channel* object);
+CGLTF_API cgltf_size cgltf_mesh_index(const cgltf_data* data, const cgltf_mesh* object);
+CGLTF_API cgltf_size cgltf_material_index(const cgltf_data* data, const cgltf_material* object);
+CGLTF_API cgltf_size cgltf_accessor_index(const cgltf_data* data, const cgltf_accessor* object);
+CGLTF_API cgltf_size cgltf_buffer_view_index(const cgltf_data* data, const cgltf_buffer_view* object);
+CGLTF_API cgltf_size cgltf_buffer_index(const cgltf_data* data, const cgltf_buffer* object);
+CGLTF_API cgltf_size cgltf_image_index(const cgltf_data* data, const cgltf_image* object);
+CGLTF_API cgltf_size cgltf_texture_index(const cgltf_data* data, const cgltf_texture* object);
+CGLTF_API cgltf_size cgltf_sampler_index(const cgltf_data* data, const cgltf_sampler* object);
+CGLTF_API cgltf_size cgltf_skin_index(const cgltf_data* data, const cgltf_skin* object);
+CGLTF_API cgltf_size cgltf_camera_index(const cgltf_data* data, const cgltf_camera* object);
+CGLTF_API cgltf_size cgltf_light_index(const cgltf_data* data, const cgltf_light* object);
+CGLTF_API cgltf_size cgltf_node_index(const cgltf_data* data, const cgltf_node* object);
+CGLTF_API cgltf_size cgltf_scene_index(const cgltf_data* data, const cgltf_scene* object);
+CGLTF_API cgltf_size cgltf_animation_index(const cgltf_data* data, const cgltf_animation* object);
+CGLTF_API cgltf_size cgltf_animation_sampler_index(const cgltf_animation* animation, const cgltf_animation_sampler* object);
+CGLTF_API cgltf_size cgltf_animation_channel_index(const cgltf_animation* animation, const cgltf_animation_channel* object);
 
 #ifdef __cplusplus
 }

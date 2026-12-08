@@ -35,11 +35,13 @@ typedef struct DOT_SettingKey
 
 typedef struct DOT_Settings
 {
+    Arena                                *arena;
     HashMap(String8, DOT_SettingScope)    setting_scopes;
     HashMap(DOT_SettingKey, DOT_Setting*) settings;
 }DOT_Settings;
 
-global DOT_Settings g_settings = {0};
+// Points at DOT_Engine.settings, every engine image registers its own setting variables into it
+BASE_STATE(DOT_Settings, g_settings);
 
 LINKER_SECTION_DECLARE(DOT_Setting);
 
@@ -75,11 +77,12 @@ dot__setting_key_hasheq(HashMapOpKind op, void *a, void *b, u64 key_size)
 internal void
 dot_settings_register_all(Arena *arena)
 {
-    hm_init(arena, &g_settings.setting_scopes, SETTINGS_SCOPE_BUCKETS_MAX, hm_hasheq_string8);
-    hm_init(arena, &g_settings.settings, SETTINGS_BUCKETS_MAX, dot_setting_key_hasheq);
+    g_settings->arena = arena;
+    hm_init(arena, &g_settings->setting_scopes, SETTINGS_SCOPE_BUCKETS_MAX, hm_hasheq_string8);
+    hm_init(arena, &g_settings->settings, SETTINGS_BUCKETS_MAX, dot_setting_key_hasheq);
     for EACH_LINKER_SECTION_ITEM(DOT_Setting, setting_it){
         DOT_SettingKey key = { .scope_name = setting_it->scope_name, .setting_name = setting_it->setting_name };
-        DOT_Setting **slot = hm_get_or_create(arena, &g_settings.settings, key);
+        DOT_Setting **slot = hm_get_or_create(arena, &g_settings->settings, key);
         AssertAt(setting_it->location, !*slot,
                  "Setting [{}] {} registered twice, first at {}:{}",
                  fmt_str8(key.scope_name), fmt_str8(key.setting_name),
@@ -87,17 +90,45 @@ dot_settings_register_all(Arena *arena)
                  fmt_uint((*slot)->location.line));
         *slot = setting_it;
 
-        DOT_SettingScope *setting_scope = hm_get_or_create(arena, &g_settings.setting_scopes, setting_it->scope_name);
+        DOT_SettingScope *setting_scope = hm_get_or_create(arena, &g_settings->setting_scopes, setting_it->scope_name);
         setting_scope->scope_name = setting_it->scope_name;
         SLL_STACK_PUSH(setting_scope->first_setting, setting_it);
     }
 }
 
+// BASE_STATE_HOOK: registers this image's setting variables and copies the previous image's
+// values into them
+internal void
+dot_settings_reload(void)
+{
+    if(!g_settings){
+        return;
+    }
+    DOT_Settings previous_settings = *g_settings;
+    dot_settings_register_all(previous_settings.arena);
+    for EACH_LINKER_SECTION_ITEM(DOT_Setting, setting_it){
+        DOT_SettingKey key = { .scope_name = setting_it->scope_name, .setting_name = setting_it->setting_name };
+        DOT_Setting **previous_slot = hm_get(&previous_settings.settings, key);
+        if(!previous_slot){
+            continue;
+        }
+        DOT_Setting *previous_setting = *previous_slot;
+        b32 has_same_type = str8_equal(previous_setting->type_def->name, setting_it->type_def->name) &&
+                            rfl_type_same_definition(previous_setting->type_def, setting_it->type_def);
+        if(has_same_type){
+            MEMORY_COPY(setting_it->data, previous_setting->data, setting_it->type_def->size);
+        }else{
+            log_warning("Setting [{}] {} changed type, using its default", fmt_str8(key.scope_name), fmt_str8(key.setting_name));
+        }
+    }
+}
+BASE_STATE_HOOK(dot_settings_reload);
+
 internal DOT_Setting *
 dot_setting_find(String8 scope_name, String8 setting_name)
 {
     DOT_SettingKey key = { .scope_name = scope_name, .setting_name = setting_name };
-    DOT_Setting **found = hm_get(&g_settings.settings, key);
+    DOT_Setting **found = hm_get(&g_settings->settings, key);
     return(found ? *found : NULL);
 }
 

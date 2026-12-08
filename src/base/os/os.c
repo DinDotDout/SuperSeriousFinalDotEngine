@@ -4,7 +4,6 @@ enum
     OS_STACKTRACE_MAX_INLINED               = 32,
     OS_STACKTRACE_NAME_SIZE                 = 512,
     OS_STACKTRACE_FRAME_BACKING_TEXT_SIZE   = 8192,
-    OS_PATH_MAX                             = 4096,
 };
 
 typedef struct OS_StacktraceEntry
@@ -51,34 +50,34 @@ internal OS_StacktraceEntry *os_stacktrace_frame_push_entry(OS_StacktraceFrame *
 internal void
 os_set_working_directory_to_project_root(void)
 {
-    TempArena temp = temp_arena_start(g_base->os->arena);
+    TempArena temp = temp_arena_start(g_os->arena);
 
-    String8 exe_path    = os_executable_path(temp.arena);
+    u8      exe_path_memory[OS_PATH_MAX];
+    String8 exe_path    = os_executable_path(exe_path_memory, sizeof(exe_path_memory));
     String8 exe_folder  = str8_chop_last_slash(exe_path);
     String8 root        = str8_chop_last_slash(exe_folder);
     if(root.size == 0){
         log_warning("Could not resolve the project root from the executable path");
-        goto cleanup;
-    }
-    String8 root_path = str8_copy(temp.arena, root);
-    if(!os_working_directory_set(root_path)){
-        log_warning("Could not change working directory to {}", fmt_str8(root_path));
+    }else{
+        String8 root_path = str8_copy(temp.arena, root);
+        if(!os_working_directory_set(root_path)){
+            log_warning("Could not change working directory to {}", fmt_str8(root_path));
+        }
     }
 
-cleanup:
     temp_arena_restore(temp);
 }
 
 internal void
 os_init(void)
 {
-    g_base->os = os_ctx_create();
-#if DOT_DEBUG
-#   if DOT_USE_HANDLERS
-    os_install_handlers();
-#   endif
-#endif
-    os_set_working_directory_to_project_root();
+    g_os = os_ctx_create();
+    if(DOT_CRASH_HANDLERS){
+        os_install_handlers();
+    }
+    if(DOT_WORKING_DIRECTORY_PROJECT_ROOT){
+        os_set_working_directory_to_project_root();
+    }
 }
 
 ////////////////////////////////////////////////////////////////
@@ -218,6 +217,32 @@ os_write_entire_file(String8 path, void const *data, u64 size)
     }
     os_file_close(file);
     return(result);
+}
+
+internal b32
+os_file_copy(String8 src, String8 dst)
+{
+    u8      chunk[DOT_KB(64)];
+    OS_File src_file = os_file_open(src, OS_FileAccessFlag_Read);
+    OS_File dst_file = os_file_open(dst, OS_FileAccessFlag_Write | OS_FileAccessFlag_Create | OS_FileAccessFlag_Truncate);
+    b32 res = os_file_is_open(src_file) && os_file_is_open(dst_file);
+
+    u64 size   = res ? os_file_size(src_file) : 0;
+    u64 offset = 0;
+    while(res && offset < size){
+        u64     chunk_size = DOT_MIN(size - offset, sizeof(chunk));
+        String8 read       = os_file_read_at(src_file, offset, chunk, chunk_size);
+        i64     written    = os_file_write_at(dst_file, offset, read.str, cast(u64)read.size);
+        res     = read.size == cast(i64)chunk_size && written == read.size;
+        offset += chunk_size;
+    }
+
+    if(!res){
+        log_warning("Could not copy {} to {}", fmt_str8(src), fmt_str8(dst));
+    }
+    os_file_close(src_file);
+    os_file_close(dst_file);
+    return(res);
 }
 
 ////////////////////////////////////////////////////////////////

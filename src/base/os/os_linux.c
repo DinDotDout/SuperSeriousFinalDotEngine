@@ -26,7 +26,7 @@ typedef struct OS_Symbolizer
 // Setup
 //
 internal String8
-os_executable_path_read(u8 *memory, i64 capacity)
+os_executable_path(u8 *memory, i64 capacity)
 {
     String8 result = {0};
     i64 size = readlink("/proc/self/exe", cast(char*)memory, cast(size_t)capacity);
@@ -34,16 +34,8 @@ os_executable_path_read(u8 *memory, i64 capacity)
         log_warning("Could not resolve executable path: {}", fmt_cstr(strerror(errno)));
         return(result);
     }
+    memory[size] = 0;
     result = str8_make(memory, cast(u64)size);
-    return(result);
-}
-
-internal String8
-os_executable_path(Arena *arena)
-{
-    u8      memory[OS_PATH_MAX];
-    String8 path   = os_executable_path_read(memory, sizeof(memory));
-    String8 result = str8_copy(arena, path);
     return(result);
 }
 
@@ -218,7 +210,7 @@ os_symbolizer_begin(OS_Symbolizer *symbolizer)
     symbolizer->from_child = -1;
     os_symbolizer_spawn(symbolizer);
     symbolizer->process_alive    = symbolizer->to_child >= 0 && symbolizer->from_child >= 0;
-    symbolizer->exe_path = os_executable_path_read(symbolizer->exe_path_memory, sizeof(symbolizer->exe_path_memory));
+    symbolizer->exe_path = os_executable_path(symbolizer->exe_path_memory, sizeof(symbolizer->exe_path_memory));
 }
 
 internal void

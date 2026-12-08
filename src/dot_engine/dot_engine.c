@@ -1,3 +1,9 @@
+// Base features the engine uses (base/base_config.h)
+#define DOT_APP_MAIN                        1
+#define DOT_WORKING_DIRECTORY_PROJECT_ROOT  1
+#define DOT_CRASH_HANDLERS                  1
+#define DOT_HOT_RELOAD_MODULE_NAME          "dot_engine"
+
 // Before base, whose qualifier macros (global, internal) collide with names in these headers
 #include "base/build_ctx.h"
 #if !DOT_SPLIT_THIRD_PARTY
@@ -13,9 +19,29 @@
 #include "dot_engine/scene.c"
 #include "dot_engine/render_modules.c"
 #include "dot_engine/game.c"
-#if !DOT_HOT_RELOAD
-#   include "game/game_include.h"
-#endif
+#include "game/game_include.h"
+
+b32
+app_create(i32 arg_count, String8 arg_values[])
+{
+    g_engine = dot_engine_create(arg_count, arg_values);
+    b32 res = g_engine != NULL;
+    return(res);
+}
+
+b32
+app_tick(void)
+{
+    b32 res = dot_engine_tick(g_engine);
+    return(res);
+}
+
+void
+app_destroy(void)
+{
+    dot_engine_destroy(g_engine);
+    g_engine = NULL;
+}
 
 DOT_BOOT_SETTING(u32,"Core",          g_core_reserve_memory_size_b, DOT_MB(512));
 DOT_BOOT_SETTING(u32,"ThreadContext", g_per_thread_reserve_temp_arena_size_b, DOT_MB(128));
@@ -29,7 +55,8 @@ enum
 };
 
 typedef ProgramEntryFlag DOT_EngineModeKind;
-enum{
+enum
+{
     DOT_EngineRunModeKind_Default,
     DOT_EngineRunModeKind_TestsRun,
     DOT_EngineRunModeKind_TestsList,
@@ -55,36 +82,45 @@ internal read_only ProgramEntryFlagCtx flag_table[] = {
 #endif
 };
 
-int
-entry_point(int argc, String8 arg_values[])
+internal DOT_Engine *
+dot_engine_create(i32 arg_count, String8 arg_values[])
 {
     Arena *core_arena = arena_create(.reserve_size = g_core_reserve_memory_size_b, .name = str8("Core Arena"));
     threadctx_init(g_per_thread_temp_arena_count, g_per_thread_reserve_temp_arena_size_b);
     rfl_init(core_arena);
 
+    DOT_Engine *engine  = push_struct(core_arena, DOT_Engine);
+    engine->engine_name = str8("Super Serious Final Dot Engine");
+    engine->core_arena  = core_arena;
+    g_settings          = &engine->settings;
+
     dot_settings_register_all(core_arena);
     dot_settings_apply_config(core_arena, str8(DOT_ENGINE_CONFIG_PATH));
 
-    b32 show_help = program_entry_flags_apply(ArrayCount(flag_table), flag_table, argc, arg_values);
-    if(show_help){
-        arena_destroy(core_arena);
-        return(0);
+    DOT_Engine *res = NULL;
+    b32 should_close = program_entry_flags_apply(ArrayCount(flag_table), flag_table, arg_count, arg_values);
+    if(!should_close){
+        b32 headless = g_engine_mode != DOT_EngineRunModeKind_Default;
+        dot_engine_init(engine, headless);
+
+        partial_switch_begin(g_engine_mode){
+        case DOT_EngineRunModeKind_TestsRun:  dot_test_suites_run();   break;
+        case DOT_EngineRunModeKind_TestsList: dot_test_suites_print(); break;
+        default:                              res = engine;            break;
+        }partial_switch_end;
     }
-    b32 headless = g_engine_mode != DOT_EngineRunModeKind_Default;
+    if(!res){
+        arena_destroy(core_arena);
+    }
+    return(res);
+}
 
-    DOT_Engine engine = {.engine_name = str8("Super Serious Final Dot Engine")};
-    dot_engine_init(&engine, headless);
-
-    partial_switch_begin(g_engine_mode){
-    case DOT_EngineRunModeKind_TestsRun:  dot_test_suites_run();   arena_destroy(core_arena); return 0;
-    case DOT_EngineRunModeKind_TestsList: dot_test_suites_print(); arena_destroy(core_arena); return 0;
-    }partial_switch_end;
-
-    dot_engine_run(&engine);
-    dot_engine_shutdown(&engine);
+internal void
+dot_engine_destroy(DOT_Engine *engine)
+{
+    Arena *core_arena = engine->core_arena;
+    dot_engine_shutdown(engine);
     arena_destroy(core_arena);
-
-    return(0);
 }
 
 internal void
@@ -114,48 +150,49 @@ dot_engine_init(DOT_Engine *engine, b32 headless)
         dot_model_baker_init(&engine->model_baker, engine->renderer->device);
         dot_asset_cache_init(engine->renderer->permanent_arena, engine->renderer, &engine->model_baker, &engine->asset_cache);
 
-        DOT_PROFILE_BLOCK("Game init"){ dot_app_init(&engine->app, &engine->game_module, engine->permanent_arena, engine->renderer, &engine->render_modules, &engine->scene, &engine->window, &engine->ui, &engine->asset_cache); }
+        DOT_PROFILE_BLOCK("Game init"){ dot_app_init(&engine->app, engine->renderer, &engine->render_modules, &engine->scene, &engine->window, &engine->ui, &engine->asset_cache); }
+        engine->fps_window_start_ns = os_time_ns();
     }
 }
 
-internal void
-dot_engine_run(DOT_Engine *engine)
+internal b32
+dot_engine_tick(DOT_Engine *engine)
 {
-    DOT_AppState *app = &engine->app;
-    u64 fps_window_start_ns = os_time_ns();
-    u32 fps_frame_count     = 0;
-    u64 last_frame_ns       = 0;
-    b32 keep_running        = true;
-    while(keep_running && !dot_window_should_close(&engine->window) && !exit_point_requested()){
-        DOT_PROFILE_BLOCK("Poll events"){ dot_window_poll_events(&engine->window); }
-        DOT_PROFILE_BLOCK("Game reload"){ dot_app_reload(app, &engine->game_module); }
-        i32x2 window_size = dot_window_get_size(&engine->window);
-        dot_ui_frame_begin(&engine->ui, &engine->window.input, window_size);
-
-        fps_frame_count += 1;
-        u64 now_ns = os_time_ns();
-        f32 dt = last_frame_ns == 0 ? 0.0f : cast(f32)(now_ns - last_frame_ns) / 1e9f;
-        last_frame_ns = now_ns;
-        app->dt = dt;
-        u64 fps_elapsed_ns     = now_ns - fps_window_start_ns;
-        b32 fps_window_elapsed = fps_elapsed_ns >= MS_TO_NS(DOT_FPS_WINDOW_MS);
-        if(fps_window_elapsed){
-            app->fps            = cast(f64)fps_frame_count * 1e9 / cast(f64)fps_elapsed_ns;
-            app->frame_ms       = cast(f64)fps_elapsed_ns / 1e6 / cast(f64)fps_frame_count;
-            fps_frame_count     = 0;
-            fps_window_start_ns = now_ns;
-        }
-
-        i32x2 framebuffer_size = dot_window_get_framebuffer_size(&engine->window);
-        DOT_PROFILE_BLOCK("Frame begin"){   rn_frame_begin(engine->renderer, framebuffer_size); }
-        DOT_PROFILE_BLOCK("Game tick"){     keep_running = game_api.tick(app); }
-        if(!dot_window_is_minimized(&engine->window)){
-            DOT_PROFILE_BLOCK("Render passes"){ dot_render_modules_record(&engine->render_modules, engine->renderer, &engine->scene); }
-        }
-                                            dot_ui_frame_end(&engine->ui);
-        DOT_PROFILE_BLOCK("Frame end"){     rn_frame_end(engine->renderer); }
-        DOT_PROFILE_FRAME_MARK();
+    b32 is_stop_requested = dot_window_should_close(&engine->window) || exit_point_requested();
+    if(is_stop_requested){
+        return(false);
     }
+
+    DOT_AppState *app = &engine->app;
+    DOT_PROFILE_BLOCK("Poll events"){ dot_window_poll_events(&engine->window); }
+    i32x2 window_size = dot_window_get_size(&engine->window);
+    dot_ui_frame_begin(&engine->ui, &engine->window.input, window_size);
+
+    engine->fps_frame_count += 1;
+    u64 now_ns = os_time_ns();
+    f32 dt = engine->last_frame_ns == 0 ? 0.0f : cast(f32)(now_ns - engine->last_frame_ns) / 1e9f;
+    engine->last_frame_ns = now_ns;
+    app->dt = dt;
+    u64 fps_elapsed_ns     = now_ns - engine->fps_window_start_ns;
+    b32 fps_window_elapsed = fps_elapsed_ns >= MS_TO_NS(DOT_FPS_WINDOW_MS);
+    if(fps_window_elapsed){
+        app->fps                    = cast(f64)engine->fps_frame_count * 1e9 / cast(f64)fps_elapsed_ns;
+        app->frame_ms               = cast(f64)fps_elapsed_ns / 1e6 / cast(f64)engine->fps_frame_count;
+        engine->fps_frame_count     = 0;
+        engine->fps_window_start_ns = now_ns;
+    }
+
+    b32 keep_running = true;
+    i32x2 framebuffer_size = dot_window_get_framebuffer_size(&engine->window);
+    DOT_PROFILE_BLOCK("Frame begin"){   rn_frame_begin(engine->renderer, framebuffer_size); }
+    DOT_PROFILE_BLOCK("Game tick"){     keep_running = game_api.tick(app); }
+    if(!dot_window_is_minimized(&engine->window)){
+        DOT_PROFILE_BLOCK("Render passes"){ dot_render_modules_record(&engine->render_modules, engine->renderer, &engine->scene); }
+    }
+                                        dot_ui_frame_end(&engine->ui);
+    DOT_PROFILE_BLOCK("Frame end"){     rn_frame_end(engine->renderer); }
+    DOT_PROFILE_FRAME_MARK();
+    return(keep_running);
 }
 
 internal void

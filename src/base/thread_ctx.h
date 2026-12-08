@@ -18,8 +18,17 @@ typedef struct ThreadCtx
     i32 log_nesting_depth;
 }ThreadCtx;
 
+// Thread state every loaded image shares through BaseState
+typedef struct ThreadCtxShared
+{
+    u32          thread_id_counter;
+    ThreadCtx *(*thread_ctx_get)(void);
+}ThreadCtxShared;
+
+BASE_STATE(ThreadCtxShared, g_thread_ctx_shared);
+
 // Only the image that ran base_init uses its storage. Every image caches a pointer to it per
-// thread, resolved through BaseState.thread_ctx_get on first use
+// thread, resolved through ThreadCtxShared.thread_ctx_get on first use
 internal thread_local ThreadCtx  t_thread_ctx_storage;
 internal thread_local ThreadCtx *t_thread_ctx;
 

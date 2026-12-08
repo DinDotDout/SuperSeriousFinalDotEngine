@@ -31,6 +31,8 @@ typedef struct OS_Ctx
     b8      stacktrace_symbols_initialized;
 }OS_Ctx;
 
+BASE_STATE_REGISTER(OS_Ctx, g_os);
+
 ////////////////////////////////////////////////////////////////
 //
 // Setup
@@ -77,17 +79,15 @@ os_abort(void)
 }
 
 internal String8
-os_executable_path(Arena *arena)
+os_executable_path(u8 *memory, i64 capacity)
 {
     String8 result = {0};
-    char    memory[OS_PATH_MAX];
-    u32     size = GetModuleFileNameA(NULL, memory, OS_PATH_MAX);
-    if(size == 0 || size == OS_PATH_MAX){
+    u32     size = GetModuleFileNameA(NULL, cast(char*)memory, cast(u32)capacity);
+    if(size == 0 || size == capacity){
         log_warning("Could not resolve executable path (error={})", fmt_uint(GetLastError()));
         return(result);
     }
-    String8 path = str8_make(cast(u8*)memory, size);
-    result = str8_copy(arena, path);
+    result = str8_make(memory, size);
     return(result);
 }
 
@@ -127,12 +127,12 @@ os_stacktrace_capture(void **frames, u32 capacity)
 internal void
 os_symbolizer_begin(OS_Symbolizer *symbolizer)
 {
-    AcquireSRWLockExclusive(&g_base->os->stacktrace_lock);
+    AcquireSRWLockExclusive(&g_os->stacktrace_lock);
     symbolizer->process = GetCurrentProcess();
-    if(!g_base->os->stacktrace_symbols_initialized){
+    if(!g_os->stacktrace_symbols_initialized){
         SymSetOptions(SymGetOptions() | SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
         SymInitialize(symbolizer->process, NULL, TRUE);
-        g_base->os->stacktrace_symbols_initialized = true;
+        g_os->stacktrace_symbols_initialized = true;
     }else{
         SymRefreshModuleList(symbolizer->process);
     }
@@ -196,7 +196,7 @@ internal void
 os_symbolizer_end(OS_Symbolizer *symbolizer)
 {
     DOT_UNUSED(symbolizer);
-    ReleaseSRWLockExclusive(&g_base->os->stacktrace_lock);
+    ReleaseSRWLockExclusive(&g_os->stacktrace_lock);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -470,14 +470,14 @@ os_library_is_loaded(String8 name)
 internal Mutex
 mutex_alloc(void)
 {
-    AcquireSRWLockExclusive(&g_base->os->lock);
-    OS_MutexEntry *entry = g_base->os->free_mutexes;
+    AcquireSRWLockExclusive(&g_os->lock);
+    OS_MutexEntry *entry = g_os->free_mutexes;
     if(entry){
-        g_base->os->free_mutexes = entry->next;
+        g_os->free_mutexes = entry->next;
     }else{
-        entry = push_struct(g_base->os->arena, OS_MutexEntry);
+        entry = push_struct(g_os->arena, OS_MutexEntry);
     }
-    ReleaseSRWLockExclusive(&g_base->os->lock);
+    ReleaseSRWLockExclusive(&g_os->lock);
 
     MEMORY_ZERO_STRUCT(entry);
     InitializeSRWLock(&entry->lock);
@@ -489,10 +489,10 @@ internal void
 mutex_release(Mutex mutex)
 {
     OS_MutexEntry *entry = cast(OS_MutexEntry*)mutex.handle;
-    AcquireSRWLockExclusive(&g_base->os->lock);
-    entry->next = g_base->os->free_mutexes;
-    g_base->os->free_mutexes = entry;
-    ReleaseSRWLockExclusive(&g_base->os->lock);
+    AcquireSRWLockExclusive(&g_os->lock);
+    entry->next = g_os->free_mutexes;
+    g_os->free_mutexes = entry;
+    ReleaseSRWLockExclusive(&g_os->lock);
 }
 
 internal void

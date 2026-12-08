@@ -13,6 +13,11 @@ typedef struct ExitPointCtx
 }ExitPointCtx;
 
 ////////////////////////////////////////////////////////////////
+/// EXIT_POINT_GLOBALS
+
+BASE_STATE(ExitPointCtx, g_exit_point);
+
+////////////////////////////////////////////////////////////////
 /// EXIT_POINT_FUNCTIONS
 
 internal void    exit_point_set_target(String8 name);

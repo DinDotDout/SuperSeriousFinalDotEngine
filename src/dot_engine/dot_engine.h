@@ -15,19 +15,8 @@
 
 #include "base/base_include.h"
 
-// Engine functions the game calls. Plain internal in unity builds, exported from the engine and
-// imported by the game module (DOT_HOT_RELOAD_MODULE) with hot reload on
-#if !DOT_HOT_RELOAD
-#   define DOT_ENGINE_API internal
-#elif DOT_OS_WINDOWS && DOT_HOT_RELOAD_MODULE
-#   define DOT_ENGINE_API __declspec(dllimport)
-#elif DOT_OS_WINDOWS
-#   define DOT_ENGINE_API __declspec(dllexport)
-#elif DOT_HOT_RELOAD_MODULE
-#   define DOT_ENGINE_API
-#else
-#   define DOT_ENGINE_API __attribute__((visibility("default")))
-#endif
+// Engine functions the game calls. The game is built into the engine image
+#define DOT_ENGINE_API internal
 
 #include "dot_engine/dot_engine_config.h"
 #include "dot_engine/window.h"
@@ -43,6 +32,7 @@
 #include "dot_engine/render_modules.h"
 #include "dot_engine/game.h"
 
+// Lives at the start of the core arena, which also holds the settings and reflection registries
 typedef struct DOT_Engine
 {
     String8 engine_name;
@@ -54,12 +44,26 @@ typedef struct DOT_Engine
     DOT_ModelBaker model_baker;
     DOT_AssetCache asset_cache;
     DOT_AppState app;
-    HotReloadModule game_module;
     // DOT_AssetDB *asset_db;
+
+    Arena *core_arena;
     Arena *permanent_arena;
+
+    DOT_Settings settings;
+
+    u64 fps_window_start_ns;
+    u32 fps_frame_count;
+    u64 last_frame_ns;
 }DOT_Engine;
 
+BASE_STATE(DOT_Engine, g_engine);
+
+// create returns NULL when nothing is left to run (help, tests)
+internal DOT_Engine *dot_engine_create(i32 arg_count, String8 arg_values[]);
+internal b32         dot_engine_tick(DOT_Engine *engine);
+internal void        dot_engine_destroy(DOT_Engine *engine);
+
 internal void dot_engine_init(DOT_Engine *engine, b32 headless);
-internal void dot_engine_run(DOT_Engine *engine);
 internal void dot_engine_shutdown(DOT_Engine *engine);
+
 #endif // !DOT_ENGINE_H

@@ -22,6 +22,7 @@ DOT_DIAGNOSTIC_PUSH
 #endif
 
 #include "base/string.h"
+#include "base/base_state.h"
 #include "base/os/os.h"
 #include "base/debug.h"
 #include "base/math.h"
@@ -33,7 +34,6 @@ DOT_DIAGNOSTIC_PUSH
 #include "base/reflect.h"
 #include "base/thread_ctx.h"
 #include "base/exit_point.h"
-#include "base/base_state.h"
 #include "base/hot_reload.h"
 #include "base/templates/sort_include.h"
 
@@ -52,7 +52,6 @@ DOT_DIAGNOSTIC_PUSH
 DOT_DIAGNOSTIC_POP
 
 #include "base/dot.c"
-#include "base/base_state.c"
 #include "base/os/os.c"
 #include "base/containters.c"
 #include "base/test_suite.c"
@@ -62,12 +61,11 @@ DOT_DIAGNOSTIC_POP
 #include "base/debug.c"
 #include "base/hashmap.c"
 #include "base/reflect.c"
+#include "base/base_state.c"
 #include "base/thread_ctx.c"
 #include "base/hot_reload.c"
 #include "base/exit_point.c"
-#if !DOT_HOT_RELOAD_MODULE
-#   include "base/program_entry_point.c"
-#endif
+#include "base/program_entry_point.c"
 DOT_DIAGNOSTIC_POP
 
 #endif // !BASE_INC_H

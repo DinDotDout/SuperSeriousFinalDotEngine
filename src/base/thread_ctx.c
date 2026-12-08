@@ -8,7 +8,7 @@ internal ThreadCtx *
 threadctx_current(void)
 {
     if(!t_thread_ctx){
-        t_thread_ctx = g_base->thread_ctx_get();
+        t_thread_ctx = g_thread_ctx_shared->thread_ctx_get();
     }
     return(t_thread_ctx);
 }
@@ -37,7 +37,7 @@ threadctx_init(u32 arena_count, u64 arena_size)
 {
     threadctx_init_arenas(arena_count, arena_size);
     ThreadCtx *thread_ctx = threadctx_current();
-    thread_ctx->thread_id = ins_atomic_u32_add_eval(&g_base->thread_id_counter, 1);
+    thread_ctx->thread_id = ins_atomic_u32_add_eval(&g_thread_ctx_shared->thread_id_counter, 1);
 }
 
 internal void
@@ -66,7 +66,7 @@ threadctx_count()
 {
     ThreadCtx *thread_ctx = threadctx_current();
     Assert(thread_ctx->thread_id != 0, "Thread ctx not initialized, call threadctx_init on this thread first");
-    return g_base->thread_id_counter;
+    return g_thread_ctx_shared->thread_id_counter;
 }
 
 internal Scratch

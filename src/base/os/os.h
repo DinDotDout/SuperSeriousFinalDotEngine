@@ -22,6 +22,11 @@ enum
 };
 #endif
 
+enum
+{
+    OS_PATH_MAX = 4096,
+};
+
 typedef u32 OS_FileAccessFlags;
 enum
 {
@@ -74,6 +79,9 @@ typedef struct OS_StacktraceItem
 
 typedef void OS_StacktraceItemFn(OS_StacktraceItem *item);
 
+// Defined privately by os_posix.c / os_windows.c
+global struct OS_Ctx *g_os;
+
 ////////////////////////////////////////////////////////////////
 //
 // Setup
@@ -82,7 +90,8 @@ internal void           os_init(void);
 internal _Noreturn void os_abort(void);
 internal void           os_install_handlers(void);
 internal void           os_stacktrace_walk(u32 skip_frame_count, OS_StacktraceItemFn *item_fn);
-internal String8        os_executable_path(Arena *arena);
+// Null terminated in memory, empty when it doesn't fit
+internal String8        os_executable_path(u8 *memory, i64 capacity);
 internal b32            os_working_directory_set(String8 path);
 internal b32            os_debugger_attached(void);
 internal b32            os_stderr_color_enable(void);
@@ -112,6 +121,7 @@ internal b32                os_file_exists(String8 path);
 internal b32                os_file_is_newer(String8 a, String8 b);
 internal b32                os_file_delete(String8 path);
 internal b32                os_file_move(String8 src, String8 dst);
+internal b32                os_file_copy(String8 src, String8 dst);
 internal String8            os_read_entire_file(Arena *arena, String8 path);
 internal b32                os_write_entire_file(String8 path, void const *data, u64 size);
 internal b32                os_directory_create_if_not_exists(String8 path);

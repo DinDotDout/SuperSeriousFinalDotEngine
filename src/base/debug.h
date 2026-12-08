@@ -30,14 +30,6 @@ struct SourceLocation
     u32     line;
 };
 
-#ifndef DOT_SOURCE_LOCATION
-#   define DOT_SOURCE_LOCATION DOT_DEBUG
-#endif
-
-#if DOT_DEBUG && !DOT_SOURCE_LOCATION
-#   error "Debug logs and asserts print source locations: DOT_SOURCE_LOCATION must stay on while DOT_DEBUG is on"
-#endif
-
 #if DOT_SOURCE_LOCATION
 #   define SourceLocation()            ((SourceLocation){ .file = str8_lit(__FILE__), .line = __LINE__ })
 #   define SourceLocationField(field)  SourceLocation field;
@@ -79,6 +71,8 @@ typedef struct LOG_Ctx
 
     LOG_SeverityKind min_severity;
 }LOG_Ctx;
+
+BASE_STATE(LOG_Ctx, g_log);
 
 internal void log_init(void);
 internal void log_set_min_severity(LOG_SeverityKind min_severity);

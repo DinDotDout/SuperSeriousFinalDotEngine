@@ -7,10 +7,6 @@
 #   define DOT_DEBUG 1
 #endif
 
-#ifndef DOT_DEBUG_ALLOCATORS
-#   define DOT_DEBUG_ALLOCATORS 0
-#endif
-
 #if defined(_WIN32)
 #   define DOT_OS_WINDOWS   1
 #   define DOT_OS_LINUX     0
@@ -159,5 +155,7 @@ enum
 #   define ASAN_UNPOISON(addr, size)    ((void)0)
 #   define NO_ASAN
 #endif
+
+#include "base/base_config.h"
 
 #endif // !BUILD_CTX_H

@@ -3,21 +3,6 @@
 
 #define DOT_GAME_ASSET_PATH  DOT_ENGINE_ASSET_PATH
 
-#if DOT_OS_WINDOWS
-#   define DOT_GAME_MODULE_FILE "game.dll"
-#else
-#   define DOT_GAME_MODULE_FILE "libgame.so"
-#endif
-
-// Only game_get_api leaves the game module
-#if !DOT_HOT_RELOAD
-#   define DOT_GAME_API internal
-#elif DOT_OS_WINDOWS
-#   define DOT_GAME_API __declspec(dllexport)
-#else
-#   define DOT_GAME_API __attribute__((visibility("default")))
-#endif
-
 ////////////////////////////////////////////////////////////////
 /// DOT_GAME_TYPES
 
@@ -59,13 +44,9 @@ internal SizeAlign game_state_size_align(void);
 internal b32       game_init(DOT_AppState *app);
 internal b32       game_tick(DOT_AppState *app);
 
-// The module's HotReloadEntryFn, api is a DOT_GameProcedures
-DOT_GAME_API void game_get_api(void *api);
-
 ////////////////////////////////////////////////////////////////
 /// DOT_GAME_FUNCTIONS
 
-internal void dot_app_init(DOT_AppState *app, HotReloadModule *game_module, Arena *arena, RN_RenderCtx *renderer, DOT_RenderModules *render_modules, DOT_Scene *scene, DOT_Window *window, DOT_UI *ui, DOT_AssetCache *asset_cache);
-internal b32  dot_app_reload(DOT_AppState *app, HotReloadModule *game_module);
+internal void dot_app_init(DOT_AppState *app, RN_RenderCtx *renderer, DOT_RenderModules *render_modules, DOT_Scene *scene, DOT_Window *window, DOT_UI *ui, DOT_AssetCache *asset_cache);
 
 #endif // !DOT_GAME_H

@@ -1,10 +1,6 @@
 #ifndef BASE_TESTS_H
 #define BASE_TESTS_H
 
-#ifndef DOT_TESTS
-#   define DOT_TESTS DOT_DEBUG
-#endif
-
 typedef struct DOT_TestResults
 {
     u32 total_tests;

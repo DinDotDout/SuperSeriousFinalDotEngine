@@ -57,13 +57,15 @@ internal void
 arena__destroy(Arena *arena, SourceLocation location)
 {
     DOT_UNUSED(location);
-    u64 reserved    = arena->reserved;
-    void *base      = arena->base;
-    arena->used                 = 0;
-    arena->reserved             = 0;
-    arena->commit_size          = 0;
-    log_info_at(location, "Arena \"{}\": freed {}", fmt_str8(arena->name), fmt_mem_size(reserved));
-    os_release(base, reserved);
+    if(arena){
+        u64 reserved    = arena->reserved;
+        void *base      = arena->base;
+        arena->used                 = 0;
+        arena->reserved             = 0;
+        arena->commit_size          = 0;
+        log_info_at(location, "Arena \"{}\": freed {}", fmt_str8(arena->name), fmt_mem_size(reserved));
+        os_release(base, reserved);
+    };
 }
 
 internal void *

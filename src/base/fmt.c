@@ -718,10 +718,10 @@ DOT_TEST_SUITE(fmt_tests)
     FMT_TEST_CHECK(test, "(1, 2, 3)", "{}", fmt_f32x3((f32x3){ .x = 1.0f, .y = 2.0f, .z = 3.0f }));
 
     u8 small_memory[16];
-    FMT_Buffer small = fmt_buffer_from_memory(small_memory, sizeof(small_memory));
-    fmt_to_buffer(&small, "{} + {} = {}", fmt_int(123456), fmt_int(654321), fmt_int(777777));
-    String8 small_string = str8_from_fmt_buffer(small);
-    DOT_TEST_CHECK(test, "Truncated buffer", fmt_buffer_truncated(small) && small.needed_size == 24 && str8_equal(small_string, str8("123456 + 654321 ")));
+    FMT_Buffer small_buffer = fmt_buffer_from_memory(small_memory, sizeof(small_memory));
+    fmt_to_buffer(&small_buffer, "{} + {} = {}", fmt_int(123456), fmt_int(654321), fmt_int(777777));
+    String8 small_string = str8_from_fmt_buffer(small_buffer);
+    DOT_TEST_CHECK(test, "Truncated buffer", fmt_buffer_truncated(small_buffer) && small_buffer.needed_size == 24 && str8_equal(small_string, str8("123456 + 654321 ")));
 
     u8 pad_memory[4];
     FMT_Buffer pad_buffer = fmt_buffer_from_memory(pad_memory, sizeof(pad_memory));
