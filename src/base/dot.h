@@ -121,13 +121,13 @@
 #   define DOT_HAS_TYPEOF 0
 #elif DOT_COMPILER_CLANG || DOT_COMPILER_GCC || defined(__TINYC__) || (DOT_COMPILER_MSVC && _MSC_VER >= 1939)
 #   define DOT_HAS_TYPEOF 1
-#   define DOT__TYPEOF(x)   __typeof__(x)
+#   define SafeTypeOf(x)   __typeof__(x)
 #else
 #   define DOT_HAS_TYPEOF 0
 #endif
 
 #if DOT_HAS_TYPEOF
-#   define cast_typeof(x) (DOT__TYPEOF(x))
+#   define cast_typeof(x) (SafeTypeOf(x))
 #else
 #   define cast_typeof(x)
 #endif
@@ -334,32 +334,32 @@
 
 // _Alignof
 #if DOT_COMPILER_MSVC
-#   define DOT_ALIGNOF(T) __alignof(T)
+#   define AlignOf(T) __alignof(T)
 #elif DOT_COMPILER_CLANG || DOT_COMPILER_GCC
-#   define DOT_ALIGNOF(T) __alignof__(T)
+#   define AlignOf(T) __alignof__(T)
 #else
 #   error alignof not defined for this compiler.
 #endif
 
 #if (DOT_COMPILER_GCC && __GNUC__ >= 4) || DOT_COMPILER_CLANG
-#   define DOT_OFFSETOF(T,member)   (__builtin_offsetof(T,member))
+#   define OffsetOf(T,member)   (__builtin_offsetof(T,member))
 #else
-#   define DOT_OFFSETOF(T, member)  ((usize)&(((T*)0)->member))
+#   define OffsetOf(T, member)  ((usize)&(((T*)0)->member))
 #endif
 
-// DOT_ALIGNOF / DOT_OFFSETOF from an expression (ptr points at the struct) instead of a type name.
+// AlignOf / OffsetOf from an expression (ptr points at the struct) instead of a type name.
 // Without typeof: (1 ? 0 : ptr) is a null pointer of ptr's type, and the alignment of a size is at
 // most its lowest set bit, which over-aligns but never under-aligns
 #if DOT_HAS_TYPEOF
-#   define DOT_ALIGNOF_EXPR(x)              DOT_ALIGNOF(DOT__TYPEOF(x))
-#   define DOT_OFFSETOF_EXPR(ptr, member)   DOT_OFFSETOF(DOT__TYPEOF(*(ptr)), member)
+#   define ExprAlignOf(x)               AlignOf(SafeTypeOf(x))
+#   define ExprOffsetOf(ptr, member)    OffsetOf(SafeTypeOf(*(ptr)), member)
 #else
 #   if DOT_COMPILER_CLANG || DOT_COMPILER_GCC
-#       define DOT_ALIGNOF_EXPR(x)          __alignof__(x)
+#       define ExprAlignOf(x)          __alignof__(x)
 #   else
-#       define DOT_ALIGNOF_EXPR(x)          (sizeof(x) & (~sizeof(x) + 1))
+#       define ExprAlignOf(x)          (sizeof(x) & (~sizeof(x) + 1))
 #   endif
-#   define DOT_OFFSETOF_EXPR(ptr, member)   ((usize)&((1 ? 0 : (ptr))->member))
+#   define ExprOffsetOf(ptr, member)   ((usize)&((1 ? 0 : (ptr))->member))
 #endif
 
 #define DOT_CONTAINER_OF(ptr, type, member) ((type *)((u8 *)(ptr) - offsetof(type, member)))
@@ -371,7 +371,7 @@
 #endif
 
 #ifndef DOT_SWAP
-#define DOT_SWAP(Type, a, b) do { Type tmp = (a); (a) = (b); (b) = tmp; } while (0)
+#   define DOT_SWAP(Type, a, b) do { Type tmp = (a); (a) = (b); (b) = tmp; } while (0)
 #endif
 
 #define ALIGN_POW2(x, align)        (((x) + (align) - 1) & (~((align) - 1)))

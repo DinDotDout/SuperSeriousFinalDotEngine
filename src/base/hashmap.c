@@ -101,8 +101,8 @@ hm__init(Arena *arena, HashMapCtx *ctx, u32 bucket_count, HashMapLayout layout, 
 {
     Assert(IS_POW2(bucket_count) && bucket_count > 0, "Bucket count must be a power of 2!");
     Assert(hasheq, "Hashmap needs a hash/eq function, see hm_hasheq_*");
-    Assert(layout.key_offset >= DOT_OFFSETOF(HashMapNode, payload) 
-        && layout.entry_align >= DOT_ALIGNOF(HashMapNode),
+    Assert(layout.key_offset >= OffsetOf(HashMapNode, payload) 
+        && layout.entry_align >= AlignOf(HashMapNode),
         "Entry layout must start with HashMapNode's fields");
 
     MEMORY_ZERO_STRUCT(ctx);

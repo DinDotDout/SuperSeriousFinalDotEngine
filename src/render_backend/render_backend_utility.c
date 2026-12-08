@@ -383,7 +383,7 @@ rb_delete_queue_create(RB_TimelineSemaphore timeline, u64 reserve_size)
     q.arena                 = arena_create(.reserve_size = reserve_size);
     q.entries_arena_pos     = q.arena->used;
     q.entries               = cast(RB_DeleteQueueEntry*)(q.arena->base + q.entries_arena_pos);
-    Assert(cast(uptr)q.entries % DOT_ALIGNOF(RB_DeleteQueueEntry) == 0, "Delete queue entries start unaligned");
+    Assert(cast(uptr)q.entries % AlignOf(RB_DeleteQueueEntry) == 0, "Delete queue entries start unaligned");
     return(q);
 }
 

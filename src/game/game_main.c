@@ -6,7 +6,7 @@ game_state_size_align(void)
 {
     SizeAlign result = {
         .size  = cast(i64)sizeof(DOT_GameState),
-        .align = cast(i64)DOT_ALIGNOF(DOT_GameState),
+        .align = cast(i64)AlignOf(DOT_GameState),
     };
     return(result);
 }

@@ -90,8 +90,8 @@ internal String8    arena_to_string(Arena *arena);
 
 #define push_array_aligned(arena, T, count, alignment)          (T*)arena_push(arena, sizeof(T) * (count), alignment, true)
 #define push_array_no_zero_aligned(arena, T, count, alignment)  (T*)arena_push(arena, sizeof(T) * (count), alignment, false)
-#define push_array(arena, T, count)                             push_array_aligned(arena, T, count, DOT_MAX(ARENA_DEFAULT_ALIGNMENT, DOT_ALIGNOF(T)))
-#define push_array_no_zero(arena, T, count)                     push_array_no_zero_aligned(arena, T, count, DOT_MAX(ARENA_DEFAULT_ALIGNMENT, DOT_ALIGNOF(T)))
+#define push_array(arena, T, count)                             push_array_aligned(arena, T, count, DOT_MAX(ARENA_DEFAULT_ALIGNMENT, AlignOf(T)))
+#define push_array_no_zero(arena, T, count)                     push_array_no_zero_aligned(arena, T, count, DOT_MAX(ARENA_DEFAULT_ALIGNMENT, AlignOf(T)))
 
 #define push_struct(arena, T)         push_array(arena, T, 1)
 #define push_struct_no_zero(arena, T) push_array_no_zero(arena, T, 1)

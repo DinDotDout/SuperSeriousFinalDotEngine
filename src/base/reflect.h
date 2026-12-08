@@ -127,7 +127,7 @@ LINKER_SECTION_DECLARE(RFL_TagDef);
         .name  = str8_lit(#T), \
         .body  = str8_lit(body_text), \
         .size  = sizeof(T), \
-        .align = DOT_ALIGNOF(T), \
+        .align = AlignOf(T), \
         .base  = (base_type), \
         SourceLocationInit(location) \
     }

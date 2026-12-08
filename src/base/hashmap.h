@@ -180,10 +180,10 @@ internal HashMapNode *hm__remove(HashMapCtx *ctx, void *key);
 #define HM__LAYOUT(hm, typed_hasheq) \
 ((HashMapLayout){ \
     .entry_size   = sizeof(*(hm)->entry), \
-    .entry_align  = DOT_ALIGNOF_EXPR(*(hm)->entry), \
-    .key_offset   = DOT_OFFSETOF_EXPR((hm)->entry, key), \
+    .entry_align  = ExprAlignOf(*(hm)->entry), \
+    .key_offset   = ExprOffsetOf((hm)->entry, key), \
     .key_size     = sizeof(*TYPE_CHECKED(&(hm)->entry->key, (typed_hasheq).key_type)), \
-    .value_offset = DOT_OFFSETOF_EXPR((hm)->entry, value), \
+    .value_offset = ExprOffsetOf((hm)->entry, value), \
     .value_size   = sizeof((hm)->entry->value), \
 })
 

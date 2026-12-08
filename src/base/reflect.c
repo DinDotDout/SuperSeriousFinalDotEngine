@@ -682,7 +682,7 @@ rfl_resolve_struct(RFL_Type *type)
         RFL_Field *field = &type->fields[field_index];
         field->type = rfl_type_lookup(field->type_name);
         u32 field_size  = cast(u32)sizeof(void*);
-        u32 field_align = cast(u32)DOT_ALIGNOF(void*);
+        u32 field_align = cast(u32)AlignOf(void*);
         if(field->pointer_depth == 0){
             if(!field->type){
                 FatalErrorAt(type->location, "Reflect {}: field '{}' has unknown type '{}'; reflect it with Reflect, ReflectEnum, ReflectAlias or ReflectExtern", fmt_str8(type->name), fmt_str8(field->name), fmt_str8(field->type_name));
@@ -1378,7 +1378,7 @@ DOT_TEST_SUITE(rfl_tests)
         .name  = str8_lit("f32x2"),
         .body  = str8_lit("{ f32 x, y; }"),
         .size  = sizeof(f32x2),
-        .align = DOT_ALIGNOF(f32x2),
+        .align = AlignOf(f32x2),
         SourceLocationInit(location)
     };
     DOT_TEST_CHECK(test, "duplicate canonical", rfl_test_f32x2_other_tu.canonical == reflect_type(f32x2));

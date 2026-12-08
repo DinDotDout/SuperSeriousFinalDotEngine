@@ -32,7 +32,7 @@ static void tramp_##fn(void *p){ \
     JOB_DEFINE(fn, T) \
     void fn(T var_name)
 
-#define JOB_CREATE(a, fn, ptr)       job_make(a, tramp_##fn, (ptr), sizeof(*(ptr)), DOT_ALIGNOF(*(ptr)))
+#define JOB_CREATE(a, fn, ptr)       job_make(a, tramp_##fn, (ptr), sizeof(*(ptr)), AlignOf(*(ptr)))
 
 typedef struct DOT_TestJobSystem{
     int x;
