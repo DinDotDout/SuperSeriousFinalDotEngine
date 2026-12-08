@@ -427,7 +427,7 @@ rb_vk_physical_device_all_required_extensions(
             log_info("    Optional extension {} not found", fmt_str8(feature->extension));
         }else if(!found){
             all_found = false;
-            log_warning("    Requested extension {} not found", fmt_str8(feature->extension));
+            log_info("    Required extension {} not found", fmt_str8(feature->extension));
         }
     }
     scratch_end(s);

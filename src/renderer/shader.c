@@ -247,6 +247,7 @@ rn_shader_compile_from_path(RN_Slang *slang, RN_ShaderDesc const *desc, RN_Shade
         slang->spAddPreprocessorDefine(request, "DOT_MUTABLE_DESCRIPTOR_SET", "1");
     }else{
         slang->spAddTargetCapability(request, target, slang->descriptor_heap_capability);
+        slang->spAddPreprocessorDefine(request, "DOT_MUTABLE_DESCRIPTOR_SET", "0");
     }
     rn_slang_target_force_c_layout_set(request, target, true);
     slang->spSetTargetFloatingPointMode(request, target, rn_slang_floating_point_mode_table[options->floating_point_kind]);
