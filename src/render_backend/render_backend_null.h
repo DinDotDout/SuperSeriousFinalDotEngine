@@ -15,7 +15,7 @@ RB_ProcedureXList
 internal void                   rb_null_instance_create(Arena *arena){}
 internal RB_Device              rb_null_device_create(OS_NativeWindow window, RB_DeviceDesc const *desc){ return((RB_Device){0}); }
 internal void                   rb_null_device_destroy(RB_Device device){}
-internal void                   rb_null_debug_message_set(RB_Device device, RB_DebugMessageFn *fn, void *user_data){}
+internal void                   rb_null_debug_message_proc_set(RB_Device device, RB_DebugMessageProc *fn, void *user_data){}
 internal void                   rb_null_shutdown(void){} internal RB_DeviceInfo rb_null_device_info(RB_Device device){ RB_DeviceInfo d = {0}; return(d); }
 internal i32x2                  rb_null_swapchain_extent(RB_Device device){ return((i32x2){0}); }
 internal void                   rb_null_swapchain_extent_set(RB_Device device, i32x2 extent){}
@@ -33,11 +33,11 @@ internal void                   rb_null_command_pool_reset(RB_CommandPool pool){
 internal RB_CommandBuffer       rb_null_commands_begin(RB_CommandPool pool){ return((RB_CommandBuffer){0}); }
 internal void                   rb_null_submit(RB_Device device, RB_SubmitDesc *desc){}
 internal void                   rb_null_submit_and_present(RB_Device device, RB_SubmitDesc *desc){}
-internal void                   rb_null_render_pass_begin(RB_CommandBuffer cmd, RB_RenderingDesc const *desc, RB_RenderingFlags flags){}
+internal void                   rb_null_render_pass_begin(RB_CommandBuffer cmd, RB_RenderingDesc *desc, RB_RenderingFlags flags){}
 internal void                   rb_null_render_pass_end(RB_CommandBuffer cmd){}
 internal void                   rb_null_set_viewport(RB_CommandBuffer cmd, RB_Viewport viewport){}
 internal void                   rb_null_set_scissor(RB_CommandBuffer cmd, RB_Extent2D16 scissor){}
-internal void                   rb_null_set_depth_stencil_state(RB_CommandBuffer cmd, const RB_DepthStencilState *state){}
+internal void                   rb_null_set_depth_stencil_state(RB_CommandBuffer cmd, RB_DepthStencilState *state){}
 internal void                   rb_null_barrier(RB_CommandBuffer cmd, RB_StageFlags before_stage, RB_AccessFlags before_access, RB_StageFlags after_stage, RB_AccessFlags after_access){}
 internal void                   rb_null_gpu_heap_di32x2estroy(RB_GpuHeap heap){}
 internal RB_GpuAddress          rb_null_gpu_heap_address(RB_GpuHeap heap){ return(0); }

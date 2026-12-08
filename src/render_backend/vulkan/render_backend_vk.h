@@ -8,7 +8,203 @@
 #   define VK_USE_PLATFORM_WIN32_KHR
 #endif
 
-#include "third_party/volk/volk.h"
+#define VK_NO_PROTOTYPES
+#include <vulkan/vulkan.h>
+
+////////////////////////////////////////////////////////////////
+/// RB_VK_PROCEDURES
+
+#if DOT_OS_WINDOWS
+#   define RB_VK_LOADER_LIBRARY "vulkan-1.dll"
+#elif DOT_OS_MAC
+#   define RB_VK_LOADER_LIBRARY "libvulkan.1.dylib"
+#else
+#   define RB_VK_LOADER_LIBRARY "libvulkan.so.1"
+#endif
+
+// Loaded from the loader library before there is an instance
+#define RB_VK_LoaderProcedureXList \
+    X(vkCreateInstance) \
+    X(vkEnumerateInstanceExtensionProperties) \
+    X(vkEnumerateInstanceLayerProperties)
+
+#define RB_VK_InstanceProcedureXList \
+    X(vkCreateDebugUtilsMessengerEXT) \
+    X(vkCreateDevice) \
+    X(vkDestroyDebugUtilsMessengerEXT) \
+    X(vkDestroyInstance) \
+    X(vkDestroySurfaceKHR) \
+    X(vkEnumerateDeviceExtensionProperties) \
+    X(vkEnumeratePhysicalDevices) \
+    X(vkGetPhysicalDeviceCalibrateableTimeDomainsKHR) \
+    X(vkGetPhysicalDeviceFeatures) \
+    X(vkGetPhysicalDeviceFormatProperties) \
+    X(vkGetPhysicalDeviceImageFormatProperties2) \
+    X(vkGetPhysicalDeviceMemoryProperties2) \
+    X(vkGetPhysicalDeviceProperties) \
+    X(vkGetPhysicalDeviceProperties2) \
+    X(vkGetPhysicalDeviceQueueFamilyProperties) \
+    X(vkGetPhysicalDeviceSurfaceCapabilities2KHR) \
+    X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) \
+    X(vkGetPhysicalDeviceSurfaceFormats2KHR) \
+    X(vkGetPhysicalDeviceSurfacePresentModesKHR) \
+    X(vkGetPhysicalDeviceSurfaceSupportKHR)
+
+#if defined(VK_USE_PLATFORM_WIN32_KHR)
+#   define RB_VK_Win32ProcedureXList X(vkCreateWin32SurfaceKHR)
+#else
+#   define RB_VK_Win32ProcedureXList
+#endif
+
+#if defined(VK_USE_PLATFORM_XLIB_KHR)
+#   define RB_VK_XlibProcedureXList X(vkCreateXlibSurfaceKHR)
+#else
+#   define RB_VK_XlibProcedureXList
+#endif
+
+#if defined(VK_USE_PLATFORM_WAYLAND_KHR)
+#   define RB_VK_WaylandProcedureXList X(vkCreateWaylandSurfaceKHR)
+#else
+#   define RB_VK_WaylandProcedureXList
+#endif
+
+// Loaded through vkGetDeviceProcAddr, so calls skip the loader's dispatch
+#define RB_VK_DeviceProcedureXList \
+    X(vkAcquireNextImageKHR) \
+    X(vkAllocateCommandBuffers) \
+    X(vkAllocateDescriptorSets) \
+    X(vkAllocateMemory) \
+    X(vkBeginCommandBuffer) \
+    X(vkBindBufferMemory) \
+    X(vkBindImageMemory) \
+    X(vkCmdBeginDebugUtilsLabelEXT) \
+    X(vkCmdBeginRendering) \
+    X(vkCmdBindDescriptorSets2) \
+    X(vkCmdBindIndexBuffer) \
+    X(vkCmdBindIndexBuffer3KHR) \
+    X(vkCmdBindPipeline) \
+    X(vkCmdBindResourceHeapEXT) \
+    X(vkCmdBindSamplerHeapEXT) \
+    X(vkCmdCopyBuffer2) \
+    X(vkCmdCopyBufferToImage2) \
+    X(vkCmdCopyImageToBuffer2) \
+    X(vkCmdCopyImageToMemoryKHR) \
+    X(vkCmdCopyMemoryKHR) \
+    X(vkCmdCopyMemoryToImageKHR) \
+    X(vkCmdCopyQueryPoolResults) \
+    X(vkCmdCopyQueryPoolResultsToMemoryKHR) \
+    X(vkCmdDispatch) \
+    X(vkCmdDispatchIndirect) \
+    X(vkCmdDispatchIndirect2KHR) \
+    X(vkCmdDraw) \
+    X(vkCmdDrawIndexed) \
+    X(vkCmdDrawIndexedIndirect) \
+    X(vkCmdDrawIndexedIndirect2KHR) \
+    X(vkCmdDrawIndirect) \
+    X(vkCmdDrawIndirect2KHR) \
+    X(vkCmdDrawMeshTasksEXT) \
+    X(vkCmdDrawMeshTasksIndirect2EXT) \
+    X(vkCmdDrawMeshTasksIndirectEXT) \
+    X(vkCmdEndDebugUtilsLabelEXT) \
+    X(vkCmdEndRendering) \
+    X(vkCmdPipelineBarrier2) \
+    X(vkCmdPushConstants2) \
+    X(vkCmdPushDataEXT) \
+    X(vkCmdSetDepthCompareOp) \
+    X(vkCmdSetDepthTestEnable) \
+    X(vkCmdSetDepthWriteEnable) \
+    X(vkCmdSetScissor) \
+    X(vkCmdSetStencilCompareMask) \
+    X(vkCmdSetStencilOp) \
+    X(vkCmdSetStencilReference) \
+    X(vkCmdSetStencilTestEnable) \
+    X(vkCmdSetStencilWriteMask) \
+    X(vkCmdSetViewport) \
+    X(vkCmdWriteTimestamp2) \
+    X(vkCreateBuffer) \
+    X(vkCreateCommandPool) \
+    X(vkCreateComputePipelines) \
+    X(vkCreateDescriptorPool) \
+    X(vkCreateDescriptorSetLayout) \
+    X(vkCreateFence) \
+    X(vkCreateGraphicsPipelines) \
+    X(vkCreateImage) \
+    X(vkCreateImageView) \
+    X(vkCreatePipelineLayout) \
+    X(vkCreateQueryPool) \
+    X(vkCreateSampler) \
+    X(vkCreateSemaphore) \
+    X(vkCreateShaderModule) \
+    X(vkCreateSwapchainKHR) \
+    X(vkDestroyBuffer) \
+    X(vkDestroyCommandPool) \
+    X(vkDestroyDescriptorPool) \
+    X(vkDestroyDescriptorSetLayout) \
+    X(vkDestroyDevice) \
+    X(vkDestroyFence) \
+    X(vkDestroyImage) \
+    X(vkDestroyImageView) \
+    X(vkDestroyPipeline) \
+    X(vkDestroyPipelineLayout) \
+    X(vkDestroyQueryPool) \
+    X(vkDestroySampler) \
+    X(vkDestroySemaphore) \
+    X(vkDestroyShaderModule) \
+    X(vkDestroySwapchainKHR) \
+    X(vkDeviceWaitIdle) \
+    X(vkEndCommandBuffer) \
+    X(vkFreeMemory) \
+    X(vkGetBufferDeviceAddress) \
+    X(vkGetCalibratedTimestampsKHR) \
+    X(vkGetDeviceBufferMemoryRequirements) \
+    X(vkGetDeviceImageMemoryRequirements) \
+    X(vkGetDeviceQueue) \
+    X(vkGetSemaphoreCounterValue) \
+    X(vkGetSwapchainImagesKHR) \
+    X(vkMapMemory) \
+    X(vkQueuePresentKHR) \
+    X(vkQueueSubmit2) \
+    X(vkResetCommandPool) \
+    X(vkResetFences) \
+    X(vkResetQueryPool) \
+    X(vkSetDebugUtilsObjectNameEXT) \
+    X(vkUpdateDescriptorSets) \
+    X(vkWaitForFences) \
+    X(vkWaitSemaphores) \
+    X(vkWriteResourceDescriptorsEXT) \
+    X(vkWriteSamplerDescriptorsEXT)
+
+// Every Vulkan function the backend calls. A procedure the driver doesn't have stays NULL
+typedef struct RB_VK_Procedures
+{
+    void                      *loader_library;
+    PFN_vkGetInstanceProcAddr  vkGetInstanceProcAddr;
+    PFN_vkGetDeviceProcAddr    vkGetDeviceProcAddr;
+
+#define X(name) PFN_##name name;
+    RB_VK_LoaderProcedureXList
+    RB_VK_InstanceProcedureXList
+    RB_VK_Win32ProcedureXList
+    RB_VK_XlibProcedureXList
+    RB_VK_WaylandProcedureXList
+    RB_VK_DeviceProcedureXList
+#undef X
+}RB_VK_Procedures;
+
+// Points at RB_VK_BackendCtx.procedures. The table holds pointers into the Vulkan loader and
+// driver, which a hot reload doesn't touch, so a reloaded image adopts it and refills its own
+// globals from it (rb_vk_procedures_reload)
+BASE_STATE(RB_VK_Procedures, rb_vk_g_procedures);
+
+// Calls use these per-image copies of the table, under the Vulkan names
+#define X(name) global PFN_##name name;
+RB_VK_LoaderProcedureXList
+RB_VK_InstanceProcedureXList
+RB_VK_Win32ProcedureXList
+RB_VK_XlibProcedureXList
+RB_VK_WaylandProcedureXList
+RB_VK_DeviceProcedureXList
+#undef X
 
 ////////////////////////////////////////////////////////////////
 /// RB_VK_HANDLES
@@ -283,6 +479,8 @@ struct RB_VK_BackendCtx
     Arena            *permanent_arena;
     Arena            *transient_arena;
 
+    RB_VK_Procedures  procedures;
+
     OS_NativeWindow  native_window;
     RB_DeviceDesc    desc;
 
@@ -336,6 +534,6 @@ struct RB_VK_BackendCtx
 RB_ProcedureXList
 #undef X
 
-internal RB_Device rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc const *desc);
+internal RB_Device rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc);
 
 #endif // !RB_VK_H

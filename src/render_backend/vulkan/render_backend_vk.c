@@ -1,6 +1,3 @@
-#define VOLK_IMPLEMENTATION
-#include "third_party/volk/volk.h"
-
 ////////////////////////////////////////////////////////////////
 /// RB_VK_CONFIG
 
@@ -1008,7 +1005,7 @@ rb_vk_debug_callback(
 
     if(callback_data->pMessageIdName){  msg.id_name = str8_from_cstring(cast(char*)callback_data->pMessageIdName); }
     if(callback_data->pMessage){        msg.text = str8_from_cstring(cast(char*)callback_data->pMessage); }
-    backend->desc.debug_message_fn(&msg, backend->desc.debug_message_user_data);
+    backend->desc.debug_message_proc(&msg, backend->desc.debug_message_user_data);
     return VK_FALSE;
 }
 
@@ -1141,7 +1138,7 @@ rb_vk_texture_create(RB_TextureDesc *desc, RB_TextureHeap heap_h, i64 offset)
         &texture->vk_image_view));
     rb_vk_resource_set_name(backend, VK_OBJECT_TYPE_IMAGE_VIEW, cast(u64)texture->vk_image_view, desc->debug_name);
 
-    RB_Texture h = RB_HANDLE_PACK(RB_Texture, texture);
+    RB_Texture h = RB_HANDLE_PACK(RB_Texture, RB_BackendKind_Vk, texture);
     return(h);
 }
 
@@ -1764,7 +1761,7 @@ rb_vk_pso_graphics_create(RB_Device device, String8 vs_spirv, String8 fs_spirv, 
     for(u32 i = 0; i < stage_count; ++i){
         vkDestroyShaderModule(backend->device.vk_device, modules[i], NULL);
     }
-    RB_PSO h = RB_HANDLE_PACK(RB_PSO, pipeline);
+    RB_PSO h = RB_HANDLE_PACK(RB_PSO, RB_BackendKind_Vk, pipeline);
     return(h);
 }
 
@@ -1795,7 +1792,7 @@ rb_vk_pso_mesh_create(RB_Device device, String8 ts_spirv, String8 ms_spirv, Stri
     for(u32 i = 0; i < stage_count; ++i){
         vkDestroyShaderModule(backend->device.vk_device, modules[i], NULL);
     }
-    RB_PSO h = RB_HANDLE_PACK(RB_PSO, pipeline);
+    RB_PSO h = RB_HANDLE_PACK(RB_PSO, RB_BackendKind_Vk, pipeline);
     return(h);
 }
 
@@ -1818,7 +1815,7 @@ rb_vk_pso_compute_create(RB_Device device, String8 cs_spirv)
     pipeline_info.stage  = rb_vk_shader_stage_info(VK_SHADER_STAGE_COMPUTE_BIT, module);
     RB_VK_CHECK(vkCreateComputePipelines(backend->device.vk_device, VK_NULL_HANDLE, 1, &pipeline_info, NULL, &pipeline->vk_pipeline));
     vkDestroyShaderModule(backend->device.vk_device, module, NULL);
-    RB_PSO h = RB_HANDLE_PACK(RB_PSO, pipeline);
+    RB_PSO h = RB_HANDLE_PACK(RB_PSO, RB_BackendKind_Vk, pipeline);
     return(h);
 }
 
@@ -2066,15 +2063,77 @@ rb_vk_swapchain_present_mode_set(RB_Device device, RB_PresentModeKind present_mo
 }
 
 internal void
-rb_vk_debug_message_set(RB_Device device, RB_DebugMessageFn *fn, void *user_data)
+rb_vk_debug_message_proc_set(RB_Device device, RB_DebugMessageProc *fn, void *user_data)
 {
     RB_VK_BackendCtx *backend = RB_HANDLE_UNPACK(RB_VK_BackendCtx*, device);
-    backend->desc.debug_message_fn        = fn ? fn : rb_debug_message_default;
+    backend->desc.debug_message_proc      = fn ? fn : rb_debug_message_default;
     backend->desc.debug_message_user_data = fn ? user_data : NULL;
 }
 
+internal void
+rb_vk_procedures_globals_set(RB_VK_Procedures *procedures)
+{
+#define X(name) name = procedures->name;
+    RB_VK_LoaderProcedureXList
+    RB_VK_InstanceProcedureXList
+    RB_VK_Win32ProcedureXList
+    RB_VK_XlibProcedureXList
+    RB_VK_WaylandProcedureXList
+    RB_VK_DeviceProcedureXList
+#undef X
+}
+
+// BASE_STATE_HOOK: a reloaded image starts with its globals empty
+internal void
+rb_vk_procedures_reload(void)
+{
+    if(rb_vk_g_procedures){
+        rb_vk_procedures_globals_set(rb_vk_g_procedures);
+    }
+}
+BASE_STATE_HOOK(rb_vk_procedures_reload);
+
+internal void
+rb_vk_procedures_load_loader(RB_VK_Procedures *procedures)
+{
+    procedures->loader_library = os_library_open(str8(RB_VK_LOADER_LIBRARY));
+    if(!procedures->loader_library){
+        FatalError("Could not open the Vulkan loader {}", fmt_cstr(RB_VK_LOADER_LIBRARY));
+    }
+    procedures->vkGetInstanceProcAddr = cast(PFN_vkGetInstanceProcAddr)os_library_symbol(procedures->loader_library, str8("vkGetInstanceProcAddr"));
+    if(!procedures->vkGetInstanceProcAddr){
+        FatalError("The Vulkan loader {} has no vkGetInstanceProcAddr", fmt_cstr(RB_VK_LOADER_LIBRARY));
+    }
+#define X(name) procedures->name = cast(PFN_##name)procedures->vkGetInstanceProcAddr(NULL, #name);
+    RB_VK_LoaderProcedureXList
+#undef X
+    rb_vk_procedures_globals_set(procedures);
+}
+
+internal void
+rb_vk_procedures_load_instance(RB_VK_Procedures *procedures, VkInstance instance)
+{
+    procedures->vkGetDeviceProcAddr = cast(PFN_vkGetDeviceProcAddr)procedures->vkGetInstanceProcAddr(instance, "vkGetDeviceProcAddr");
+#define X(name) procedures->name = cast(PFN_##name)procedures->vkGetInstanceProcAddr(instance, #name);
+    RB_VK_InstanceProcedureXList
+    RB_VK_Win32ProcedureXList
+    RB_VK_XlibProcedureXList
+    RB_VK_WaylandProcedureXList
+#undef X
+    rb_vk_procedures_globals_set(procedures);
+}
+
+internal void
+rb_vk_procedures_load_device(RB_VK_Procedures *procedures, VkDevice device)
+{
+#define X(name) procedures->name = cast(PFN_##name)procedures->vkGetDeviceProcAddr(device, #name);
+    RB_VK_DeviceProcedureXList
+#undef X
+    rb_vk_procedures_globals_set(procedures);
+}
+
 internal RB_Device
-rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc const *desc)
+rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
 {
     Scratch s = scratch_begin(0,0);
     Arena *backend_arena = arena_create(
@@ -2086,8 +2145,8 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc const *desc)
     backend->texture_mutex   = mutex_alloc();
     backend->native_window = window;
     backend->desc = *desc;
-    RB_Device device = RB_HANDLE_PACK(RB_Device, backend);
-    rb_vk_debug_message_set(device, desc->debug_message_fn, desc->debug_message_user_data);
+    RB_Device device = RB_HANDLE_PACK(RB_Device, RB_BackendKind_Vk, backend);
+    rb_vk_debug_message_proc_set(device, desc->debug_message_proc, desc->debug_message_user_data);
     if(desc->bindless_layout.texture_set == desc->bindless_layout.sampler_set){
         FatalError("RB_DeviceDesc.bindless_layout texture and sampler sets are both {} (default initialized?): provide the sets and bindings your shaders use for the bindless texture and sampler arrays",
             fmt_uint(desc->bindless_layout.texture_set));
@@ -2101,7 +2160,8 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc const *desc)
         .name         = str8("Vk transient"));
     backend->swapchain_arena = arena_create(.reserve_size = DOT_KB(16), .name = str8("Vk Swapchain"));
 
-    volkInitialize();
+    rb_vk_g_procedures = &backend->procedures;
+    rb_vk_procedures_load_loader(rb_vk_g_procedures);
     // backend->vk_allocator = VkAllocatorParams(ctx_arena);
     u32 validation_layer_count = rb_vk_g_config.validation_layer_count;
     if(!rb_vk_all_layers(&rb_vk_g_config)){
@@ -2163,7 +2223,7 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc const *desc)
         },
         NULL, &backend->instance));
 
-    volkLoadInstance(backend->instance);
+    rb_vk_procedures_load_instance(rb_vk_g_procedures, backend->instance);
 
     if(debug_utils_info_ptr){
         if(vkCreateDebugUtilsMessengerEXT){
@@ -2262,7 +2322,7 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc const *desc)
         };
 
         RB_VK_CHECK(vkCreateDevice(device->vk_gpu, &device_create_info, NULL, &device->vk_device));
-        volkLoadDevice(device->vk_device);
+        rb_vk_procedures_load_device(rb_vk_g_procedures, device->vk_device);
 
         vkGetDeviceQueue(device->vk_device, device->graphics_queue_idx, 0, &device->graphics_queue);
 
@@ -2456,7 +2516,7 @@ rb_vk_render_view_create(RB_Texture texture_h, RB_RenderViewDesc desc)
     view_info.subresourceRange.layerCount     = 1;
     RB_VK_CHECK(vkCreateImageView(backend->device.vk_device, &view_info, NULL, &view->vk_image_view));
     rb_vk_resource_set_name(backend, VK_OBJECT_TYPE_IMAGE_VIEW, cast(u64)view->vk_image_view, DOT_DebugNameGet(texture->debug_name));
-    RB_RenderView h = RB_HANDLE_PACK(RB_RenderView, view);
+    RB_RenderView h = RB_HANDLE_PACK(RB_RenderView, RB_BackendKind_Vk, view);
     return(h);
 }
 
@@ -2495,7 +2555,7 @@ rb_vk_timeline_create(RB_Device device, u64 initial_value)
     create_info.pNext = &type_info;
 
     RB_VK_CHECK(vkCreateSemaphore(backend->device.vk_device, &create_info, NULL, &timeline->vk_semaphore));
-    RB_TimelineSemaphore h = RB_HANDLE_PACK(RB_TimelineSemaphore, timeline);
+    RB_TimelineSemaphore h = RB_HANDLE_PACK(RB_TimelineSemaphore, RB_BackendKind_Vk, timeline);
     return(h);
 }
 
@@ -2617,7 +2677,7 @@ rb_vk_swapchain_frame_acquire(RB_CommandBuffer cmd_h)
         swapchain->acquiring_cmd      = cmd;
         cmd->acquired_swapchain_image = true;
 
-        frame.view   = RB_HANDLE_PACK(RB_RenderView, &swapchain->render_views[image_index]);
+        frame.view   = RB_HANDLE_PACK(RB_RenderView, RB_BackendKind_Vk, &swapchain->render_views[image_index]);
         frame.extent = (i32x2){ .x = cast(i32) swapchain->extent.width, .y = cast(i32) swapchain->extent.height };
     }
     return(frame);
@@ -2636,7 +2696,7 @@ rb_vk_command_pool_create(RB_Device device)
     create_info.sType            = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     create_info.queueFamilyIndex = backend->device.graphics_queue_idx;
     RB_VK_CHECK(vkCreateCommandPool(backend->device.vk_device, &create_info, NULL, &pool->vk_pool));
-    RB_CommandPool h = RB_HANDLE_PACK(RB_CommandPool, pool);
+    RB_CommandPool h = RB_HANDLE_PACK(RB_CommandPool, RB_BackendKind_Vk, pool);
     return(h);
 }
 
@@ -2713,7 +2773,7 @@ rb_vk_commands_begin(RB_CommandPool pool_h)
     cmd->bound_graphics_pso            = NULL;
     cmd->bound_compute_pso             = NULL;
 
-    RB_CommandBuffer h = RB_HANDLE_PACK(RB_CommandBuffer, cmd);
+    RB_CommandBuffer h = RB_HANDLE_PACK(RB_CommandBuffer, RB_BackendKind_Vk, cmd);
     return(h);
 }
 
@@ -2799,7 +2859,7 @@ rb_vk_set_scissor(RB_CommandBuffer cmd_h, RB_Extent2D16 scissor)
 }
 
 internal void
-rb_vk_set_depth_stencil_state(RB_CommandBuffer cmd_h, const RB_DepthStencilState *state)
+rb_vk_set_depth_stencil_state(RB_CommandBuffer cmd_h, RB_DepthStencilState *state)
 {
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
     VkCommandBuffer vk_cmd   = cmd->vk_cmd;
@@ -2842,7 +2902,7 @@ rb_vk_attachment_store_op_from_rb_store_op(RB_StoreOpKind kind)
 }
 
 internal void
-rb_vk_render_pass_begin(RB_CommandBuffer cmd_h, RB_RenderingDesc const *desc, RB_RenderingFlags flags)
+rb_vk_render_pass_begin(RB_CommandBuffer cmd_h, RB_RenderingDesc *desc, RB_RenderingFlags flags)
 {
     RB_VK_CommandBuffer *cmd = RB_HANDLE_UNPACK(RB_VK_CommandBuffer*, cmd_h);
     VkCommandBuffer vk_cmd = cmd->vk_cmd;
@@ -3404,6 +3464,8 @@ rb_vk_device_destroy(RB_Device device_h)
         }
     }
     vkDestroyInstance(backend->instance, NULL);
+    os_library_close(backend->procedures.loader_library);
+    rb_vk_g_procedures = NULL;
     mutex_release(backend->texture_mutex);
 
     arena_destroy(backend->swapchain_arena);
@@ -3595,8 +3657,7 @@ rb_vk_gpu_heap_create(RB_Device device, RB_MemoryKind kind, i64 bytes)
     if(backed_by_descriptor_set){
         vk_gpu_heap->backing_kind = RB_VK_GpuHeapBackingKind_DescriptorSet;
         rb_vk_descriptor_set_heap_create(vk_gpu_heap);
-        RB_GpuHeap ret = {0};
-        ret.h = cast(u64)vk_gpu_heap;
+        RB_GpuHeap ret = RB_HANDLE_PACK(RB_GpuHeap, RB_BackendKind_Vk, vk_gpu_heap);
         return(ret);
     }
 
@@ -3657,8 +3718,7 @@ rb_vk_gpu_heap_create(RB_Device device, RB_MemoryKind kind, i64 bytes)
         vk_gpu_heap->memory.cpu_base = cast(u8*) vk_gpu_heap->memory.cpu_base + (vk_gpu_heap->memory.gpu_base - buffer_address);
     }
 
-    RB_GpuHeap ret = {0};
-    ret.h = cast(u64)vk_gpu_heap;
+    RB_GpuHeap ret = RB_HANDLE_PACK(RB_GpuHeap, RB_BackendKind_Vk, vk_gpu_heap);
     return(ret);
 }
 
@@ -3818,7 +3878,7 @@ rb_vk_texture_heap_create(RB_Device device, i64 bytes)
     alloc_info.allocationSize  = cast(u64)bytes;
     RB_VK_CHECK(vkAllocateMemory(backend->device.vk_device, &alloc_info, NULL, &heap->vk_memory));
 
-    RB_TextureHeap h = RB_HANDLE_PACK(RB_TextureHeap, heap);
+    RB_TextureHeap h = RB_HANDLE_PACK(RB_TextureHeap, RB_BackendKind_Vk, heap);
     return(h);
 }
 
@@ -3993,7 +4053,7 @@ rb_vk_copy_texture_to_memory(RB_CommandBuffer cmd_h, RB_Texture src, RB_GpuRange
 internal void
 rb_vk_gpu_heap_destroy(RB_GpuHeap heap)
 {
-    if(heap.h == 0){return;}
+    if(!RB_HANDLE_VALID(heap)){return;}
     RB_VK_GpuHeap    *vk_gpu_heap = RB_HANDLE_UNPACK(RB_VK_GpuHeap*, heap);
     RB_VK_BackendCtx *backend     = vk_gpu_heap->backend;
 

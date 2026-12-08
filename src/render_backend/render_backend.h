@@ -4,8 +4,17 @@
 ////////////////////////////////////////////////////////////////
 /// RB_HANDLES
 
-#define RB_HANDLE_DEFINE(object) typedef struct{u64 h;}object;
-#define RB_HANDLE_VALID(handle) ((handle).h != 0)
+// A handle is a pointer to a backend object with the backend's RB_BackendKind in its low bits.
+// Backend objects are at least 8 byte aligned, rb_handle_tag asserts it
+enum
+{
+    RB_HANDLE_TAG_BITS = 3,
+    RB_HANDLE_TAG_MASK = (1 << RB_HANDLE_TAG_BITS) - 1,
+};
+
+#define RB_HANDLE_DEFINE(object) typedef struct{ u64 h; }object;
+#define RB_HANDLE_PTR(handle)    ((handle).h & ~cast(u64)RB_HANDLE_TAG_MASK)
+#define RB_HANDLE_VALID(handle)  (RB_HANDLE_PTR(handle) != 0)
 
 RB_HANDLE_DEFINE(RB_Device);
 RB_HANDLE_DEFINE(RB_Texture);
@@ -604,9 +613,11 @@ typedef enum RB_BackendKind
     RB_BackendKind_Null, // Headless
     RB_BackendKind_Vk,
     RB_BackendKind_Dx12,
-    RB_BackendKind_Auto = RB_BackendKind_Vk,
     RB_BackendKind_Count,
+    RB_BackendKind_Auto = RB_BackendKind_Vk,
 }RB_BackendKind;
+
+StaticAssert(RB_BackendKind_Count <= (1 << RB_HANDLE_TAG_BITS), "Every RB_BackendKind has to fit in a handle's tag bits");
 
 // (jd) VK only fallback for devices that cannot use descriptor heap. Renderdoc cannot deal with
 // descriptor heap either so we use this to debug on linux
@@ -619,7 +630,7 @@ typedef struct RB_BindlessLayout
 }RB_BindlessLayout;
 
 typedef struct RB_DebugMessage RB_DebugMessage;
-typedef void RB_DebugMessageFn(RB_DebugMessage *msg, void *user_data);
+typedef void RB_DebugMessageProc(RB_DebugMessage *msg, void *user_data);
 
 typedef struct RB_DeviceDesc
 {
@@ -635,8 +646,8 @@ typedef struct RB_DeviceDesc
     RB_PresentModeKind present_mode;
     RB_BindlessLayout  bindless_layout;
 
-    RB_DebugMessageFn *debug_message_fn; // NULL uses rb_debug_message_default
-    void              *debug_message_user_data;
+    RB_DebugMessageProc *debug_message_proc; // NULL uses rb_debug_message_default
+    void                *debug_message_user_data;
 }RB_DeviceDesc;
 
 typedef struct RB_DeviceInfo
@@ -699,7 +710,7 @@ struct RB_DebugMessage
 #define RB_ProcedureXList \
 X(device_destroy,                   void,                   (RB_Device device))\
 X(device_info,                      RB_DeviceInfo,          (RB_Device device))\
-X(debug_message_set,                void,                   (RB_Device device, RB_DebugMessageFn *fn, void *user_data))\
+X(debug_message_proc_set,           void,                   (RB_Device device, RB_DebugMessageProc *fn, void *user_data))\
 X(swapchain_extent,                 i32x2,                  (RB_Device device))\
 X(swapchain_extent_set,             void,                   (RB_Device device, i32x2 extent))\
 X(swapchain_present_mode_set,       void,                   (RB_Device device, RB_PresentModeKind present_mode))\
@@ -741,11 +752,11 @@ X(write_timestamp,                  void,                   (RB_CommandBuffer cm
 X(debug_label_begin,                void,                   (RB_CommandBuffer cmd, String8 name))\
 X(debug_label_end,                  void,                   (RB_CommandBuffer cmd))\
 X(descriptor_heaps_set,             void,                   (RB_CommandBuffer cmd, RB_GpuHeap texture_heap, RB_GpuHeap sampler_heap))\
-X(render_pass_begin,                void,                   (RB_CommandBuffer cmd, RB_RenderingDesc const *desc, RB_RenderingFlags flags))\
+X(render_pass_begin,                void,                   (RB_CommandBuffer cmd, RB_RenderingDesc *desc, RB_RenderingFlags flags))\
 X(render_pass_end,                  void,                   (RB_CommandBuffer cmd))\
 X(set_viewport,                     void,                   (RB_CommandBuffer cmd, RB_Viewport viewport))\
 X(set_scissor,                      void,                   (RB_CommandBuffer cmd, RB_Extent2D16 scissor))\
-X(set_depth_stencil_state,          void,                   (RB_CommandBuffer cmd, const RB_DepthStencilState *state))\
+X(set_depth_stencil_state,          void,                   (RB_CommandBuffer cmd, RB_DepthStencilState *state))\
 X(pso_bind,                         void,                   (RB_CommandBuffer cmd, RB_PSO pso))\
 X(draw,                             void,                   (RB_CommandBuffer cmd, RB_GpuAddress root, u32 vertex_count, u32 instance_count, u32 first_vertex, u32 first_instance))\
 X(draw_indexed,                     void,                   (RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange indices, RB_IndexKind index_kind, u32 index_count, u32 instance_count, u32 first_index, i32 vertex_offset, u32 first_instance))\
@@ -758,11 +769,22 @@ X(dispatch_indirect,                void,                   (RB_CommandBuffer cm
 X(submit,                           void,                   (RB_Device device, RB_SubmitDesc *desc))\
 X(submit_and_present,               void,                   (RB_Device device, RB_SubmitDesc *desc))\
 
+// One read_only table per compiled backend, indexed by the RB_BackendKind in each handle
+typedef struct RB_Procedures
+{
+#define X(name, ret, params) ret (*name) params;
+    RB_ProcedureXList
+#undef X
+}RB_Procedures;
 
-// Points every rb_<name> at the chosen backend, then creates its device. The backend allocates
-// its own memory and rb_device_destroy frees it. Asserts if kind's backend isn't compiled in
-// (RB_BACKEND_*). With RB_BACKEND_SINGLE, rb_<name> are const pointers fixed to the one backend
-// (direct calls once optimized), so kind must be that backend: no Null switch
+// rb_<name> look up the table from the kind of their first handle and forward the call
+#define X(name, ret, params) internal ret rb_##name params;
+RB_ProcedureXList
+#undef X
+
+// Creates a device of kind, every handle it hands out dispatches to that backend. The backend
+// allocates its own memory and rb_device_destroy frees it. Asserts if kind's backend isn't
+// compiled in (RB_BACKEND_*)
 internal RB_Device rb_device_create(RB_BackendKind kind, OS_NativeWindow window, RB_DeviceDesc const *desc);
 
 internal RB_TextureFormatInfo   rb_texture_format_info_from_format(RB_FormatKind fmt);
