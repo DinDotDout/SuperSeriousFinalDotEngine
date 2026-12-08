@@ -27,6 +27,9 @@ arena__create(ArenaInitParams *params)
         .name               = params->name,
     };
     arena_reset(arena);
+    if(DOT_TRACK_ARENAS){
+        base_arena_track(arena);
+    }
     return arena;
 }
 
@@ -58,6 +61,9 @@ arena__destroy(Arena *arena, SourceLocation location)
 {
     DOT_UNUSED(location);
     if(arena){
+        if(DOT_TRACK_ARENAS){
+            base_arena_untrack(arena);
+        }
         u64 reserved    = arena->reserved;
         void *base      = arena->base;
         arena->used                 = 0;

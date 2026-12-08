@@ -4,8 +4,6 @@
 ////////////////////////////////////////////////////////////////
 /// BASE_STATE_TYPES
 
-// One global state pointer a hot reload carries into the new image by name. type is set only by
-// BASE_STATE_REFLECTED
 typedef struct alignas(16) BaseStateDef
 {
     String8           name;
@@ -15,7 +13,6 @@ typedef struct alignas(16) BaseStateDef
     struct RFL_Type  *type;
 }BaseStateDef;
 
-// Runs in a newly loaded image after every BASE_STATE is adopted
 typedef struct alignas(16) BaseStateHook
 {
     void (*fn)(void);
@@ -24,7 +21,6 @@ typedef struct alignas(16) BaseStateHook
 LINKER_SECTION_DECLARE(BaseStateDef);
 LINKER_SECTION_DECLARE(BaseStateHook);
 
-// Registers a state pointer declared elsewhere, for state types only complete in a .c file
 #define BASE_STATE_REGISTER(T, state_name) \
     LINKER_SECTION_ITEM(BaseStateDef) DOT_CONCAT(base_g_state_def_, state_name) = { \
         .name      = str8_lit(#state_name), \
@@ -33,13 +29,10 @@ LINKER_SECTION_DECLARE(BaseStateHook);
         .type_size = sizeof(T), \
     }
 
-// A system's state: one global pointer, everything else hangs off it
 #define BASE_STATE(T, state_name) \
     global T *state_name; \
     BASE_STATE_REGISTER(T, state_name)
 
-// A state whose type is Reflect'ed: a reload compares the full definition, not just the size,
-// and the type is there to migrate a changed state from
 #define BASE_STATE_REFLECTED(T, state_name) \
     global T *state_name; \
     LINKER_SECTION_ITEM(BaseStateDef) DOT_CONCAT(base_g_state_def_, state_name) = { \
@@ -53,7 +46,6 @@ LINKER_SECTION_DECLARE(BaseStateHook);
 #define BASE_STATE_HOOK(hook_fn) \
     LINKER_SECTION_ITEM(BaseStateHook) DOT_CONCAT(base_g_state_hook_, hook_fn) = { .fn = hook_fn }
 
-// Defined in base_state.c: storage for base's own states and the registry of every published one
 typedef struct BaseState BaseState;
 
 ////////////////////////////////////////////////////////////////
@@ -66,11 +58,15 @@ global BaseState *g_base;
 
 internal void base_init(void);
 
-// Writes this image's BASE_STATE pointers into the registry
-internal void base_state_publish(void);
+// DOT_TRACK_ARENAS: Memory tracking and infering arenas so we can migrate reflected data on the same
+// arena it originally was
+internal void   base_arena_tracking_init(void);
+internal void   base_arena_track(Arena *arena);
+internal void   base_arena_untrack(Arena *arena);
+internal Arena *base_arena_from_address(void *address);
 
-// Points this image at state and sets its BASE_STATE pointers from the registry. Refused when a
-// state's type changed layout since it was published; hooks run only when it isn't
+// Storing and reresolving state for migration on hot reload
+internal void base_state_publish(void);
 internal b32  base_state_adopt(BaseState *state);
 
 #endif // !BASE_STATE_H

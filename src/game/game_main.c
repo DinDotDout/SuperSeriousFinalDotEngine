@@ -42,7 +42,6 @@ internal b32
 game_tick(DOT_AppState *app)
 {
     DOT_GameState     *state   = app->game;
-    DOT_RenderModules *modules = app->render_modules;
     DOT_Input         *input   = &app->window->input;
 
     game_ui(app, app->ui);
@@ -62,8 +61,8 @@ game_tick(DOT_AppState *app)
     };
     dot_scene_camera_set(app->scene, &camera);
 
-    RN_CloudDebugView clouds_debug_view = modules->clouds.data.debug_view;
-    modules->tonemap.data.bypass = clouds_debug_view != RN_CloudDebugView_Final
+    RN_CloudDebugView clouds_debug_view = rn_g_clouds_data->debug_view;
+    rn_g_tonemap_data->bypass = clouds_debug_view != RN_CloudDebugView_Final
                                 && clouds_debug_view != RN_CloudDebugView_CloudColor;
 
     return(!exit_point_requested());
@@ -73,7 +72,6 @@ internal void
 game_ui(DOT_AppState *app, DOT_UI *ui)
 {
     DOT_GameState     *state   = app->game;
-    DOT_RenderModules *modules = app->render_modules;
     dot_ui_stats(ui, dot_window_get_size(app->window), app->fps, app->frame_ms);
     dot_ui_demo(ui);
     if(!dot_ui_push_window(ui, str8("Inspector"), 300.0f, 50.0f, 320.0f, 400.0f)){
@@ -88,15 +86,15 @@ game_ui(DOT_AppState *app, DOT_UI *ui)
         dot_ui_pop_scope(ui);
     }
     if(dot_ui_push_scope(ui, str8("Shadows"), false)){
-        dot_ui_inspect(ui, rfl_any(RN_ShadowData, &modules->shadow.data));
+        dot_ui_inspect(ui, rfl_any(RN_ShadowData, rn_g_shadow_data));
         dot_ui_pop_scope(ui);
     }
     if(dot_ui_push_scope(ui, str8("Clouds"), false)){
-        dot_ui_inspect(ui, rfl_any(RN_CloudsData, &modules->clouds.data));
+        dot_ui_inspect(ui, rfl_any(RN_CloudsData, rn_g_clouds_data));
         dot_ui_pop_scope(ui);
     }
     if(dot_ui_push_scope(ui, str8("Tonemap"), false)){
-        dot_ui_value(ui, str8("exposure"), rfl_any(f32, &modules->tonemap.data.exposure));
+        dot_ui_inspect(ui, rfl_any(RN_TonemapData, rn_g_tonemap_data));
         dot_ui_pop_scope(ui);
     }
     if(dot_ui_push_scope(ui, str8("Settings"), false)){

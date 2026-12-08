@@ -15,9 +15,12 @@ Reflect(RN_ShadowData, {
     f32   normal_offset_texels;
 });
 
+// On the renderer's permanent arena. Only reached through this pointer, so a hot reload can
+// migrate it to a changed layout
+BASE_STATE_REFLECTED(RN_ShadowData, rn_g_shadow_data);
+
 typedef struct RN_ShadowModule
 {
-    RN_ShadowData data;
     RN_Texture    map;
     RB_RenderView view;
     RN_PSO        pso;

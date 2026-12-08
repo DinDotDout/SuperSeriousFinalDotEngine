@@ -36,7 +36,8 @@ rn_clouds_texture_create(RN_RenderCtx *renderer, RB_TextureDimensionKind dimensi
 internal void
 rn_clouds_init(RN_RenderCtx *renderer, RN_CloudsModule *clouds)
 {
-    clouds->data = (RN_CloudsData){
+    rn_g_clouds_data  = push_struct(renderer->permanent_arena, RN_CloudsData);
+    *rn_g_clouds_data = (RN_CloudsData){
         .fast_march_transmittance_thresh = 0.01f,
         .min_marching_steps              = 35,
         .max_marching_steps              = 60,
@@ -194,7 +195,7 @@ rn_clouds_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void 
     root.detail_noise_slot   = clouds->detail_noise.slot;
     root.cirrus_slot         = clouds->cirrus.slot;
     root.sun                 = blackboard->sun;
-    root.data                = clouds->data;
+    root.data                = *rn_g_clouds_data;
 
     rb_barrier(cmd,
         RB_StageBit_ColorOutput | RB_StageBit_DepthStencilTests,

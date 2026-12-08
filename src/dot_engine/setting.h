@@ -113,12 +113,12 @@ dot_settings_reload(void)
             continue;
         }
         DOT_Setting *previous_setting = *previous_slot;
-        b32 has_same_type = str8_equal(previous_setting->type_def->name, setting_it->type_def->name) &&
-                            rfl_type_same_definition(previous_setting->type_def, setting_it->type_def);
-        if(has_same_type){
-            MEMORY_COPY(setting_it->data, previous_setting->data, setting_it->type_def->size);
-        }else{
-            log_warning("Setting [{}] {} changed type, using its default", fmt_str8(key.scope_name), fmt_str8(key.setting_name));
+        RFL_Any value          = rfl_any_from_type(setting_it->type_def, setting_it->data);
+        RFL_Any previous_value = rfl_any_from_type(previous_setting->type_def, previous_setting->data);
+        b32 is_migrated = rfl_any_migrate(value, previous_value);
+        if(!is_migrated){
+            log_warning("Setting [{}] {} changed type from {} to {}, using its default",
+                        fmt_str8(key.scope_name), fmt_str8(key.setting_name), fmt_str8(previous_setting->type_def->name), fmt_str8(setting_it->type_def->name));
         }
     }
 }

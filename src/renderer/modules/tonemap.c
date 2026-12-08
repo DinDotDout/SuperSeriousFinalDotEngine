@@ -4,7 +4,8 @@
 internal void
 rn_tonemap_init(RN_RenderCtx *renderer, RN_TonemapModule *tonemap)
 {
-    tonemap->data = (RN_TonemapData){
+    rn_g_tonemap_data  = push_struct(renderer->permanent_arena, RN_TonemapData);
+    *rn_g_tonemap_data = (RN_TonemapData){
         .exposure = 0.2f,
     };
     RN_PSOGraphicsDesc pso = {
@@ -50,8 +51,8 @@ rn_tonemap_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void
 
     RN_TonemapRoot root = {
         .hdr_slot = targets->output_color_slot,
-        .exposure = tonemap->data.exposure,
-        .bypass   = tonemap->data.bypass ? 1u : 0u,
+        .exposure = rn_g_tonemap_data->exposure,
+        .bypass   = rn_g_tonemap_data->bypass ? 1u : 0u,
     };
     RB_GpuRange root_range = rn_frame_push(record, root);
     rb_draw(cmd, root_range.gpu, 3, 1, 0, 0);

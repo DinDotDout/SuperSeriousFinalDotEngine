@@ -110,6 +110,9 @@ main(int argc, char *argv[])
 {
     base_init();
     os_init();
+    if(DOT_TRACK_ARENAS){
+        base_arena_tracking_init();
+    }
 
     Assert(argc < PROGRAM_ENTRY_MAX_FLAGS);
     String8 flags[PROGRAM_ENTRY_MAX_FLAGS];

@@ -4,7 +4,8 @@
 internal void
 rn_shadow_init(RN_RenderCtx *renderer, RN_ShadowModule *shadow)
 {
-    shadow->data = (RN_ShadowData){
+    rn_g_shadow_data  = push_struct(renderer->permanent_arena, RN_ShadowData);
+    *rn_g_shadow_data = (RN_ShadowData){
         .enabled              = true,
         .center               = { .x = 0.0f, .y = 100.0f, .z = 0.0f },
         .half_extent          = 330.0f,
@@ -109,7 +110,7 @@ internal void
 rn_shadow_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void *module)
 {
     RN_ShadowModule *shadow = module;
-    RN_ShadowData   *data   = &shadow->data;
+    RN_ShadowData   *data   = rn_g_shadow_data;
 
     f32x4x4 light_clip_from_world = rn_shadow_light_clip_from_world(data, &blackboard->sun);
     if(data->enabled){

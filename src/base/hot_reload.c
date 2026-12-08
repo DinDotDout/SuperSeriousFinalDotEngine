@@ -1,7 +1,6 @@
 ////////////////////////////////////////////////////////////////
 /// HOT_RELOAD_FUNCTIONS
 
-// Null terminates the buffer's path, empty when it didn't fit
 internal String8
 hot_reload_path_from_fmt_buffer(FMT_Buffer *buffer)
 {

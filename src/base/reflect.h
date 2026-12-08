@@ -200,6 +200,11 @@ internal RFL_Type *rfl_type_lookup(String8 name);
 internal RFL_Any   rfl_any_from_type(RFL_Type *type, void *data);
 internal RFL_Any   rfl_any_field(RFL_Any v, RFL_Field *field, u32 index);
 internal RFL_Tag  *rfl_tag_find(RFL_Tag *tags, u32 tag_count, String8 name);
+// Copies src into dst when dst's type is another version of src's. Struct fields match by name
+// and recurse; numbers (int, uint, float, bool, enum) convert between kinds and sizes; anything
+// else copies when its kind and size are unchanged. Fields src doesn't have, or that can't
+// convert, keep what dst holds. False when src can't convert to dst at all
+internal b32       rfl_any_migrate(RFL_Any dst, RFL_Any src);
 internal String8   rfl__string8_from_enum(RFL_Type *type, i64 value);
 internal String8   rfl_string8_from_any(Arena *arena, RFL_Any value);
 internal b32       rfl_any_set_from_string8(RFL_Any value, String8 text);

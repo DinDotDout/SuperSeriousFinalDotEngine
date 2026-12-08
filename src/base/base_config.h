@@ -43,6 +43,12 @@
 #   define DOT_HOT_RELOAD (DOT_HOT_RELOAD_HOST || DOT_HOT_RELOAD_MODULE)
 #endif
 
+// Base keeps a list of every live arena, so the arena an address belongs to can be found. A hot
+// reload needs it to migrate a changed BASE_STATE_REFLECTED onto the arena it lived on
+#ifndef DOT_TRACK_ARENAS
+#   define DOT_TRACK_ARENAS DOT_HOT_RELOAD
+#endif
+
 // The module the host loads, next to the executable: lib<name>.so, <name>.dll, lib<name>.dylib
 #ifndef DOT_HOT_RELOAD_MODULE_NAME
 #   define DOT_HOT_RELOAD_MODULE_NAME "app"

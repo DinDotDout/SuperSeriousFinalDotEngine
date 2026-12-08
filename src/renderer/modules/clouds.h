@@ -1,9 +1,12 @@
 #ifndef RN_CLOUDS_H
 #define RN_CLOUDS_H
 
+// On the renderer's permanent arena. Only reached through this pointer, so a hot reload can
+// migrate it to a changed layout
+BASE_STATE_REFLECTED(RN_CloudsData, rn_g_clouds_data);
+
 typedef struct RN_CloudsModule
 {
-    RN_CloudsData  data;
     RN_PSO         pso;
     RN_Texture     weather_map;
     RN_Texture     height_density;

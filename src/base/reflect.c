@@ -941,6 +941,115 @@ rfl_any_from_type(RFL_Type *type, void *data)
     return((RFL_Any){ .type = type->canonical, .data = data });
 }
 
+internal RFL_Field *
+rfl_field_find(RFL_Type *type, String8 name)
+{
+    RFL_Field *res = NULL;
+    for(u32 field_index = 0; field_index < type->field_count && !res; ++field_index){
+        RFL_Field *field = &type->fields[field_index];
+        if(str8_equal(field->name, name)){
+            res = field;
+        }
+    }
+    return(res);
+}
+
+internal b32
+rfl_type_is_number(RFL_Type *type)
+{
+    b32 res = type->kind == RFL_TypeKind_Int   || type->kind == RFL_TypeKind_Uint ||
+              type->kind == RFL_TypeKind_Float || type->kind == RFL_TypeKind_Bool ||
+              type->kind == RFL_TypeKind_Enum;
+    return(res);
+}
+
+internal f64
+rfl_float_read(void *data, u32 size)
+{
+    f64 res = size == sizeof(f32) ? cast(f64)*cast(f32*)data : *cast(f64*)data;
+    return(res);
+}
+
+internal void
+rfl_float_write(void *data, u32 size, f64 value)
+{
+    if(size == sizeof(f32)){
+        *cast(f32*)data = cast(f32)value;
+    }else{
+        *cast(f64*)data = value;
+    }
+}
+
+// Converts between any two of int, uint, float, bool and enum, of any size
+internal void
+rfl_number_convert(RFL_Any dst, RFL_Any src)
+{
+    b32 is_src_float  = src.type->kind == RFL_TypeKind_Float;
+    b32 is_src_signed = src.type->kind == RFL_TypeKind_Int;
+    f64 src_float     = is_src_float ? rfl_float_read(src.data, src.type->size) : 0.0;
+    i64 src_int       = is_src_float ? cast(i64)src_float : rfl_int_read(src.data, src.type->size, is_src_signed);
+    b32 is_src_true   = is_src_float ? src_float != 0.0 : src_int != 0;
+
+    if(dst.type->kind == RFL_TypeKind_Float){
+        f64 value = is_src_float ? src_float : cast(f64)src_int;
+        rfl_float_write(dst.data, dst.type->size, value);
+    }else if(dst.type->kind == RFL_TypeKind_Bool){
+        rfl_int_write(dst.data, dst.type->size, is_src_true ? 1 : 0);
+    }else{
+        rfl_int_write(dst.data, dst.type->size, src_int);
+    }
+}
+
+internal void
+rfl_struct_migrate(RFL_Any dst, RFL_Any src)
+{
+    for(u32 field_index = 0; field_index < dst.type->field_count; ++field_index){
+        RFL_Field *dst_field = &dst.type->fields[field_index];
+        RFL_Field *src_field = rfl_field_find(src.type, dst_field->name);
+        b32 is_same_indirection = src_field && dst_field->pointer_depth == src_field->pointer_depth;
+        if(!is_same_indirection){
+            continue;
+        }
+        u32 element_count = DOT_MIN(dst_field->array_count, src_field->array_count);
+
+        if(dst_field->pointer_depth){
+            b32 is_same_pointee = str8_equal(dst_field->type_name, src_field->type_name);
+            if(is_same_pointee){
+                u8 *dst_data = cast(u8*)dst.data + dst_field->offset;
+                u8 *src_data = cast(u8*)src.data + src_field->offset;
+                MEMORY_COPY(dst_data, src_data, sizeof(void*) * element_count);
+            }
+            continue;
+        }
+
+        for(u32 element_index = 0; element_index < element_count; ++element_index){
+            RFL_Any dst_element = rfl_any_field(dst, dst_field, element_index);
+            RFL_Any src_element = rfl_any_field(src, src_field, element_index);
+            rfl_any_migrate(dst_element, src_element);
+        }
+    }
+}
+
+internal b32
+rfl_any_migrate(RFL_Any dst, RFL_Any src)
+{
+    dst.type = dst.type->canonical;
+    src.type = src.type->canonical;
+    b32 are_both_structs = dst.type->kind == RFL_TypeKind_Struct && src.type->kind == RFL_TypeKind_Struct;
+    b32 are_both_numbers = rfl_type_is_number(dst.type) && rfl_type_is_number(src.type);
+    b32 is_same_value    = dst.type->kind == src.type->kind && dst.type->size == src.type->size;
+
+    if(are_both_structs){
+        rfl_struct_migrate(dst, src);
+    }else if(is_same_value){
+        MEMORY_COPY(dst.data, src.data, dst.type->size);
+    }else if(are_both_numbers){
+        rfl_number_convert(dst, src);
+    }
+    b32 res = are_both_structs || is_same_value || are_both_numbers;
+    return(res);
+}
+
 internal RFL_Tag *
 rfl_tag_find(RFL_Tag *tags, u32 tag_count, String8 name)
 {

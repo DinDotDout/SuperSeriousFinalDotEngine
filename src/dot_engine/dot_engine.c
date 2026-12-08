@@ -4,7 +4,6 @@
 #define DOT_CRASH_HANDLERS                  1
 #define DOT_HOT_RELOAD_MODULE_NAME          "dot_engine"
 
-// Before base, whose qualifier macros (global, internal) collide with names in these headers
 #include "base/build_ctx.h"
 #if !DOT_SPLIT_THIRD_PARTY
 #   include "dot_engine/third_party.c"
