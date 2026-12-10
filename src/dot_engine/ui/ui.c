@@ -472,9 +472,9 @@ dot_ui_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void *mo
     desc.color_attachments[0].view     = blackboard->targets->swapchain_view;
     desc.color_attachments[0].load_op  = RB_LoadOpKind_Load;
     desc.color_attachments[0].store_op = RB_StoreOpKind_Store;
-    rb_barrier(cmd, RB_StageBit_ColorOutput, RB_AccessBit_ColorWrite,
+    rb_cmd_barrier(cmd, RB_StageBit_ColorOutput, RB_AccessBit_ColorWrite,
         RB_StageBit_ColorOutput, RB_AccessBit_ColorRead | RB_AccessBit_ColorWrite);
-    rb_render_pass_begin(cmd, &desc, RB_RenderingBit_None);
+    rb_cmd_render_pass_begin(cmd, &desc, RB_RenderingBit_None);
     rn_bind_pso(cmd, ctx->pso);
 
     UI_RenderRoot root = {0};
@@ -494,15 +494,15 @@ dot_ui_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void *mo
         f32 y1 = DOT_CLAMP((draw_cmd->clip_rect.y + draw_cmd->clip_rect.h) * fb_scale_y, 0.0f, cast(f32)extent.y);
         b32 scissor_has_area = x1 > x0 && y1 > y0;
         if(scissor_has_area){
-            rb_set_scissor(cmd, (RB_Extent2D16){ .x = cast(i16)x0, .y = cast(i16)y0, .w = cast(u16)(x1 - x0), .h = cast(u16)(y1 - y0) });
+            rb_cmd_set_scissor(cmd, (RB_Extent2D16){ .x = cast(i16)x0, .y = cast(i16)y0, .w = cast(u16)(x1 - x0), .h = cast(u16)(y1 - y0) });
             root.texture_slot = cast(RN_TextureSlot)draw_cmd->texture.id;
             RB_GpuRange root_range = rn_frame_push(record, root);
-            rb_draw_indexed(cmd, root_range.gpu, indices, RB_IndexKind_U16, draw_cmd->elem_count, 1, first_index, 0, 0);
+            rb_cmd_draw_indexed(cmd, root_range.gpu, indices, RB_IndexKind_U16, draw_cmd->elem_count, 1, first_index, 0, 0);
         }
         first_index += draw_cmd->elem_count;
     }
 
-    rb_render_pass_end(cmd);
+    rb_cmd_render_pass_end(cmd);
 }
 
 ////////////////////////////////////////////////////////////////

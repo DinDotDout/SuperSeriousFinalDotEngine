@@ -21,7 +21,7 @@ DOT_BOOT_SETTING(f32x4,"Render", rn_g_null_texture_color, {0});
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_device_kind, RB_BackendKind_Auto);
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_device_permanent_memory_size_b, DOT_MB(4));
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_device_transient_memory_size_b, DOT_KB(512));
-DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_timestamp_query_max, 64); // Per command buffer; 0 disables rb_write_timestamp
+DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_timestamp_query_max, 64); // Per command buffer; 0 disables rb_cmd_write_timestamp
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_frame_overlap, 3);
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_swapchain_format, RB_FormatKind_Rgba8_Srgb);
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_depth_stencil_format, RB_FormatKind_D32_Float);
@@ -293,7 +293,7 @@ void
 rn_bind_pso(RB_CommandBuffer cmd, RN_PSO pso)
 {
     RB_PSO rb_pso = rn_pso_resolve(pso);
-    rb_pso_bind(cmd, rb_pso);
+    rb_cmd_pso_bind(cmd, rb_pso);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -305,7 +305,7 @@ rn_gpu_timestamp_write(RN_FrameRecordCtx *record)
     RN_FrameSlot *frame_slot = record->frame_slot;
     Assert(frame_slot->timestamp_count < rn_g_timestamp_query_max, "More than {} GPU profile timestamps in one frame, raise rn_g_timestamp_query_max", fmt_uint(rn_g_timestamp_query_max));
     u32 index = frame_slot->timestamp_count++;
-    rb_write_timestamp(record->cmd, frame_slot->timestamp_heap.gpu_base + index * sizeof(u64), RB_StageBit_AllCommands);
+    rb_cmd_write_timestamp(record->cmd, frame_slot->timestamp_heap.gpu_base + index * sizeof(u64), RB_StageBit_AllCommands);
     return(cast(u16)(frame_slot->slot_index * rn_g_timestamp_query_max + index));
 }
 
@@ -313,10 +313,10 @@ void
 rn_gpu_profile_begin(RN_FrameRecordCtx *record, String8 name, SourceLocation location, String8 func)
 {
     DOT_UNUSED(location, func);
-    rb_debug_label_begin(record->cmd, name);
+    rb_cmd_debug_label_begin(record->cmd, name);
 #if DOT_ENABLED(TRACY_ENABLE)
     if(record->gpu_profile_enabled){
-        u64 srcloc = ___tracy_alloc_srcloc_name(location.line, location.file.cstr, cast(size_t)location.file.size, func.cstr, cast(size_t)func.size, cast(char const*)name.str, cast(size_t)name.size, 0);
+        u64 srcloc = ___tracy_alloc_srcloc_name(location.line, location.file.cstr, cast(size_t)location.file.size, func.cstr, cast(size_t)func.size, cast(const char*)name.str, cast(size_t)name.size, 0);
         u16 query_id = rn_gpu_timestamp_write(record);
         ___tracy_emit_gpu_zone_begin_alloc_serial((struct ___tracy_gpu_zone_begin_data){ .srcloc = srcloc, .queryId = query_id, .context = RN_PROFILE_GPU_CONTEXT_ID });
     }
@@ -332,7 +332,7 @@ rn_gpu_profile_end(RN_FrameRecordCtx *record)
         ___tracy_emit_gpu_zone_end_serial((struct ___tracy_gpu_zone_end_data){ .queryId = query_id, .context = RN_PROFILE_GPU_CONTEXT_ID });
     }
 #endif
-    rb_debug_label_end(record->cmd);
+    rb_cmd_debug_label_end(record->cmd);
 }
 
 internal void
@@ -392,7 +392,8 @@ rn_gpu_profile_init(RN_RenderCtx *renderer, RB_DeviceInfo *device_info)
         RB_GpuArena  *heap       = &renderer->frame_slots[0].timestamp_heap;
         RN_FrameSlot *frame_slot = rn_frame_slot_current(renderer);
         RB_CommandBuffer cmd = rb_commands_begin(frame_slot->frame_pool);
-        rb_write_timestamp(cmd, heap->gpu_base, RB_StageBit_AllCommands);
+        rb_cmd_write_timestamp(cmd, heap->gpu_base, RB_StageBit_AllCommands);
+        rb_commands_end(cmd);
         RB_TimelinePoint completion = rn_standalone_submit(renderer, cmd);
         rb_timeline_wait(completion);
         gpu_time = *cast(i64*)heap->cpu_base;
@@ -406,7 +407,7 @@ rn_gpu_profile_init(RN_RenderCtx *renderer, RB_DeviceInfo *device_info)
         .type    = context_type,
     });
     String8 context_name = str8("GPU");
-    ___tracy_emit_gpu_context_name_serial((struct ___tracy_gpu_context_name_data){ .context = RN_PROFILE_GPU_CONTEXT_ID, .name = cast(char const*)context_name.str, .len = cast(u16)context_name.size });
+    ___tracy_emit_gpu_context_name_serial((struct ___tracy_gpu_context_name_data){ .context = RN_PROFILE_GPU_CONTEXT_ID, .name = cast(const char*)context_name.str, .len = cast(u16)context_name.size });
     renderer->profile.enabled = true;
 #else
     DOT_UNUSED(renderer, device_info);
@@ -477,7 +478,7 @@ rn_frame_targets_resize(RN_RenderCtx *renderer, i32x2 extent)
     renderer->frame_render_targets.output_color_slot = rn_texture_slot_alloc(renderer, renderer->frame_render_targets.output_color_texture, RB_TextureDescriptorKind_Sampled);
 
     RB_Texture targets[] = { renderer->frame_render_targets.depth_texture, renderer->frame_render_targets.output_color_texture };
-    rb_texture_initialize(renderer->current_record.cmd, targets, ArrayCount(targets));
+    rb_cmd_texture_initialize(renderer->current_record.cmd, targets, ArrayCount(targets));
     renderer->frame_render_targets.extent = extent;
 }
 
@@ -574,23 +575,24 @@ rn_upload_submit(RN_RenderCtx *renderer)
     RN_UploadBatch  *batch = rn_upload_batch_current(renderer);
     RB_CommandBuffer cmd   = rb_commands_begin(batch->pool);
 
-    rb_texture_initialize(cmd, renderer->uploads.uninitialized_textures, cast(u32)renderer->uploads.uninitialized_texture_count);
+    rb_cmd_texture_initialize(cmd, renderer->uploads.uninitialized_textures, cast(u32)renderer->uploads.uninitialized_texture_count);
 
     for(i64 i = 0; i < renderer->uploads.texture_copy_count; ++i){
         RN_UploadTextureCopy *copy = &renderer->uploads.texture_copies[i];
-        rb_copy_memory_to_texture(cmd, copy->src, copy->dst, copy->desc);
+        rb_cmd_copy_memory_to_texture(cmd, copy->src, copy->dst, copy->desc);
     }
 
     for(i64 i = 0; i < renderer->uploads.memory_copy_count; ++i){
         RN_UploadMemoryCopy *copy = &renderer->uploads.memory_copies[i];
-        rb_copy_memory(cmd, copy->src, copy->dst);
+        rb_cmd_copy_memory(cmd, copy->src, copy->dst);
     }
-    rb_barrier(cmd,
+    rb_cmd_barrier(cmd,
         RB_StageBit_Transfer,
         RB_AccessBit_TransferWrite,
         RB_StageBit_AllCommands,
         RB_AccessBit_ShaderRead | RB_AccessBit_IndexRead | RB_AccessBit_IndirectRead
     );
+    rb_commands_end(cmd);
 
     RB_TimelinePoint completion = rn_standalone_submit(renderer, cmd);
     batch->pending_completion = completion;
@@ -1054,11 +1056,11 @@ rn_frame_begin(RN_RenderCtx *renderer, i32x2 swapchain_extent)
         .cmd        = cmd,
         .frame_slot = frame_slot,
     };
-    rb_descriptor_heaps_set(cmd, renderer->resources.texture_descriptor_slots.texture_heap, renderer->sampler_descriptor_slots.sampler_heap);
+    rb_cmd_descriptor_heaps_set(cmd, renderer->resources.texture_descriptor_slots.texture_heap, renderer->sampler_descriptor_slots.sampler_heap);
     rb_swapchain_extent_set(renderer->device, swapchain_extent);
     rb_swapchain_present_mode_set(renderer->device, cast(RB_PresentModeKind) rn_g_present_mode);
 
-    RB_SwapchainFrame frame = rb_swapchain_frame_acquire(cmd);
+    RB_SwapchainFrame frame = rb_cmd_swapchain_frame_acquire(cmd);
     renderer->frame_render_targets.swapchain_view = frame.view;
     b32 swapchain_image_acquired = RB_HANDLE_VALID(frame.view);
     if(swapchain_image_acquired){
@@ -1076,6 +1078,7 @@ rn_frame_end(RN_RenderCtx *renderer)
         rn_upload_submit(renderer);
         b32 swapchain_image_acquired = RB_HANDLE_VALID(renderer->frame_render_targets.swapchain_view);
         if(swapchain_image_acquired){
+            rb_commands_end(renderer->current_record.cmd);
             MUTEX_SCOPE(renderer->queue_submit_mutex)
             {
                 RB_TimelinePoint completion = { renderer->frame_timeline, renderer->submitted_frame_count + 1 };

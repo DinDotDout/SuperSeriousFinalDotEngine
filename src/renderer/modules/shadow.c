@@ -60,7 +60,7 @@ internal void
 rn_shadow_draw(RN_FrameRecordCtx *record, RN_ShadowModule *shadow, RN_PassBlackboard *blackboard, f32x4x4 light_clip_from_world)
 {
     RB_CommandBuffer cmd = record->cmd;
-    rb_barrier(cmd,
+    rb_cmd_barrier(cmd,
         RB_StageBit_Fragment, RB_AccessBit_None,
         RB_StageBit_DepthStencilTests, RB_AccessBit_DepthStencilRead | RB_AccessBit_DepthStencilWrite);
 
@@ -73,12 +73,12 @@ rn_shadow_draw(RN_FrameRecordCtx *record, RN_ShadowModule *shadow, RN_PassBlackb
             .clear_value = 1.0f,
         },
     };
-    rb_render_pass_begin(cmd, &desc, RB_RenderingBit_None);
+    rb_cmd_render_pass_begin(cmd, &desc, RB_RenderingBit_None);
 
     RB_Extent2D16 rect = { .x = 0, .y = 0, .w = RN_SHADOW_MAP_SIZE, .h = RN_SHADOW_MAP_SIZE };
-    rb_set_viewport(cmd, (RB_Viewport){ .viewport_rect = rect, .max_depth = 1.0f });
-    rb_set_scissor(cmd, rect);
-    rb_set_depth_stencil_state(cmd,
+    rb_cmd_set_viewport(cmd, (RB_Viewport){ .viewport_rect = rect, .max_depth = 1.0f });
+    rb_cmd_set_scissor(cmd, rect);
+    rb_cmd_set_depth_stencil_state(cmd,
         &(RB_DepthStencilState){
             .depth_enable       = true,
             .depth_write_enable = true,
@@ -97,11 +97,11 @@ rn_shadow_draw(RN_FrameRecordCtx *record, RN_ShadowModule *shadow, RN_PassBlackb
         root.texcoords        = draw->texcoords;
         RB_GpuRange root_range = rn_frame_push(record, root);
         RB_GpuRange indices    = { .gpu = draw->indices, .size = cast(i64)(draw->index_count * sizeof(u32)) };
-        rb_draw_indexed(cmd, root_range.gpu, indices, RB_IndexKind_U32, draw->index_count, 1, 0, 0, 0);
+        rb_cmd_draw_indexed(cmd, root_range.gpu, indices, RB_IndexKind_U32, draw->index_count, 1, 0, 0, 0);
     }
-    rb_render_pass_end(cmd);
+    rb_cmd_render_pass_end(cmd);
 
-    rb_barrier(cmd,
+    rb_cmd_barrier(cmd,
         RB_StageBit_DepthStencilTests, RB_AccessBit_DepthStencilWrite,
         RB_StageBit_Fragment, RB_AccessBit_ShaderRead);
 }

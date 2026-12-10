@@ -45,6 +45,9 @@ rb_handle_tag(RB_BackendKind kind, void *ptr)
     return(res);
 }
 
+////////////////////////////////////////////////////////////////
+/// debug messenger default
+
 internal void
 rb_debug_message_default(RB_DebugMessage *msg, void *user_data)
 {
@@ -79,7 +82,7 @@ rb_debug_message_default(RB_DebugMessage *msg, void *user_data)
 /// RB_DEVICE_FUNCTIONS
 
 internal RB_Device
-rb_device_create(RB_BackendKind kind, OS_NativeWindow window, RB_DeviceDesc const *desc)
+rb_device_create(RB_BackendKind kind, OS_NativeWindow window, const RB_DeviceDesc *desc)
 {
     Assert(window.kind < OS_WindowSystemKind_Count);
     Assert(kind == RB_BackendKind_Null || os_window_system_is_native(window.kind), "Window system {} is not native to this OS", fmt_str8(os_window_system_name(window.kind)));
@@ -302,422 +305,91 @@ rb_texture_format_from_info(RB_TextureFormatInfo info)
 ////////////////////////////////////////////////////////////////
 /// RB_PROCEDURE_TRAMPOLINES
 
-internal void
-rb_device_destroy(RB_Device device)
+internal const RB_Procedures *
+rb_procedures_from_handle(u64 handle)
 {
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(device);
-    rb_procedures[backend_kind].device_destroy(device);
+    RB_BackendKind backend_kind = cast(RB_BackendKind)(handle & RB_HANDLE_TAG_MASK);
+    Assert(backend_kind < RB_BackendKind_Count);
+    const RB_Procedures *procedures = &rb_procedures[backend_kind];
+    return(procedures);
 }
 
-internal RB_DeviceInfo
-rb_device_info(RB_Device device)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(device);
-    return(rb_procedures[backend_kind].device_info(device));
-}
+#define RB(handle) rb_procedures_from_handle((handle).h)
 
-internal void
-rb_debug_message_proc_set(RB_Device device, RB_DebugMessageProc *fn, void *user_data)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(device);
-    rb_procedures[backend_kind].debug_message_proc_set(device, fn, user_data);
-}
+internal void                    rb_device_destroy(RB_Device device)                                                    { RB(device)->device_destroy(device); }
+internal RB_DeviceInfo           rb_device_info(RB_Device device)                                                       { return(RB(device)->device_info(device)); }
+internal void                    rb_debug_message_proc_set(RB_Device device, RB_DebugMessageProc *fn, void *user_data)  { RB(device)->debug_message_proc_set(device, fn, user_data); }
+internal void                    rb_wait_idle(RB_Device device)                                                         { RB(device)->wait_idle(device); }
+internal RB_TimestampCalibration rb_timestamp_calibrate(RB_Device device)                                               { return(RB(device)->timestamp_calibrate(device)); }
 
-internal i32x2
-rb_swapchain_extent(RB_Device device)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(device);
-    return(rb_procedures[backend_kind].swapchain_extent(device));
-}
+internal i32x2                   rb_swapchain_extent_get(RB_Device device)                                              { return(RB(device)->swapchain_extent_get(device)); }
+internal void                    rb_swapchain_extent_set(RB_Device device, i32x2 extent)                                { RB(device)->swapchain_extent_set(device, extent); }
+internal void                    rb_swapchain_present_mode_set(RB_Device device, RB_PresentModeKind present_mode)       { RB(device)->swapchain_present_mode_set(device, present_mode); }
 
-internal void
-rb_swapchain_extent_set(RB_Device device, i32x2 extent)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(device);
-    rb_procedures[backend_kind].swapchain_extent_set(device, extent);
-}
+internal RB_TimelineSemaphore    rb_timeline_create(RB_Device device, u64 initial_value)                                { return(RB(device)->timeline_create(device, initial_value)); }
+internal void                    rb_timeline_destroy(RB_TimelineSemaphore sema)                                         { RB(sema)->timeline_destroy(sema); }
+internal u64                     rb_timeline_completed_value(RB_TimelineSemaphore sema)                                 { return(RB(sema)->timeline_completed_value(sema)); }
+internal void                    rb_timeline_wait(RB_TimelinePoint point)                                               { RB(point.semaphore)->timeline_wait(point); }
 
-internal void
-rb_swapchain_present_mode_set(RB_Device device, RB_PresentModeKind present_mode)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(device);
-    rb_procedures[backend_kind].swapchain_present_mode_set(device, present_mode);
-}
+internal RB_GpuHeap              rb_gpu_heap_create(RB_Device device, RB_MemoryKind kind, i64 bytes)                    { return(RB(device)->gpu_heap_create(device, kind, bytes)); }
+internal void                    rb_gpu_heap_destroy(RB_GpuHeap heap)                                                   { RB(heap)->gpu_heap_destroy(heap); }
+internal RB_GpuAddress           rb_gpu_heap_address(RB_GpuHeap heap)                                                   { return(RB(heap)->gpu_heap_address(heap)); }
+internal void *                  rb_gpu_heap_cpu_address(RB_GpuHeap heap)                                               { return(RB(heap)->gpu_heap_cpu_address(heap)); }
+internal void                    rb_gpu_heap_write(RB_GpuHeap heap, i64 offset, void *data, i64 size)                   { RB(heap)->gpu_heap_write(heap, offset, data, size); }
 
-internal void
-rb_wait_idle(RB_Device device)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(device);
-    rb_procedures[backend_kind].wait_idle(device);
-}
+internal void                    rb_texture_descriptor_write(RB_GpuHeap heap, u32 index, RB_Texture texture, RB_TextureDescriptorKind kind) { RB(heap)->texture_descriptor_write(heap, index, texture, kind); }
+internal void                    rb_sampler_descriptor_write(RB_GpuHeap heap, u32 index, RB_SamplerDesc *desc)          { RB(heap)->sampler_descriptor_write(heap, index, desc); }
 
-internal RB_TimelineSemaphore
-rb_timeline_create(RB_Device device, u64 initial_value)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(device);
-    return(rb_procedures[backend_kind].timeline_create(device, initial_value));
-}
+internal RB_TextureHeap          rb_texture_heap_create(RB_Device device, i64 bytes)                                    { return(RB(device)->texture_heap_create(device, bytes)); }
+internal void                    rb_texture_heap_destroy(RB_TextureHeap heap)                                           { RB(heap)->texture_heap_destroy(heap); }
+internal SizeAlign               rb_texture_size_align(RB_Device device, RB_TextureDesc *desc)                          { return(RB(device)->texture_size_align(device, desc)); }
+internal RB_Texture              rb_texture_create(RB_TextureDesc *desc, RB_TextureHeap heap, i64 offset)               { return(RB(heap)->texture_create(desc, heap, offset)); }
+internal void                    rb_texture_destroy(RB_Texture texture_handle)                                          { RB(texture_handle)->texture_destroy(texture_handle); }
+internal RB_RenderView           rb_render_view_create(RB_Texture texture, RB_RenderViewDesc desc)                      { return(RB(texture)->render_view_create(texture, desc)); }
+internal void                    rb_render_view_destroy(RB_RenderView view)                                             { RB(view)->render_view_destroy(view); }
 
-internal void
-rb_timeline_destroy(RB_TimelineSemaphore sema)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(sema);
-    rb_procedures[backend_kind].timeline_destroy(sema);
-}
+internal RB_PSO                  rb_pso_graphics_create(RB_Device device, String8 vs_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc)                   { return(RB(device)->pso_graphics_create(device, vs_spirv, fs_spirv, desc)); }
+internal RB_PSO                  rb_pso_mesh_create(RB_Device device, String8 ts_spirv, String8 ms_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc) { return(RB(device)->pso_mesh_create(device, ts_spirv, ms_spirv, fs_spirv, desc)); }
+internal RB_PSO                  rb_pso_compute_create(RB_Device device, String8 cs_spirv)                              { return(RB(device)->pso_compute_create(device, cs_spirv)); }
+internal void                    rb_pso_destroy(RB_PSO pso)                                                             { RB(pso)->pso_destroy(pso); }
 
-internal u64
-rb_timeline_completed_value(RB_TimelineSemaphore sema)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(sema);
-    return(rb_procedures[backend_kind].timeline_completed_value(sema));
-}
+internal RB_CommandPool          rb_command_pool_create(RB_Device device)                                               { return(RB(device)->command_pool_create(device)); }
+internal void                    rb_command_pool_destroy(RB_CommandPool pool)                                           { RB(pool)->command_pool_destroy(pool); }
+internal void                    rb_command_pool_reset(RB_CommandPool pool)                                             { RB(pool)->command_pool_reset(pool); }
+internal RB_CommandBuffer        rb_commands_begin(RB_CommandPool pool)                                                 { return(RB(pool)->commands_begin(pool)); }
+internal void                    rb_commands_end(RB_CommandBuffer cmd)                                                  { RB(cmd)->commands_end(cmd); }
 
-internal void
-rb_timeline_wait(RB_TimelinePoint point)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(point.semaphore);
-    rb_procedures[backend_kind].timeline_wait(point);
-}
+internal RB_SwapchainFrame       rb_cmd_swapchain_frame_acquire(RB_CommandBuffer cmd)                                   { return(RB(cmd)->cmd_swapchain_frame_acquire(cmd)); }
+internal void                    rb_cmd_texture_initialize(RB_CommandBuffer cmd, RB_Texture *textures, u32 texture_count) { RB(cmd)->cmd_texture_initialize(cmd, textures, texture_count); }
+internal void                    rb_cmd_descriptor_heaps_set(RB_CommandBuffer cmd, RB_GpuHeap texture_heap, RB_GpuHeap sampler_heap) { RB(cmd)->cmd_descriptor_heaps_set(cmd, texture_heap, sampler_heap); }
+internal void                    rb_cmd_pso_bind(RB_CommandBuffer cmd, RB_PSO pso)                                      { RB(cmd)->cmd_pso_bind(cmd, pso); }
 
-internal RB_TimestampCalibration
-rb_timestamp_calibrate(RB_Device device)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(device);
-    return(rb_procedures[backend_kind].timestamp_calibrate(device));
-}
+internal void                    rb_cmd_barrier(RB_CommandBuffer cmd, RB_StageFlags before_stage, RB_AccessFlags before_access, RB_StageFlags after_stage, RB_AccessFlags after_access) { RB(cmd)->cmd_barrier(cmd, before_stage, before_access, after_stage, after_access); }
+internal void                    rb_cmd_copy_memory(RB_CommandBuffer cmd, RB_GpuRange src, RB_GpuRange dst)             { RB(cmd)->cmd_copy_memory(cmd, src, dst); }
+internal void                    rb_cmd_copy_memory_to_texture(RB_CommandBuffer cmd, RB_GpuRange src, RB_Texture dst, RB_TextureCopyDesc copy) { RB(cmd)->cmd_copy_memory_to_texture(cmd, src, dst, copy); }
+internal void                    rb_cmd_copy_texture_to_memory(RB_CommandBuffer cmd, RB_Texture src, RB_GpuRange dst, RB_TextureCopyDesc copy) { RB(cmd)->cmd_copy_texture_to_memory(cmd, src, dst, copy); }
 
-internal RB_CommandPool
-rb_command_pool_create(RB_Device device)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(device);
-    return(rb_procedures[backend_kind].command_pool_create(device));
-}
+internal void                    rb_cmd_write_timestamp(RB_CommandBuffer cmd, RB_GpuAddress dst, RB_StageFlags stage)   { RB(cmd)->cmd_write_timestamp(cmd, dst, stage); }
+internal void                    rb_cmd_debug_label_begin(RB_CommandBuffer cmd, String8 name)                           { RB(cmd)->cmd_debug_label_begin(cmd, name); }
+internal void                    rb_cmd_debug_label_end(RB_CommandBuffer cmd)                                           { RB(cmd)->cmd_debug_label_end(cmd); }
 
-internal void
-rb_command_pool_destroy(RB_CommandPool pool)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(pool);
-    rb_procedures[backend_kind].command_pool_destroy(pool);
-}
+internal void                    rb_cmd_render_pass_begin(RB_CommandBuffer cmd, RB_RenderingDesc *desc, RB_RenderingFlags flags) { RB(cmd)->cmd_render_pass_begin(cmd, desc, flags); }
+internal void                    rb_cmd_render_pass_end(RB_CommandBuffer cmd)                                           { RB(cmd)->cmd_render_pass_end(cmd); }
+internal void                    rb_cmd_set_viewport(RB_CommandBuffer cmd, RB_Viewport viewport)                        { RB(cmd)->cmd_set_viewport(cmd, viewport); }
+internal void                    rb_cmd_set_scissor(RB_CommandBuffer cmd, RB_Extent2D16 scissor)                        { RB(cmd)->cmd_set_scissor(cmd, scissor); }
+internal void                    rb_cmd_set_depth_stencil_state(RB_CommandBuffer cmd, RB_DepthStencilState *state)      { RB(cmd)->cmd_set_depth_stencil_state(cmd, state); }
 
-internal void
-rb_command_pool_reset(RB_CommandPool pool)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(pool);
-    rb_procedures[backend_kind].command_pool_reset(pool);
-}
+internal void                    rb_cmd_draw(RB_CommandBuffer cmd, RB_GpuAddress root, u32 vertex_count, u32 instance_count, u32 first_vertex, u32 first_instance) { RB(cmd)->cmd_draw(cmd, root, vertex_count, instance_count, first_vertex, first_instance); }
+internal void                    rb_cmd_draw_indexed(RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange indices, RB_IndexKind index_kind, u32 index_count, u32 instance_count, u32 first_index, i32 vertex_offset, u32 first_instance) { RB(cmd)->cmd_draw_indexed(cmd, root, indices, index_kind, index_count, instance_count, first_index, vertex_offset, first_instance); }
+internal void                    rb_cmd_draw_indirect(RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange args, u32 draw_count, u32 stride) { RB(cmd)->cmd_draw_indirect(cmd, root, args, draw_count, stride); }
+internal void                    rb_cmd_draw_indexed_indirect(RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange indices, RB_IndexKind index_kind, RB_GpuRange args, u32 draw_count, u32 stride) { RB(cmd)->cmd_draw_indexed_indirect(cmd, root, indices, index_kind, args, draw_count, stride); }
+internal void                    rb_cmd_draw_meshlets(RB_CommandBuffer cmd, RB_GpuAddress root, u32 group_x, u32 group_y, u32 group_z) { RB(cmd)->cmd_draw_meshlets(cmd, root, group_x, group_y, group_z); }
+internal void                    rb_cmd_draw_meshlets_indirect(RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange args, u32 draw_count, u32 stride) { RB(cmd)->cmd_draw_meshlets_indirect(cmd, root, args, draw_count, stride); }
 
-internal RB_CommandBuffer
-rb_commands_begin(RB_CommandPool pool)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(pool);
-    return(rb_procedures[backend_kind].commands_begin(pool));
-}
+internal void                    rb_cmd_dispatch(RB_CommandBuffer cmd, RB_GpuAddress root, u32 group_x, u32 group_y, u32 group_z) { RB(cmd)->cmd_dispatch(cmd, root, group_x, group_y, group_z); }
+internal void                    rb_cmd_dispatch_indirect(RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange args)   { RB(cmd)->cmd_dispatch_indirect(cmd, root, args); }
 
-internal RB_GpuHeap
-rb_gpu_heap_create(RB_Device device, RB_MemoryKind kind, i64 bytes)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(device);
-    return(rb_procedures[backend_kind].gpu_heap_create(device, kind, bytes));
-}
+internal void                    rb_submit(RB_Device device, RB_SubmitDesc *desc)                                       { RB(device)->submit(device, desc); }
+internal void                    rb_submit_and_present(RB_Device device, RB_SubmitDesc *desc)                           { RB(device)->submit_and_present(device, desc); }
 
-internal void
-rb_gpu_heap_destroy(RB_GpuHeap heap)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(heap);
-    rb_procedures[backend_kind].gpu_heap_destroy(heap);
-}
-
-internal RB_GpuAddress
-rb_gpu_heap_address(RB_GpuHeap heap)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(heap);
-    return(rb_procedures[backend_kind].gpu_heap_address(heap));
-}
-
-internal void*
-rb_gpu_heap_cpu_address(RB_GpuHeap heap)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(heap);
-    return(rb_procedures[backend_kind].gpu_heap_cpu_address(heap));
-}
-
-internal void
-rb_gpu_heap_write(RB_GpuHeap heap, i64 offset, void *data, i64 size)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(heap);
-    rb_procedures[backend_kind].gpu_heap_write(heap, offset, data, size);
-}
-
-internal void
-rb_texture_descriptor_write(RB_GpuHeap heap, u32 index, RB_Texture texture, RB_TextureDescriptorKind kind)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(heap);
-    rb_procedures[backend_kind].texture_descriptor_write(heap, index, texture, kind);
-}
-
-internal void
-rb_sampler_descriptor_write(RB_GpuHeap heap, u32 index, RB_SamplerDesc *desc)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(heap);
-    rb_procedures[backend_kind].sampler_descriptor_write(heap, index, desc);
-}
-
-internal RB_TextureHeap
-rb_texture_heap_create(RB_Device device, i64 bytes)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(device);
-    return(rb_procedures[backend_kind].texture_heap_create(device, bytes));
-}
-
-internal void
-rb_texture_heap_destroy(RB_TextureHeap heap)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(heap);
-    rb_procedures[backend_kind].texture_heap_destroy(heap);
-}
-
-internal RB_Texture
-rb_texture_create(RB_TextureDesc *desc, RB_TextureHeap heap, i64 offset)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(heap);
-    return(rb_procedures[backend_kind].texture_create(desc, heap, offset));
-}
-
-internal void
-rb_texture_initialize(RB_CommandBuffer cmd, RB_Texture *textures, u32 texture_count)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].texture_initialize(cmd, textures, texture_count);
-}
-
-internal void
-rb_texture_destroy(RB_Texture texture_handle)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(texture_handle);
-    rb_procedures[backend_kind].texture_destroy(texture_handle);
-}
-
-internal SizeAlign
-rb_texture_size_align(RB_Device device, RB_TextureDesc *desc)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(device);
-    return(rb_procedures[backend_kind].texture_size_align(device, desc));
-}
-
-internal RB_RenderView
-rb_render_view_create(RB_Texture texture, RB_RenderViewDesc desc)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(texture);
-    return(rb_procedures[backend_kind].render_view_create(texture, desc));
-}
-
-internal void
-rb_render_view_destroy(RB_RenderView view)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(view);
-    rb_procedures[backend_kind].render_view_destroy(view);
-}
-
-internal RB_PSO
-rb_pso_graphics_create(RB_Device device, String8 vs_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(device);
-    return(rb_procedures[backend_kind].pso_graphics_create(device, vs_spirv, fs_spirv, desc));
-}
-
-internal RB_PSO
-rb_pso_mesh_create(RB_Device device, String8 ts_spirv, String8 ms_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(device);
-    return(rb_procedures[backend_kind].pso_mesh_create(device, ts_spirv, ms_spirv, fs_spirv, desc));
-}
-
-internal RB_PSO
-rb_pso_compute_create(RB_Device device, String8 cs_spirv)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(device);
-    return(rb_procedures[backend_kind].pso_compute_create(device, cs_spirv));
-}
-
-internal void
-rb_pso_destroy(RB_PSO pso)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(pso);
-    rb_procedures[backend_kind].pso_destroy(pso);
-}
-
-internal RB_SwapchainFrame
-rb_swapchain_frame_acquire(RB_CommandBuffer cmd)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    return(rb_procedures[backend_kind].swapchain_frame_acquire(cmd));
-}
-
-internal void
-rb_barrier(RB_CommandBuffer cmd, RB_StageFlags before_stage, RB_AccessFlags before_access, RB_StageFlags after_stage, RB_AccessFlags after_access)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].barrier(cmd, before_stage, before_access, after_stage, after_access);
-}
-
-internal void
-rb_copy_memory(RB_CommandBuffer cmd, RB_GpuRange src, RB_GpuRange dst)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].copy_memory(cmd, src, dst);
-}
-
-internal void
-rb_copy_memory_to_texture(RB_CommandBuffer cmd, RB_GpuRange src, RB_Texture dst, RB_TextureCopyDesc copy)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].copy_memory_to_texture(cmd, src, dst, copy);
-}
-
-internal void
-rb_copy_texture_to_memory(RB_CommandBuffer cmd, RB_Texture src, RB_GpuRange dst, RB_TextureCopyDesc copy)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].copy_texture_to_memory(cmd, src, dst, copy);
-}
-
-internal void
-rb_write_timestamp(RB_CommandBuffer cmd, RB_GpuAddress dst, RB_StageFlags stage)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].write_timestamp(cmd, dst, stage);
-}
-
-internal void
-rb_debug_label_begin(RB_CommandBuffer cmd, String8 name)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].debug_label_begin(cmd, name);
-}
-
-internal void
-rb_debug_label_end(RB_CommandBuffer cmd)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].debug_label_end(cmd);
-}
-
-internal void
-rb_descriptor_heaps_set(RB_CommandBuffer cmd, RB_GpuHeap texture_heap, RB_GpuHeap sampler_heap)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].descriptor_heaps_set(cmd, texture_heap, sampler_heap);
-}
-
-internal void
-rb_render_pass_begin(RB_CommandBuffer cmd, RB_RenderingDesc *desc, RB_RenderingFlags flags)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].render_pass_begin(cmd, desc, flags);
-}
-
-internal void
-rb_render_pass_end(RB_CommandBuffer cmd)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].render_pass_end(cmd);
-}
-
-internal void
-rb_set_viewport(RB_CommandBuffer cmd, RB_Viewport viewport)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].set_viewport(cmd, viewport);
-}
-
-internal void
-rb_set_scissor(RB_CommandBuffer cmd, RB_Extent2D16 scissor)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].set_scissor(cmd, scissor);
-}
-
-internal void
-rb_set_depth_stencil_state(RB_CommandBuffer cmd, RB_DepthStencilState *state)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].set_depth_stencil_state(cmd, state);
-}
-
-internal void
-rb_pso_bind(RB_CommandBuffer cmd, RB_PSO pso)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].pso_bind(cmd, pso);
-}
-
-internal void
-rb_draw(RB_CommandBuffer cmd, RB_GpuAddress root, u32 vertex_count, u32 instance_count, u32 first_vertex, u32 first_instance)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].draw(cmd, root, vertex_count, instance_count, first_vertex, first_instance);
-}
-
-internal void
-rb_draw_indexed(RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange indices, RB_IndexKind index_kind, u32 index_count, u32 instance_count, u32 first_index, i32 vertex_offset, u32 first_instance)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].draw_indexed(cmd, root, indices, index_kind, index_count, instance_count, first_index, vertex_offset, first_instance);
-}
-
-internal void
-rb_draw_indirect(RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange args, u32 draw_count, u32 stride)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].draw_indirect(cmd, root, args, draw_count, stride);
-}
-
-internal void
-rb_draw_indexed_indirect(RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange indices, RB_IndexKind index_kind, RB_GpuRange args, u32 draw_count, u32 stride)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].draw_indexed_indirect(cmd, root, indices, index_kind, args, draw_count, stride);
-}
-
-internal void
-rb_draw_meshlets(RB_CommandBuffer cmd, RB_GpuAddress root, u32 group_x, u32 group_y, u32 group_z)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].draw_meshlets(cmd, root, group_x, group_y, group_z);
-}
-
-internal void
-rb_draw_meshlets_indirect(RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange args, u32 draw_count, u32 stride)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].draw_meshlets_indirect(cmd, root, args, draw_count, stride);
-}
-
-internal void
-rb_dispatch(RB_CommandBuffer cmd, RB_GpuAddress root, u32 group_x, u32 group_y, u32 group_z)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].dispatch(cmd, root, group_x, group_y, group_z);
-}
-
-internal void
-rb_dispatch_indirect(RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange args)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(cmd);
-    rb_procedures[backend_kind].dispatch_indirect(cmd, root, args);
-}
-
-internal void
-rb_submit(RB_Device device, RB_SubmitDesc *desc)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(device);
-    rb_procedures[backend_kind].submit(device, desc);
-}
-
-internal void
-rb_submit_and_present(RB_Device device, RB_SubmitDesc *desc)
-{
-    RB_BackendKind backend_kind = RB_HANDLE_KIND(device);
-    rb_procedures[backend_kind].submit_and_present(device, desc);
-}
+#undef RB

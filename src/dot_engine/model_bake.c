@@ -393,8 +393,8 @@ dot_texture_encode_upload(DOT_BakeBatch *batch, DOT_TextureEncodeLayout *layout,
     RB_CpuGpuRange staging = rb_gpu_arena_push_atomic(batch->staging, mip0_size);
     Assert(staging.cpu, "Bake staging arena exhausted ({} requested), raise dot_g_bake_staging_size_b", fmt_mem_size(cast(u64)mip0_size));
     MEMORY_COPY(staging.cpu, rgba, cast(u64)mip0_size);
-    rb_copy_memory(batch->cmd, staging.gpu, (RB_GpuRange){ layout->mip_pixels[0], mip0_size });
-    rb_barrier(batch->cmd, RB_StageBit_Transfer, RB_AccessBit_TransferWrite, RB_StageBit_Compute, RB_AccessBit_ShaderRead);
+    rb_cmd_copy_memory(batch->cmd, staging.gpu, (RB_GpuRange){ layout->mip_pixels[0], mip0_size });
+    rb_cmd_barrier(batch->cmd, RB_StageBit_Transfer, RB_AccessBit_TransferWrite, RB_StageBit_Compute, RB_AccessBit_ShaderRead);
 
     layout->readback = dot_bake_batch_readback_reserve(batch, cast(i64)readback_size);
     MEMORY_ZERO(layout->readback.cpu, readback_size);
@@ -420,8 +420,8 @@ dot_texture_encode_downsample(DOT_BakeBatch *batch, DOT_TextureEncodePSOs *psos,
         u32 groups_x = (root.dst_width  + RN_MIP_DOWNSAMPLE_GROUP_DIM - 1) / RN_MIP_DOWNSAMPLE_GROUP_DIM;
         u32 groups_y = (root.dst_height + RN_MIP_DOWNSAMPLE_GROUP_DIM - 1) / RN_MIP_DOWNSAMPLE_GROUP_DIM;
         RB_GpuAddress root_address = dot_bake_batch_root_push(batch, &root, sizeof(root));
-        rb_dispatch(cmd, root_address, groups_x, groups_y, 1);
-        rb_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Compute, RB_AccessBit_ShaderRead);
+        rb_cmd_dispatch(cmd, root_address, groups_x, groups_y, 1);
+        rb_cmd_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Compute, RB_AccessBit_ShaderRead);
     }
 }
 
@@ -469,13 +469,13 @@ dot_texture_encode_bc7(DOT_BakeBatch *batch, DOT_TextureEncodePSOs *psos, DOT_Te
                 root.num_total_blocks = layout->mip_blocks[mip];
                 root.alpha_weight     = 1.0f;
                 RB_GpuAddress root_address = dot_bake_batch_root_push(batch, &root, sizeof(root));
-                rb_dispatch(cmd, root_address, (dispatch_blocks + pass.blocks_per_group - 1) / pass.blocks_per_group, 1, 1);
+                rb_cmd_dispatch(cmd, root_address, (dispatch_blocks + pass.blocks_per_group - 1) / pass.blocks_per_group, 1, 1);
             }
         }
         if(last){
-            rb_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Host, RB_AccessBit_HostRead);
+            rb_cmd_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Host, RB_AccessBit_HostRead);
         }else{
-            rb_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Compute, RB_AccessBit_ShaderRead | RB_AccessBit_ShaderWrite);
+            rb_cmd_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Compute, RB_AccessBit_ShaderRead | RB_AccessBit_ShaderWrite);
         }
     }
     return(cast(u8*)layout->readback.cpu);
@@ -490,13 +490,13 @@ dot_texture_encode_rgba8(DOT_BakeBatch *batch, DOT_TextureEncodePSOs *psos, DOT_
     dot_texture_encode_upload(batch, layout, rgba, mip_count, out->data_size);
     dot_texture_encode_downsample(batch, psos, layout, kind, mip_count);
     RB_CommandBuffer cmd = batch->cmd;
-    rb_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Transfer, RB_AccessBit_TransferRead);
+    rb_cmd_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Transfer, RB_AccessBit_TransferRead);
     for(u32 mip = 0; mip < mip_count; ++mip){
         RB_GpuRange src = { layout->mip_pixels[mip], cast(i64)out->mip_sizes[mip] };
         RB_GpuRange dst = { layout->readback.gpu.gpu + out->mip_offsets[mip], cast(i64)out->mip_sizes[mip] };
-        rb_copy_memory(cmd, src, dst);
+        rb_cmd_copy_memory(cmd, src, dst);
     }
-    rb_barrier(cmd, RB_StageBit_Transfer, RB_AccessBit_TransferWrite, RB_StageBit_Host, RB_AccessBit_HostRead);
+    rb_cmd_barrier(cmd, RB_StageBit_Transfer, RB_AccessBit_TransferWrite, RB_StageBit_Host, RB_AccessBit_HostRead);
     return(cast(u8*)layout->readback.cpu);
 }
 
@@ -522,10 +522,10 @@ dot_texture_encode_bc5(DOT_BakeBatch *batch, DOT_TextureEncodePSOs *psos, DOT_Te
             root.start_block_id   = start;
             root.num_total_blocks = layout->mip_blocks[mip];
             RB_GpuAddress root_address = dot_bake_batch_root_push(batch, &root, sizeof(root));
-            rb_dispatch(cmd, root_address, (dispatch_blocks + DOT_TEXTURE_ENCODE_BC5_GROUP_BLOCKS - 1) / DOT_TEXTURE_ENCODE_BC5_GROUP_BLOCKS, 1, 1);
+            rb_cmd_dispatch(cmd, root_address, (dispatch_blocks + DOT_TEXTURE_ENCODE_BC5_GROUP_BLOCKS - 1) / DOT_TEXTURE_ENCODE_BC5_GROUP_BLOCKS, 1, 1);
         }
     }
-    rb_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Host, RB_AccessBit_HostRead);
+    rb_cmd_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Host, RB_AccessBit_HostRead);
     return(cast(u8*)layout->readback.cpu);
 }
 

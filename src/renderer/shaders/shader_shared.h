@@ -69,7 +69,7 @@ typedef uint     RN_TextureSlot;
 typedef uint     RN_SamplerSlot;
 #define RB_GpuPtr(T) T*
 
-// The only push constant: the address of this draw's root (see rb_draw*).
+// The only push constant: the address of this draw's root (see rb_cmd_draw*).
 struct RootPointer { RB_GpuAddress addr; };
 [[vk::push_constant]] RootPointer g_root;
 

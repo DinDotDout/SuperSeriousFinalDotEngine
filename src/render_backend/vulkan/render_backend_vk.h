@@ -174,7 +174,8 @@
     X(vkWriteResourceDescriptorsEXT) \
     X(vkWriteSamplerDescriptorsEXT)
 
-// Every Vulkan function the backend calls. A procedure the driver doesn't have stays NULL
+// Every Vulkan function the backend calls, one table per device (RB_VK_BackendCtx.procedures) and
+// every call goes through it
 typedef struct RB_VK_Procedures
 {
     void                      *loader_library;
@@ -190,21 +191,6 @@ typedef struct RB_VK_Procedures
     RB_VK_DeviceProcedureXList
 #undef X
 }RB_VK_Procedures;
-
-// Points at RB_VK_BackendCtx.procedures. The table holds pointers into the Vulkan loader and
-// driver, which a hot reload doesn't touch, so a reloaded image adopts it and refills its own
-// globals from it (rb_vk_procedures_reload)
-BASE_STATE(RB_VK_Procedures, rb_vk_g_procedures);
-
-// Calls use these per-image copies of the table, under the Vulkan names
-#define X(name) global PFN_##name name;
-RB_VK_LoaderProcedureXList
-RB_VK_InstanceProcedureXList
-RB_VK_Win32ProcedureXList
-RB_VK_XlibProcedureXList
-RB_VK_WaylandProcedureXList
-RB_VK_DeviceProcedureXList
-#undef X
 
 ////////////////////////////////////////////////////////////////
 /// RB_VK_HANDLES
@@ -389,27 +375,16 @@ struct RB_VK_CommandBuffer
     RB_VK_BackendCtx    *backend;
     VkCommandBuffer      vk_cmd;
 
+    // Timestamp copies and the present transition, submitted after every command buffer of the submit
+    VkCommandBuffer epilogue_vk_cmd;
+    b8              has_epilogue;
+
     VkQueryPool    timestamp_pool;
     RB_GpuAddress *timestamp_dsts;
     u32            timestamp_count;
 
-    u32 render_pass_count;
-
-    b8  recorded_outside_pass;
-    b8  begins_in_resumed_pass;
-    b8  ends_in_suspended_pass;
-    b8  in_render_pass;
-    b8  open_pass_suspends;
-    b8  acquired_swapchain_image;
-
-    u32 active_color_attachment_count;
-    RB_VK_RenderView *active_color_attachments[RB_IMAGE_OUTPUTS_MAX];
-    RB_VK_RenderView *active_depth_attachment;
-    RB_VK_RenderView *active_stencil_attachment;
-
-    // Vulkan keeps one binding per bind point, binding a compute pso leaves the graphics one bound
-    RB_VK_PSO *bound_graphics_pso;
-    RB_VK_PSO *bound_compute_pso;
+    b8 acquired_swapchain_image;
+    b8 is_ended;
 };
 
 typedef struct RB_VK_CommandPool RB_VK_CommandPool;
@@ -476,10 +451,10 @@ typedef struct RB_VK_Swapchain
 
 struct RB_VK_BackendCtx
 {
+    RB_VK_Procedures  procedures;
+
     Arena            *permanent_arena;
     Arena            *transient_arena;
-
-    RB_VK_Procedures  procedures;
 
     OS_NativeWindow  native_window;
     RB_DeviceDesc    desc;
@@ -507,8 +482,8 @@ struct RB_VK_BackendCtx
     }bindless_info;
     RB_VK_GpuHeap *head;
 
-    i64                heap_range_count;
-    RB_VK_GpuHeapRange heap_ranges[RB_VK_GPU_HEAP_MAX]; // (jd) sorted by base address
+    i64                 heap_range_count;
+    RB_VK_GpuHeapRange *heap_ranges; // (jd) RB_VK_GPU_HEAP_MAX on permanent_arena, sorted by base address
 
     RB_VK_RenderView  *render_view_free;
     RB_VK_CommandPool *command_pool_free;

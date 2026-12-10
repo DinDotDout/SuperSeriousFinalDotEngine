@@ -197,7 +197,7 @@ rn_clouds_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void 
     root.sun                 = blackboard->sun;
     root.data                = *rn_g_clouds_data;
 
-    rb_barrier(cmd,
+    rb_cmd_barrier(cmd,
         RB_StageBit_ColorOutput | RB_StageBit_DepthStencilTests,
         RB_AccessBit_ColorWrite | RB_AccessBit_DepthStencilWrite,
         RB_StageBit_Fragment | RB_StageBit_ColorOutput,
@@ -213,11 +213,11 @@ rn_clouds_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void 
             }
         },
     };
-    rb_render_pass_begin(cmd, &desc, RB_RenderingBit_None);
-    rb_set_depth_stencil_state(cmd, &(RB_DepthStencilState){0});
+    rb_cmd_render_pass_begin(cmd, &desc, RB_RenderingBit_None);
+    rb_cmd_set_depth_stencil_state(cmd, &(RB_DepthStencilState){0});
     rn_bind_pso(cmd, clouds->pso);
 
     RB_GpuRange root_range = rn_frame_push(record, root);
-    rb_draw(cmd, root_range.gpu, 3, 1, 0, 0);
-    rb_render_pass_end(cmd);
+    rb_cmd_draw(cmd, root_range.gpu, 3, 1, 0, 0);
+    rb_cmd_render_pass_end(cmd);
 }
