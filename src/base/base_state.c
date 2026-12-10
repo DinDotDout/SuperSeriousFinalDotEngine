@@ -4,7 +4,7 @@
 enum
 {
     BASE_STATE_SLOT_MAX = 128,
-    BASE_ARENA_MAX      = DOT_TRACK_ARENAS ? 1024 : 1,
+    BASE_ARENA_MAX      = DOT_ENABLED(DOT_TRACK_ARENAS) ? 1024 : 1,
 };
 
 // The last published value of one BASE_STATE. type is the publishing image's reflection of the
@@ -175,7 +175,7 @@ internal b32
 base_state_is_migratable(BaseStateSlot *slot, BaseStateDef *def)
 {
     b32 is_reflected_in_both = slot->type && slot->type->canonical && def->type && rfl_g_registry;
-    b32 res = is_reflected_in_both && DOT_TRACK_ARENAS && base_arena_from_address(slot->value);
+    b32 res = is_reflected_in_both && DOT_ENABLED(DOT_TRACK_ARENAS) &&base_arena_from_address(slot->value);
     return(res);
 }
 

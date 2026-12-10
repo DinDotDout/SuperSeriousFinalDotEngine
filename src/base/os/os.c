@@ -72,10 +72,10 @@ internal void
 os_init(void)
 {
     g_os = os_ctx_create();
-    if(DOT_CRASH_HANDLERS){
+    if(DOT_ENABLED(DOT_CRASH_HANDLERS)){
         os_install_handlers();
     }
-    if(DOT_WORKING_DIRECTORY_PROJECT_ROOT){
+    if(DOT_ENABLED(DOT_WORKING_DIRECTORY_PROJECT_ROOT)){
         os_set_working_directory_to_project_root();
     }
 }

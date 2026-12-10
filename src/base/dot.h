@@ -77,19 +77,6 @@
 
 ////////////////////////////////////////////////////////////////
 //
-// Safe #if without #ifdef
-// defined or 1 evaluates to true, undefined or 0 evaluates to false
-// Can also be used in regular if statements
-
-#define DOT_ENABLED_PLACEHOLDER_                0,
-#define DOT_ENABLED_PLACEHOLDER_1               0,
-#define DOT_ENABLED_SECOND(ignored, value, ...) value
-#define DOT_ENABLED_PICK(arg_or_junk)           DOT_ENABLED_SECOND(arg_or_junk 1, 0, 0)
-#define DOT_ENABLED_EXPAND(value)               DOT_ENABLED_PICK(DOT_ENABLED_PLACEHOLDER_##value)
-#define DOT_ENABLED(macro)                      DOT_ENABLED_EXPAND(macro)
-
-////////////////////////////////////////////////////////////////
-//
 // Unused
 
 // Type checks expr without evaluating it

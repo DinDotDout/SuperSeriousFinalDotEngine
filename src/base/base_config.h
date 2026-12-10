@@ -40,7 +40,11 @@
 #endif
 
 #ifndef DOT_HOT_RELOAD
-#   define DOT_HOT_RELOAD (DOT_HOT_RELOAD_HOST || DOT_HOT_RELOAD_MODULE)
+#   if DOT_ENABLED(DOT_HOT_RELOAD_HOST) || DOT_ENABLED(DOT_HOT_RELOAD_MODULE)
+#       define DOT_HOT_RELOAD 1
+#   else
+#       define DOT_HOT_RELOAD 0
+#   endif
 #endif
 
 // Base keeps a list of every live arena, so the arena an address belongs to can be found. A hot

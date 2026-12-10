@@ -110,7 +110,7 @@ main(int argc, char *argv[])
 {
     base_init();
     os_init();
-    if(DOT_TRACK_ARENAS){
+    if(DOT_ENABLED(DOT_TRACK_ARENAS)){
         base_arena_tracking_init();
     }
 
@@ -124,7 +124,7 @@ main(int argc, char *argv[])
     int res = 0;
     AppProcedures app = { .create = app_create, .tick = app_tick, .destroy = app_destroy };
     HotReloadModule app_module = {0};
-    if(DOT_HOT_RELOAD_HOST){
+    if(DOT_ENABLED(DOT_HOT_RELOAD_HOST)){
         b32 is_loaded = hot_reload_open(&app_module, str8(HOT_RELOAD_MODULE_FILE), str8(), NULL);
         if(is_loaded){
             app_procedures_from_module(&app, &app_module);
@@ -137,7 +137,7 @@ main(int argc, char *argv[])
     b32 is_created   = res == 0 && app.create(argc, flags);
     b32 keep_running = is_created;
     while(keep_running){
-        b32 is_reloaded = DOT_HOT_RELOAD_HOST && hot_reload_poll(&app_module);
+        b32 is_reloaded = DOT_ENABLED(DOT_HOT_RELOAD_HOST) && hot_reload_poll(&app_module);
         if(is_reloaded){
             app_procedures_from_module(&app, &app_module);
         }
