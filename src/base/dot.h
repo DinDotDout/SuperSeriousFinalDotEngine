@@ -511,7 +511,7 @@ u64_next_pow2(u64 x)
 #endif
 
 #if DOT_OS_WINDOWS && DOT_DEBUG
-internal void *dot__section_padding_check(void *begin, void *end, u64 item_size, char const *section_name);
+internal void *dot__section_padding_check(void *begin, void *end, u64 item_size, const char *section_name);
 #   define LINKER_SECTION_BEGIN_CHECKED(T)  (cast(T*)dot__section_padding_check(LINKER_SECTION_BEGIN(T), LINKER_SECTION_END(T), sizeof(T), LINKER_SECTION_SUFIX(T, )))
 #else
 #   define LINKER_SECTION_BEGIN_CHECKED(T)  LINKER_SECTION_BEGIN(T)

@@ -23,7 +23,7 @@ dot_scene_entity_transform_set(DOT_Scene *scene, DOT_EntityId entity, f32x4x4 wo
 }
 
 void
-dot_scene_camera_set(DOT_Scene *scene, DOT_SceneCamera const *camera)
+dot_scene_camera_set(DOT_Scene *scene, const DOT_SceneCamera *camera)
 {
     scene->camera = *camera;
 }

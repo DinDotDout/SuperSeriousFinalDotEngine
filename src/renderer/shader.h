@@ -121,14 +121,14 @@ struct SlangCompileRequest
 };
 
 #define RN_SLANG_GLOBAL_SESSION_SET_DOWNSTREAM_COMPILER_PATH 5
-typedef void RN_SlangSetDownstreamCompilerPath(SlangSession *session, SlangPassThrough pass_through, char const *path);
+typedef void RN_SlangSetDownstreamCompilerPath(SlangSession *session, SlangPassThrough pass_through, const char *path);
 
 #define RN_SLANG_COMPILE_REQUEST_SET_TARGET_FORCE_C_LAYOUT 83
 typedef void RN_SlangSetTargetForceCLayout(SlangCompileRequest *request, int target_index, b8 value);
 
 #define RN_SlangProcedureXList(X) \
-X(SlangSession*,        spCreateSession,                (char const *deprecated)) \
-X(SlangCapabilityID,    spFindCapability,               (SlangSession *session, char const *name)) \
+X(SlangSession*,        spCreateSession,                (const char *deprecated)) \
+X(SlangCapabilityID,    spFindCapability,               (SlangSession *session, const char *name)) \
 X(SlangCompileRequest*, spCreateCompileRequest,         (SlangSession *session)) \
 X(void,                 spDestroyCompileRequest,        (SlangCompileRequest *request)) \
 X(int,                  spAddCodeGenTarget,             (SlangCompileRequest *request, SlangCompileTarget target)) \
@@ -138,17 +138,17 @@ X(void,                 spSetMatrixLayoutMode,          (SlangCompileRequest *re
 X(void,                 spSetDebugInfoLevel,            (SlangCompileRequest *request, SlangDebugInfoLevel level)) \
 X(void,                 spSetTargetFloatingPointMode,   (SlangCompileRequest *request, int target_index, SlangFloatingPointMode mode)) \
 X(void,                 spSetDiagnosticFlags,           (SlangCompileRequest *request, SlangDiagnosticFlags flags)) \
-X(void,                 spAddSearchPath,                (SlangCompileRequest *request, char const *path)) \
-X(void,                 spAddPreprocessorDefine,        (SlangCompileRequest *request, char const *key, char const *value)) \
-X(SlangResult,          spProcessCommandLineArguments,  (SlangCompileRequest *request, char const * const *args, int arg_count)) \
-X(int,                  spAddTranslationUnit,           (SlangCompileRequest *request, SlangSourceLanguage language, char const *name)) \
-X(void,                 spAddTranslationUnitSourceFile, (SlangCompileRequest *request, int translation_unit_index, char const *path)) \
-X(int,                  spAddEntryPoint,                (SlangCompileRequest *request, int translation_unit_index, char const *name, SlangStage stage)) \
+X(void,                 spAddSearchPath,                (SlangCompileRequest *request, const char *path)) \
+X(void,                 spAddPreprocessorDefine,        (SlangCompileRequest *request, const char *key, const char *value)) \
+X(SlangResult,          spProcessCommandLineArguments,  (SlangCompileRequest *request, const char *const *args, int arg_count)) \
+X(int,                  spAddTranslationUnit,           (SlangCompileRequest *request, SlangSourceLanguage language, const char *name)) \
+X(void,                 spAddTranslationUnitSourceFile, (SlangCompileRequest *request, int translation_unit_index, const char *path)) \
+X(int,                  spAddEntryPoint,                (SlangCompileRequest *request, int translation_unit_index, const char *name, SlangStage stage)) \
 X(SlangResult,          spCompile,                      (SlangCompileRequest *request)) \
-X(char const*,          spGetDiagnosticOutput,          (SlangCompileRequest *request)) \
+X(const char*,          spGetDiagnosticOutput,         (SlangCompileRequest *request)) \
 X(int,                  spGetDependencyFileCount,       (SlangCompileRequest *request)) \
-X(char const*,          spGetDependencyFilePath,        (SlangCompileRequest *request, int index)) \
-X(void const*,          spGetEntryPointCode,            (SlangCompileRequest *request, int entry_point_index, size_t *out_size))
+X(const char*,          spGetDependencyFilePath,       (SlangCompileRequest *request, int index)) \
+X(const void*,          spGetEntryPointCode,           (SlangCompileRequest *request, int entry_point_index, size_t *out_size))
 
 ////////////////////////////////////////////////////////////////
 /// RN_SHADER_COMPILE
@@ -248,11 +248,11 @@ typedef struct RN_ShaderCacheKey
 // NOTE: Slang is loaded at runtime from the vendored library through its C API.
 // I don't want to have to deal with glslang either and have multiple shader compilation
 // backends
-internal b32                 rn_shader_compile_from_path(RN_Slang *slang, RN_ShaderDesc const *desc, RN_ShaderCachePaths const *paths);
-internal u64                 rn_shader_cache_hash(RN_ShaderDesc const *desc);
+internal b32                 rn_shader_compile_from_path(RN_Slang *slang, const RN_ShaderDesc *desc, const RN_ShaderCachePaths *paths);
+internal u64                 rn_shader_cache_hash(const RN_ShaderDesc *desc);
 internal RN_ShaderCachePaths rn_shader_cache_paths_from_hash(Arena *arena, u64 hash);
-internal b32                 rn_shader_cache_is_stale(RN_ShaderDesc const *desc, RN_ShaderCachePaths const *paths);
-internal u64                 rn_shader_cache_sources_modified_ns(RN_ShaderDesc const *desc, RN_ShaderCachePaths const *paths);
+internal b32                 rn_shader_cache_is_stale(const RN_ShaderDesc *desc, const RN_ShaderCachePaths *paths);
+internal u64                 rn_shader_cache_sources_modified_ns(const RN_ShaderDesc *desc, const RN_ShaderCachePaths *paths);
 internal b32        rn_shader_module_is_initialized(RN_ShaderCachedData *shader_module);
 
 #endif // !DOT_SHADER_H

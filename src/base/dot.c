@@ -1,6 +1,6 @@
 #if DOT_OS_WINDOWS && DOT_DEBUG
 internal void *
-dot__section_padding_check(void *begin, void *end, u64 item_size, char const *section_name)
+dot__section_padding_check(void *begin, void *end, u64 item_size, const char *section_name)
 {
     for(u8 *item = cast(u8*)begin; item < cast(u8*)end; item += item_size){
         b32 all_zero = true;

@@ -61,7 +61,7 @@ internal Arena *arena__create(ArenaInitParams *);
 internal void   arena__destroy(Arena *arena, SourceLocation location);
 
 internal void  *arena__push(Arena *arena, u64 alloc_size, u64 alignment, b32 should_zero, SourceLocation location);
-internal void  *arena__push_copy(Arena *arena, void const *data, u64 size, u64 alignment, SourceLocation location);
+internal void  *arena__push_copy(Arena *arena, const void *data, u64 size, u64 alignment, SourceLocation location);
 internal void  *arena_realloc(Arena *arena, void *ptr, u64 old_size, u64 new_size); // (jd) Only used by libraries not supporting native arenas
 internal void   arena__reset(Arena *arena, SourceLocation location);
 internal void   arena__pop_to(Arena *arena, u64 pos, SourceLocation location);

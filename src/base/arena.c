@@ -131,7 +131,7 @@ arena__push(Arena *arena, u64 alloc_size, u64 alignment, b32 should_zero, Source
 }
 
 internal void *
-arena__push_copy(Arena *arena, void const *data, u64 size, u64 alignment, SourceLocation location)
+arena__push_copy(Arena *arena, const void *data, u64 size, u64 alignment, SourceLocation location)
 {
     void *result = arena__push(arena, size, alignment, false, location);
     MEMORY_COPY_NO_ALIAS(result, data, size);

@@ -1,5 +1,5 @@
 internal u64
-rn_shader_cache_hash(RN_ShaderDesc const *desc)
+rn_shader_cache_hash(const RN_ShaderDesc *desc)
 {
     RN_ShaderCacheKey key = {
         .stage_kind          = cast(u32)desc->stage_kind,
@@ -27,7 +27,7 @@ rn_shader_cache_paths_from_hash(Arena *arena, u64 hash)
 }
 
 internal b32
-rn_shader_cache_is_stale(RN_ShaderDesc const *desc, RN_ShaderCachePaths const *paths)
+rn_shader_cache_is_stale(const RN_ShaderDesc *desc, const RN_ShaderCachePaths *paths)
 {
     b32 source_newer = os_file_is_newer(desc->path, paths->spirv_path);
     b32 deps_missing = !os_file_exists(paths->deps_path);
@@ -47,7 +47,7 @@ rn_shader_cache_is_stale(RN_ShaderDesc const *desc, RN_ShaderCachePaths const *p
 }
 
 internal u64
-rn_shader_cache_sources_modified_ns(RN_ShaderDesc const *desc, RN_ShaderCachePaths const *paths)
+rn_shader_cache_sources_modified_ns(const RN_ShaderDesc *desc, const RN_ShaderCachePaths *paths)
 {
     OS_FileProperties source = os_file_properties(desc->path);
     u64 modified_ns = source.modified_ns;
@@ -217,9 +217,9 @@ rn_slang_target_force_c_layout_set(SlangCompileRequest *request, int target_inde
 }
 
 internal b32
-rn_shader_compile_from_path(RN_Slang *slang, RN_ShaderDesc const *desc, RN_ShaderCachePaths const *paths)
+rn_shader_compile_from_path(RN_Slang *slang, const RN_ShaderDesc *desc, const RN_ShaderCachePaths *paths)
 {
-    RN_ShaderCompileOptions const *options = &desc->options;
+    const RN_ShaderCompileOptions *options = &desc->options;
     String8 input_path  = desc->path;
     String8 entry_point = desc->entry_point;
     RB_ShaderStageKind stage = desc->stage_kind;
@@ -240,7 +240,7 @@ rn_shader_compile_from_path(RN_Slang *slang, RN_ShaderDesc const *desc, RN_Shade
     int target = slang->spAddCodeGenTarget(request, SLANG_SPIRV);
     slang->spAddPreprocessorDefine(request, "DOT_SHADER_CODE", "1");
     if(options->compile_flags & RN_ShaderCompileBit_MutableDescriptorSet){
-        char const *bindless_args[] = { "-bindless-space-index", DOT_STR(RN_BINDLESS_TEXTURE_SET) };
+        const char *bindless_args[] = { "-bindless-space-index", DOT_STR(RN_BINDLESS_TEXTURE_SET) };
         if(slang->spProcessCommandLineArguments(request, bindless_args, ArrayCount(bindless_args)) < 0){
             log_warning("Slang rejected -bindless-space-index {}", fmt_cstr(DOT_STR(RN_BINDLESS_TEXTURE_SET)));
         }
@@ -265,13 +265,13 @@ rn_shader_compile_from_path(RN_Slang *slang, RN_ShaderDesc const *desc, RN_Shade
 
     b32 result = slang->spCompile(request) >= 0;
 
-    char const *diagnostics = slang->spGetDiagnosticOutput(request);
+    const char *diagnostics = slang->spGetDiagnosticOutput(request);
     if(diagnostics && diagnostics[0]){
         log_info("{}", fmt_cstr(diagnostics));
     }
     if(result){
         size_t size = 0;
-        void const *code = slang->spGetEntryPointCode(request, 0, &size);
+        const void *code = slang->spGetEntryPointCode(request, 0, &size);
         result = code && os_write_entire_file(paths->spirv_path, code, size);
     }
     if(result){

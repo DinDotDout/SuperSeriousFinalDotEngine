@@ -499,7 +499,7 @@ rb_delete_queue_drain(RB_DeleteQueue *q)
 }
 
 internal bool
-rb_sampler_desc_match(RB_SamplerDesc const *a, RB_SamplerDesc const *b)
+rb_sampler_desc_match(const RB_SamplerDesc *a, const RB_SamplerDesc *b)
 {
     bool result = a->min_filter     == b->min_filter
                && a->mag_filter     == b->mag_filter

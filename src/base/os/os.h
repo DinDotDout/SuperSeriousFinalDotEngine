@@ -115,7 +115,7 @@ internal void               os_file_close(OS_File file);
 internal b32                os_file_is_open(OS_File file);
 internal u64                os_file_size(OS_File file);
 internal String8            os_file_read_at(OS_File file, u64 offset, void *dst, u64 size);
-internal i64                os_file_write_at(OS_File file, u64 offset, void const *src, u64 size);
+internal i64                os_file_write_at(OS_File file, u64 offset, const void *src, u64 size);
 internal OS_FileProperties  os_file_properties(String8 path);
 internal b32                os_file_exists(String8 path);
 internal b32                os_file_is_newer(String8 a, String8 b);
@@ -123,7 +123,7 @@ internal b32                os_file_delete(String8 path);
 internal b32                os_file_move(String8 src, String8 dst);
 internal b32                os_file_copy(String8 src, String8 dst);
 internal String8            os_read_entire_file(Arena *arena, String8 path);
-internal b32                os_write_entire_file(String8 path, void const *data, u64 size);
+internal b32                os_write_entire_file(String8 path, const void *data, u64 size);
 internal b32                os_directory_create_if_not_exists(String8 path);
 
 ////////////////////////////////////////////////////////////////

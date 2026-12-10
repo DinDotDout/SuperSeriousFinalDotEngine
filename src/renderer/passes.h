@@ -80,7 +80,7 @@ typedef struct RN_PassList
     i64     pass_count;
 }RN_PassList;
 
-internal void rn_pass_register(RN_PassList *list, RN_Pass const *pass);
+internal void rn_pass_register(RN_PassList *list, RN_Pass *pass);
 internal void rn_passes_record(RN_FrameRecordCtx *record, RN_PassList *list, RN_PassBlackboard *blackboard);
 
 #endif // !RENDERER_PASSES_H

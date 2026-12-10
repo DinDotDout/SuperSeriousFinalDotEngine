@@ -223,7 +223,7 @@ dot_model_file_written_data_create(Arena *arena, u64 max_entries)
 }
 
 internal u64
-dot_model_file_write_or_reuse(DOT_ModelBakeCtx *ctx, Hash128 data_hash, void const *data, u64 size)
+dot_model_file_write_or_reuse(DOT_ModelBakeCtx *ctx, Hash128 data_hash, const void *data, u64 size)
 {
     DOT_ModelFileWrittenData *written = &ctx->written_data;
     u64 slot = data_hash.lo & (written->capacity - 1);
@@ -533,7 +533,7 @@ dot_texture_encode_bc5(DOT_BakeBatch *batch, DOT_TextureEncodePSOs *psos, DOT_Te
 /// DOT_BC_QUALITY_FUNCTIONS
 
 internal void
-dot_bc4_palette(u8 const *bc4_block, u32 palette[DOT_BC4_PALETTE_SIZE])
+dot_bc4_palette(const u8 *bc4_block, u32 palette[DOT_BC4_PALETTE_SIZE])
 {
     u32 endpoint0 = bc4_block[0];
     u32 endpoint1 = bc4_block[1];
@@ -553,7 +553,7 @@ dot_bc4_palette(u8 const *bc4_block, u32 palette[DOT_BC4_PALETTE_SIZE])
 }
 
 internal void
-dot_bc4_decode_block(u8 const *bc4_block, u8 pixels[DOT_BC_BLOCK_PIXELS])
+dot_bc4_decode_block(const u8 *bc4_block, u8 pixels[DOT_BC_BLOCK_PIXELS])
 {
     u32 palette[DOT_BC4_PALETTE_SIZE];
     dot_bc4_palette(bc4_block, palette);
@@ -568,7 +568,7 @@ dot_bc4_decode_block(u8 const *bc4_block, u8 pixels[DOT_BC_BLOCK_PIXELS])
 }
 
 internal f64
-dot_bc5_psnr(u8 const *bc5_blocks, u8 const *rgba, u32 width, u32 height)
+dot_bc5_psnr(const u8 *bc5_blocks, const u8 *rgba, u32 width, u32 height)
 {
     u32 blocks_x = (width  + DOT_BC_BLOCK_DIM - 1) / DOT_BC_BLOCK_DIM;
     u32 blocks_y = (height + DOT_BC_BLOCK_DIM - 1) / DOT_BC_BLOCK_DIM;
@@ -576,7 +576,7 @@ dot_bc5_psnr(u8 const *bc5_blocks, u8 const *rgba, u32 width, u32 height)
     u64 sample_count      = 0;
     for(u32 block_y = 0; block_y < blocks_y; ++block_y){
         for(u32 block_x = 0; block_x < blocks_x; ++block_x){
-            u8 const *bc5_block = bc5_blocks + (cast(u64)block_y * blocks_x + block_x) * DOT_BC_BLOCK_BYTES;
+            const u8 *bc5_block = bc5_blocks + (cast(u64)block_y * blocks_x + block_x) * DOT_BC_BLOCK_BYTES;
             for(u32 channel = 0; channel < DOT_BC5_CHANNELS; ++channel){
                 u8 decoded[DOT_BC_BLOCK_PIXELS];
                 dot_bc4_decode_block(bc5_block + channel * DOT_BC4_BLOCK_BYTES, decoded);

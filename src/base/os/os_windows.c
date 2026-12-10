@@ -327,11 +327,11 @@ os_file_read_at(OS_File file, u64 offset, void *dst, u64 size)
 }
 
 internal i64
-os_file_write_at(OS_File file, u64 offset, void const *src, u64 size)
+os_file_write_at(OS_File file, u64 offset, const void *src, u64 size)
 {
     Assert(os_file_is_open(file));
     HANDLE handle = cast(HANDLE)file.handle;
-    u8 const *cursor = src;
+    const u8 *cursor = src;
     u64 remaining = size;
     while(remaining > 0){
         u32 chunk = cast(u32)DOT_MIN(remaining, cast(u64)UINT32_MAX);

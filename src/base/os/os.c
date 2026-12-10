@@ -204,7 +204,7 @@ os_read_entire_file(Arena *arena, String8 path)
 }
 
 internal b32
-os_write_entire_file(String8 path, void const *data, u64 size)
+os_write_entire_file(String8 path, const void *data, u64 size)
 {
     OS_File file = os_file_open(path, OS_FileAccessFlag_Write | OS_FileAccessFlag_Create | OS_FileAccessFlag_Truncate);
     if(!os_file_is_open(file)){

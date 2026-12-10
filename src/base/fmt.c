@@ -277,12 +277,12 @@ fmt_render_float(FMT_Buffer *buffer, f64 value, i32 precision)
 
     if(precision >= 0){
         i32 clamped_precision = DOT_MIN(precision, 30);
-        b32 negative = stbsp__real_to_str(cast(char const **)&digits, &digit_count, digit_memory, &decimal_pos, value, cast(u32)clamped_precision);
+        b32 negative = stbsp__real_to_str(cast(const char **)&digits, &digit_count, digit_memory, &decimal_pos, value, cast(u32)clamped_precision);
         fmt_float_digits(buffer, negative, digits, digit_count, decimal_pos, clamped_precision);
         return;
     }
 
-    b32 negative   = stbsp__real_to_str(cast(char const **)&digits, &digit_count, digit_memory, &decimal_pos, value, (FMT_FLOAT_DEFAULT_PRECISION - 1) | FMT_FLOAT_SIGNIFICANT_DIGITS_FLAG);
+    b32 negative   = stbsp__real_to_str(cast(const char **)&digits, &digit_count, digit_memory, &decimal_pos, value, (FMT_FLOAT_DEFAULT_PRECISION - 1) | FMT_FLOAT_SIGNIFICANT_DIGITS_FLAG);
     i32 kept_count = DOT_MIN(cast(i32)digit_count, FMT_FLOAT_DEFAULT_PRECISION);
     while(kept_count > 1 && digits[kept_count - 1] == '0'){
         kept_count -= 1;

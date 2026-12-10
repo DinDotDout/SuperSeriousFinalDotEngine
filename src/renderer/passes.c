@@ -3,7 +3,7 @@
 
 // Kept sorted, a pass goes after the ones already registered with the same stage and priority
 internal void
-rn_pass_register(RN_PassList *list, RN_Pass const *pass)
+rn_pass_register(RN_PassList *list, RN_Pass *pass)
 {
     Assert(list->pass_count < RN_PASSES_MAX, "Too many passes ({})", fmt_int(RN_PASSES_MAX));
     i64 index = list->pass_count;

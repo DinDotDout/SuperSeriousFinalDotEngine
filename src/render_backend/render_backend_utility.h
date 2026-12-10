@@ -192,6 +192,6 @@ internal void rb_delete_queue_drain(RB_DeleteQueue *q);
 ///
 /// Descs
 
-internal bool rb_sampler_desc_match(RB_SamplerDesc const *a, RB_SamplerDesc const *b);
+internal bool rb_sampler_desc_match(const RB_SamplerDesc *a, const RB_SamplerDesc *b);
 
 #endif // !RB_BACKEND_UTILITY_H
