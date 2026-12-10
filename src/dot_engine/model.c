@@ -23,35 +23,34 @@ dot_model_baked_path(Arena *arena, String8 source_path)
 }
 
 ////////////////////////////////////////////////////////////////
-/// DOT_ASSET_CACHE_FUNCTIONS
+/// DOT_MODEL_STORE_FUNCTIONS
 
 internal void
-dot_asset_cache_init(Arena *arena, RN_RenderCtx *renderer, DOT_ModelBaker *baker, DOT_AssetCache *cache)
+dot_model_store_init(Arena *arena, RN_RenderCtx *renderer, DOT_ModelStore *store)
 {
-    Assert(!cache->initialized, "Asset cache initialized twice");
-    cache->arena    = arena;
-    cache->renderer = renderer;
-    cache->baker    = baker;
-    hm_init(arena, &cache->textures, 256, hm_hasheq_bytes(Hash128));
-    hm_init(arena, &cache->meshes,   256, hm_hasheq_bytes(Hash128));
-    cache->initialized = true;
+    Assert(!store->initialized, "Model store initialized twice");
+    store->arena    = arena;
+    store->renderer = renderer;
+    hm_init(arena, &store->textures, 256, hm_hasheq_bytes(Hash128));
+    hm_init(arena, &store->meshes,   256, hm_hasheq_bytes(Hash128));
+    store->initialized = true;
 }
 
 internal void
-dot_asset_cache_end(DOT_AssetCache *cache)
+dot_model_store_end(DOT_ModelStore *store)
 {
-    if(!cache->initialized){
+    if(!store->initialized){
         return;
     }
     HashMapIter it = {0};
-    for(DOT_CachedTexture *cached = hm_iter_next(&cache->textures, &it); cached; cached = hm_iter_next(&cache->textures, &it)){
-        rn_texture_destroy(cache->renderer, cached->texture);
+    for(DOT_StoredTexture *stored = hm_iter_next(&store->textures, &it); stored; stored = hm_iter_next(&store->textures, &it)){
+        rn_texture_destroy(store->renderer, stored->texture);
     }
-    MEMORY_ZERO_STRUCT(cache);
+    MEMORY_ZERO_STRUCT(store);
 }
 
 internal RB_Texture
-dot_asset_cache_add_texture(DOT_AssetCache *cache, DOT_ModelFileTexture *entry)
+dot_model_store_add_texture(DOT_ModelStore *store, DOT_ModelFileTexture *entry)
 {
     Scratch s = scratch_begin(0,0);
     RB_TextureDesc desc = {0};
@@ -63,21 +62,21 @@ dot_asset_cache_add_texture(DOT_AssetCache *cache, DOT_ModelFileTexture *entry)
     desc.depth          = 1;
     desc.array_layers   = 1;
     desc.debug_name     = str8_fmt(s.arena, "tex {0>8x}", fmt_uint(entry->data_hash.lo & 0xffffffffull));
-    RN_Texture texture = rn_texture_create(cache->renderer, &desc, NULL);
-    DOT_CachedTexture *cached = hm_get_or_create(cache->arena, &cache->textures, entry->data_hash);
-    cached->texture   = texture;
-    cached->ref_count = 0;
+    RN_Texture texture = rn_texture_create(store->renderer, &desc, NULL);
+    DOT_StoredTexture *stored = hm_get_or_create(store->arena, &store->textures, entry->data_hash);
+    stored->texture   = texture;
+    stored->ref_count = 0;
     scratch_end(s);
     return(texture.handle);
 }
 
 internal RB_GpuAddress
-dot_asset_cache_add_mesh(DOT_AssetCache *cache, DOT_ModelFileMesh *entry)
+dot_model_store_add_mesh(DOT_ModelStore *store, DOT_ModelFileMesh *entry)
 {
-    RB_GpuTlsfAllocation data = rn_data_heap_alloc(cache->renderer, cast(i64)entry->data_size);
-    DOT_CachedMesh *cached = hm_get_or_create(cache->arena, &cache->meshes, entry->data_hash);
-    cached->data      = data;
-    cached->ref_count = 0;
+    RB_GpuTlsfAllocation data = rn_data_heap_alloc(store->renderer, cast(i64)entry->data_size);
+    DOT_StoredMesh *stored = hm_get_or_create(store->arena, &store->meshes, entry->data_hash);
+    stored->data      = data;
+    stored->ref_count = 0;
     return(data.address);
 }
 
@@ -93,10 +92,10 @@ dot_model_file_read_table(OS_File file, Arena *arena, u64 offset, u64 size)
 }
 
 internal DOT_Model
-dot_model_load_baked(DOT_AssetCache *cache, String8 baked_path)
+dot_model_store_load_dotm(DOT_ModelStore *store, String8 baked_path)
 {
     DOT_Model model = {0};
-    Assert(cache->initialized, "dot_asset_cache_init must run before loading models");
+    Assert(store->initialized, "dot_model_store_init must run before loading models");
 
     OS_File file = os_file_open(baked_path, OS_FileAccessFlag_Read);
     if(!os_file_is_open(file)){
@@ -146,17 +145,17 @@ dot_model_load_baked(DOT_AssetCache *cache, String8 baked_path)
 
     u32 textures_uploaded = 0;
     u32 meshes_uploaded   = 0;
-    RN_RenderCtx *renderer = cache->renderer;
+    RN_RenderCtx *renderer = store->renderer;
 
     DOT_PROFILE_BLOCK("Baked textures"){
         for(u32 i = 0; i < header->texture_count; ++i){
             DOT_ModelFileTexture *entry = &tables.textures[i];
             b32 has_data       = entry->mip_count != 0;
-            b32 already_cached = hm_get(&cache->textures, entry->data_hash) != NULL;
-            if(!has_data || already_cached){
+            b32 already_stored = hm_get(&store->textures, entry->data_hash) != NULL;
+            if(!has_data || already_stored){
                 continue;
             }
-            RB_Texture handle = dot_asset_cache_add_texture(cache, entry);
+            RB_Texture handle = dot_model_store_add_texture(store, entry);
             RN_UploadTextureRegion regions[DOT_MODEL_FILE_MAX_MIPS] = {0};
             for(u32 mip = 0; mip < entry->mip_count; ++mip){
                 regions[mip].copy = (RB_TextureCopyDesc){ .mip_level = mip };
@@ -178,11 +177,11 @@ dot_model_load_baked(DOT_AssetCache *cache, String8 baked_path)
         for(u32 i = 0; i < header->mesh_count; ++i){
             DOT_ModelFileMesh *entry = &tables.meshes[i];
             b32 has_data       = entry->data_size != 0;
-            b32 already_cached = hm_get(&cache->meshes, entry->data_hash) != NULL;
-            if(!has_data || already_cached){
+            b32 already_stored = hm_get(&store->meshes, entry->data_hash) != NULL;
+            if(!has_data || already_stored){
                 continue;
             }
-            RB_GpuAddress address = dot_asset_cache_add_mesh(cache, entry);
+            RB_GpuAddress address = dot_model_store_add_mesh(store, entry);
             void *staging = rn_upload_memory_reserve(renderer, address, cast(i64)entry->data_size);
             String8 mesh_read = os_file_read_at(file, entry->data_offset, staging, entry->data_size);
             if(mesh_read.size != cast(i64)entry->data_size){
@@ -193,12 +192,12 @@ dot_model_load_baked(DOT_AssetCache *cache, String8 baked_path)
         }
     }
 
-    model = dot_model_from_tables(cache, &tables);
+    model = dot_model_from_tables(store, &tables);
     DOT_PROFILE_BLOCK("Baked upload flush"){
         rn_upload_flush(renderer);
     }
 
-    log_info("Loaded {}: {}/{} textures and {}/{} meshes uploaded, the rest reused from the cache",
+    log_info("Loaded {}: {}/{} textures and {}/{} meshes uploaded, the rest reused from the store",
         fmt_str8(baked_path), fmt_uint(textures_uploaded), fmt_uint(header->texture_count), fmt_uint(meshes_uploaded), fmt_uint(header->mesh_count));
 
 cleanup: 
@@ -209,39 +208,39 @@ cleanup:
 }
 
 internal DOT_Model
-dot_model_from_tables(DOT_AssetCache *cache, DOT_ModelFileTables *tables)
+dot_model_from_tables(DOT_ModelStore *store, DOT_ModelFileTables *tables)
 {
-    RN_RenderCtx        *renderer = cache->renderer;
+    RN_RenderCtx        *renderer = store->renderer;
     DOT_ModelFileHeader *header   = &tables->header;
     DOT_Model model = {0};
     Scratch s = scratch_begin(0,0);
     RN_TextureSlot *texture_slots  = push_array(s.arena, RN_TextureSlot, header->texture_count);
     RN_SamplerSlot *sampler_slots  = push_array(s.arena, RN_SamplerSlot, header->sampler_count);
     RB_GpuAddress  *mesh_addresses = push_array(s.arena, RB_GpuAddress, header->mesh_count);
-    model.texture_hashes = push_array(cache->arena, Hash128, header->texture_count);
-    model.mesh_hashes    = push_array(cache->arena, Hash128, header->mesh_count);
+    model.texture_hashes = push_array(store->arena, Hash128, header->texture_count);
+    model.mesh_hashes    = push_array(store->arena, Hash128, header->mesh_count);
 
     for(u32 i = 0; i < header->texture_count; ++i){
         DOT_ModelFileTexture *entry = &tables->textures[i];
         if(!entry->mip_count){
             continue;
         }
-        DOT_CachedTexture *cached = hm_get(&cache->textures, entry->data_hash);
-        Assert(cached, "Texture {} must be in the asset cache before building the model", fmt_uint(i));
-        cached->ref_count += 1;
+        DOT_StoredTexture *stored = hm_get(&store->textures, entry->data_hash);
+        Assert(stored, "Texture {} must be in the model store before building the model", fmt_uint(i));
+        stored->ref_count += 1;
         model.texture_hashes[model.texture_count++] = entry->data_hash;
-        texture_slots[i] = cached->texture.slot;
+        texture_slots[i] = stored->texture.slot;
     }
     for(u32 i = 0; i < header->mesh_count; ++i){
         DOT_ModelFileMesh *entry = &tables->meshes[i];
         if(!entry->data_size){
             continue;
         }
-        DOT_CachedMesh *cached = hm_get(&cache->meshes, entry->data_hash);
-        Assert(cached, "Mesh {} must be in the asset cache before building the model", fmt_uint(i));
-        cached->ref_count += 1;
+        DOT_StoredMesh *stored = hm_get(&store->meshes, entry->data_hash);
+        Assert(stored, "Mesh {} must be in the model store before building the model", fmt_uint(i));
+        stored->ref_count += 1;
         model.mesh_hashes[model.mesh_count++] = entry->data_hash;
-        mesh_addresses[i] = cached->data.address;
+        mesh_addresses[i] = stored->data.address;
     }
 
     for(u32 i = 0; i < header->sampler_count; ++i){
@@ -263,10 +262,10 @@ dot_model_from_tables(DOT_AssetCache *cache, DOT_ModelFileTables *tables)
         RN_MaterialData *material = &materials[i];
         *material = tables->materials[i].material;
         for EACH_INDEX(k, RN_PBRTextureKind_Count){
-            u32 texture_index = material->texture_slots[k];
-            u32 sampler_index = material->sampler_slots[k];
-            material->texture_slots[k] = texture_index != DOT_MODEL_FILE_NONE ? texture_slots[texture_index] : RN_NULL_TEXTURE_SLOT;
-            material->sampler_slots[k] = sampler_index != DOT_MODEL_FILE_NONE ? sampler_slots[sampler_index] : 0;
+            u32 file_texture_slot = material->texture_slots[k];
+            u32 file_sampler_slot = material->sampler_slots[k];
+            material->texture_slots[k] = file_texture_slot != DOT_MODEL_FILE_NONE ? texture_slots[file_texture_slot - 1] : RN_NULL_TEXTURE_SLOT;
+            material->sampler_slots[k] = file_sampler_slot != DOT_MODEL_FILE_NONE ? sampler_slots[file_sampler_slot - 1] : 0;
         }
     }
     i64 materials_size = cast(i64)(header->material_count * sizeof(RN_MaterialData));
@@ -275,7 +274,7 @@ dot_model_from_tables(DOT_AssetCache *cache, DOT_ModelFileTables *tables)
     rn_upload_memory(renderer, materials_address, materials, materials_size);
 
     model.submesh_count = header->submesh_count;
-    model.submeshes     = push_array(cache->arena, DOT_Submesh, header->submesh_count);
+    model.submeshes     = push_array(store->arena, DOT_Submesh, header->submesh_count);
     for(u32 i = 0; i < header->submesh_count; ++i){
         DOT_ModelFileSubmesh *entry = &tables->submeshes[i];
         DOT_ModelFileMesh *mesh = &tables->meshes[entry->mesh_index];
@@ -294,62 +293,31 @@ dot_model_from_tables(DOT_AssetCache *cache, DOT_ModelFileTables *tables)
     return(model);
 }
 
-DOT_Model
-dot_model_load(DOT_AssetCache *cache, String8 gltf_path)
-{
-    Scratch s = scratch_begin(0,0);
-    Assert(cache->initialized, "dot_asset_cache_init must run before loading models");
-    String8 baked_path = dot_model_baked_path(s.arena, gltf_path);
-
-    bool baked = !os_file_is_newer(gltf_path, baked_path);
-    if(baked){
-        OS_File file = os_file_open(baked_path, OS_FileAccessFlag_Read);
-        DOT_ModelFileHeader header = {0};
-        baked = os_file_is_open(file) && os_file_read_at(file, 0, &header, sizeof(header)).size == cast(i64)sizeof(header) &&
-                header.magic == DOT_MODEL_FILE_MAGIC && header.version == DOT_MODEL_FILE_VERSION;
-        os_file_close(file);
-    }
-    DOT_Model model = {0};
-    if(baked){
-        DOT_PROFILE_BLOCK("Baked model load"){
-            model = dot_model_load_baked(cache, baked_path);
-        }
-    }else{
-        log_info("Baking {} into {}", fmt_str8(gltf_path), fmt_str8(baked_path));
-        DOT_PROFILE_BLOCK("Model bake"){
-            RB_DeviceInfo device_info = rb_device_info(cache->renderer->device);
-            model = dot_model_bake(cache, gltf_path, baked_path, device_info.has_texture_compression_bc);
-        }
-    }
-    scratch_end(s);
-    return(model);
-}
-
-void
-dot_model_destroy(DOT_AssetCache *cache, DOT_Model *model)
+internal void
+dot_model_store_release(DOT_ModelStore *store, DOT_Model *model)
 {
     for EACH_INDEX(i, model->texture_count){
         Hash128 hash = model->texture_hashes[i];
-        DOT_CachedTexture *cached = hm_get(&cache->textures, hash);
-        Assert(cached && cached->ref_count > 0, "Model releases texture {} it doesn't hold", fmt_uint(i));
-        cached->ref_count -= 1;
-        if(cached->ref_count == 0){
-            rn_texture_destroy(cache->renderer, cached->texture);
-            hm_remove(&cache->textures, hash);
+        DOT_StoredTexture *stored = hm_get(&store->textures, hash);
+        Assert(stored && stored->ref_count > 0, "Model releases texture {} it doesn't hold", fmt_uint(i));
+        stored->ref_count -= 1;
+        if(stored->ref_count == 0){
+            rn_texture_destroy(store->renderer, stored->texture);
+            hm_remove(&store->textures, hash);
         }
     }
     for EACH_INDEX(i, model->mesh_count){
         Hash128 hash = model->mesh_hashes[i];
-        DOT_CachedMesh *cached = hm_get(&cache->meshes, hash);
-        Assert(cached && cached->ref_count > 0, "Model releases mesh {} it doesn't hold", fmt_uint(i));
-        cached->ref_count -= 1;
-        if(cached->ref_count == 0){
-            rn_data_heap_free(cache->renderer, cached->data);
-            hm_remove(&cache->meshes, hash);
+        DOT_StoredMesh *stored = hm_get(&store->meshes, hash);
+        Assert(stored && stored->ref_count > 0, "Model releases mesh {} it doesn't hold", fmt_uint(i));
+        stored->ref_count -= 1;
+        if(stored->ref_count == 0){
+            rn_data_heap_free(store->renderer, stored->data);
+            hm_remove(&store->meshes, hash);
         }
     }
     if(model->materials.address){
-        rn_data_heap_free(cache->renderer, model->materials);
+        rn_data_heap_free(store->renderer, model->materials);
     }
     MEMORY_ZERO_STRUCT(model);
 }

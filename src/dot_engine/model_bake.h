@@ -10,17 +10,19 @@ enum
 };
 
 ////////////////////////////////////////////////////////////////
-/// DOT_MODEL_BAKER
+/// DOT_MODEL_IMPORTER
 
-// GPU resources every model bake reuses, one set per bake batch
-struct DOT_ModelBaker
+// Turns glTF files into .dotm files, filling a model store as it goes. The batch resources are reused by every import
+typedef struct DOT_ModelImporter
 {
+    RN_RenderCtx *renderer;
+
     RB_CommandPool batch_pools[DOT_BAKE_BATCH_COUNT];
     RB_GpuArena    batch_staging[DOT_BAKE_BATCH_COUNT];
     RB_GpuArena    batch_scratch[DOT_BAKE_BATCH_COUNT];
     RB_GpuArena    batch_readback[DOT_BAKE_BATCH_COUNT];
     RB_GpuArena    batch_roots[DOT_BAKE_BATCH_COUNT];
-};
+}DOT_ModelImporter;
 
 ////////////////////////////////////////////////////////////////
 /// DOT_GLTF_FUNCTIONS
@@ -58,10 +60,10 @@ dot_stbi_realloc(void *user, void *ptr, size_t old_size, size_t new_size)
 internal cgltf_data *dot_gltf_load_from_path(Arena *arena, String8 path);
 
 ////////////////////////////////////////////////////////////////
-/// DOT_MODEL_BAKE_FUNCTIONS
+/// DOT_MODEL_IMPORTER_FUNCTIONS
 
-internal void      dot_model_baker_init(DOT_ModelBaker *baker, RB_Device device);
-internal void      dot_model_baker_end(DOT_ModelBaker *baker);
-internal DOT_Model dot_model_bake(DOT_AssetCache *cache, String8 gltf_path, String8 baked_path, bool compress);
+internal void      dot_model_importer_init(DOT_ModelImporter *importer, RN_RenderCtx *renderer);
+internal void      dot_model_importer_end(DOT_ModelImporter *importer);
+internal DOT_Model dot_model_import(DOT_ModelImporter *importer, DOT_ModelStore *store, String8 gltf_path, String8 baked_path, bool compress);
 
 #endif // !DOT_MODEL_BAKE_H

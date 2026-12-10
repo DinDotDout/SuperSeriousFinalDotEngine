@@ -30,7 +30,7 @@ game_init(DOT_AppState *app)
     // String8 model_path = str8(DOT_GAME_ASSET_PATH"glTF-Sample-Assets/Models/Cube/glTF/Cube.gltf");
     // String8 model_path = str8(DOT_GAME_ASSET_PATH"glTF-Sample-Assets/Models/Avocado/glTF/Avocado.gltf");
     String8 model_path = str8(DOT_GAME_ASSET_PATH"glTF-Sample-Assets/Models/Sponza/glTF/Sponza.gltf");
-    DOT_PROFILE_BLOCK("Model load"){ state->model = dot_model_load(app->asset_cache, model_path); }
+    DOT_PROFILE_BLOCK("Model load"){ state->model = dot_model_load(model_path); }
 
     f32x4x4 world_from_model = f32x4x4_from_trs(f32x3_zero, quat_identity(), v3(20.0f, 20.0f, 20.0f));
     state->model_entity = dot_scene_model_spawn(scene, &state->model, world_from_model);
@@ -61,10 +61,6 @@ game_tick(DOT_AppState *app)
     };
     dot_scene_camera_set(app->scene, &camera);
 
-    RN_CloudDebugView clouds_debug_view = rn_g_clouds_data->debug_view;
-    rn_g_tonemap_data->bypass = clouds_debug_view != RN_CloudDebugView_Final
-                                && clouds_debug_view != RN_CloudDebugView_CloudColor;
-
     return(!exit_point_requested());
 }
 
@@ -72,33 +68,11 @@ internal void
 game_ui(DOT_AppState *app, DOT_UI *ui)
 {
     DOT_GameState     *state   = app->game;
-    dot_ui_stats(ui, dot_window_get_size(app->window), app->fps, app->frame_ms);
-    dot_ui_demo(ui);
-    if(!dot_ui_push_window(ui, str8("Inspector"), 300.0f, 50.0f, 320.0f, 400.0f)){
+    if(!dot_ui_push_window(ui, str8("Game"), 630.0f, 50.0f, 320.0f, 200.0f)){
         return;
     }
     if(dot_ui_push_scope(ui, str8("Camera"), true)){
         dot_ui_inspect(ui, rfl_any(DOT_Camera, &state->camera));
-        dot_ui_pop_scope(ui);
-    }
-    if(dot_ui_push_scope(ui, str8("Sun"), false)){
-        dot_ui_inspect(ui, rfl_any(RN_SunLight, &app->scene->sun));
-        dot_ui_pop_scope(ui);
-    }
-    if(dot_ui_push_scope(ui, str8("Shadows"), false)){
-        dot_ui_inspect(ui, rfl_any(RN_ShadowData, rn_g_shadow_data));
-        dot_ui_pop_scope(ui);
-    }
-    if(dot_ui_push_scope(ui, str8("Clouds"), false)){
-        dot_ui_inspect(ui, rfl_any(RN_CloudsData, rn_g_clouds_data));
-        dot_ui_pop_scope(ui);
-    }
-    if(dot_ui_push_scope(ui, str8("Tonemap"), false)){
-        dot_ui_inspect(ui, rfl_any(RN_TonemapData, rn_g_tonemap_data));
-        dot_ui_pop_scope(ui);
-    }
-    if(dot_ui_push_scope(ui, str8("Settings"), false)){
-        dot_ui_settings(ui);
         dot_ui_pop_scope(ui);
     }
     dot_ui_pop_window(ui);

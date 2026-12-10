@@ -146,12 +146,13 @@ typedef struct DOT_BakeBatch
 }DOT_BakeBatch;
 
 // Everything one model bake works with: the .dotm being written, where the next data goes, the
-// data already in it, the texture table the batches fill in, the batches themselves, and the cache
+// data already in it, the texture table the batches fill in, the batches themselves, and the store
 // that receives each GPU resource as it's baked
 typedef struct DOT_ModelBakeCtx
 {
     Arena                      *arena;
-    DOT_AssetCache             *cache;
+    RN_RenderCtx               *renderer;
+    DOT_ModelStore             *store;
     DOT_ModelFileTexture       *textures;
     DOT_TextureEncodePSOs       texture_psos;
     DOT_BakeBatch               batches[DOT_BAKE_BATCH_COUNT];
@@ -288,9 +289,9 @@ dot_mesh_bake(DOT_ModelBakeCtx *ctx, cgltf_primitive *primitive)
     u64 seed_hash    = hash_xxh3_u64(&seed, sizeof(seed));
     mesh.data_hash   = hash_xxh3_128(data, mesh.data_size, seed_hash);
     mesh.data_offset = dot_model_file_write_or_reuse(ctx, mesh.data_hash, data, mesh.data_size);
-    if(!hm_get(&ctx->cache->meshes, mesh.data_hash)){
-        RB_GpuAddress address = dot_asset_cache_add_mesh(ctx->cache, &mesh);
-        rn_upload_memory(ctx->cache->renderer, address, data, cast(i64)mesh.data_size);
+    if(!hm_get(&ctx->store->meshes, mesh.data_hash)){
+        RB_GpuAddress address = dot_model_store_add_mesh(ctx->store, &mesh);
+        rn_upload_memory(ctx->renderer, address, data, cast(i64)mesh.data_size);
     }
     temp_arena_restore(temp);
     return(mesh);
@@ -611,7 +612,8 @@ dot_bake_batch_submit(DOT_ModelBakeCtx *ctx, DOT_BakeBatch *batch)
     if(!batch->texture_count){
         return;
     }
-    batch->completion = rn_standalone_submit(ctx->cache->renderer, batch->cmd);
+    rb_commands_end(batch->cmd);
+    batch->completion = rn_standalone_submit(ctx->renderer, batch->cmd);
     batch->cmd        = (RB_CommandBuffer){0};
     batch->submitted  = true;
 }
@@ -619,7 +621,8 @@ dot_bake_batch_submit(DOT_ModelBakeCtx *ctx, DOT_BakeBatch *batch)
 internal void
 dot_bake_batch_flush_wait(DOT_ModelBakeCtx *ctx, DOT_BakeBatch *batch)
 {
-    RB_TimelinePoint completion = rn_standalone_submit(ctx->cache->renderer, batch->cmd);
+    rb_commands_end(batch->cmd);
+    RB_TimelinePoint completion = rn_standalone_submit(ctx->renderer, batch->cmd);
     DOT_PROFILE_BLOCK("Bake batch flush wait"){
         rb_timeline_wait(completion);
     }
@@ -638,7 +641,7 @@ dot_bake_batch_wait(DOT_BakeBatch *batch)
 }
 
 internal void
-dot_bake_batch_readback_to_file_and_cache(DOT_ModelBakeCtx *ctx, DOT_BakeBatch *batch)
+dot_bake_batch_readback_to_file_and_store(DOT_ModelBakeCtx *ctx, DOT_BakeBatch *batch)
 {
     Assert(batch->submitted || !batch->texture_count, "Bake batch read back before its GPU work was submitted");
     for(u32 i = 0; i < batch->texture_count; ++i){
@@ -648,9 +651,9 @@ dot_bake_batch_readback_to_file_and_cache(DOT_ModelBakeCtx *ctx, DOT_BakeBatch *
         u64 seed_hash        = hash_xxh3_u64(&seed, sizeof(seed));
         texture->data_hash   = hash_xxh3_128(recorded->readback_data, texture->data_size, seed_hash);
         texture->data_offset = dot_model_file_write_or_reuse(ctx, texture->data_hash, recorded->readback_data, texture->data_size);
-        if(!hm_get(&ctx->cache->textures, texture->data_hash)){
-            RN_RenderCtx *renderer = ctx->cache->renderer;
-            RB_Texture handle = dot_asset_cache_add_texture(ctx->cache, texture);
+        if(!hm_get(&ctx->store->textures, texture->data_hash)){
+            RN_RenderCtx *renderer = ctx->renderer;
+            RB_Texture handle = dot_model_store_add_texture(ctx->store, texture);
             RN_UploadTextureRegion regions[DOT_MODEL_FILE_MAX_MIPS] = {0};
             for(u32 mip = 0; mip < texture->mip_count; ++mip){
                 regions[mip].copy = (RB_TextureCopyDesc){ .mip_level = mip };
@@ -678,7 +681,7 @@ dot_bake_batch_swap_wait(DOT_ModelBakeCtx *ctx)
     ctx->recording_batch = (ctx->recording_batch + 1) % DOT_BAKE_BATCH_COUNT;
     DOT_BakeBatch *next = &ctx->batches[ctx->recording_batch];
     dot_bake_batch_wait(next);
-    dot_bake_batch_readback_to_file_and_cache(ctx, next);
+    dot_bake_batch_readback_to_file_and_store(ctx, next);
     dot_bake_batch_begin(next);
 }
 
@@ -697,7 +700,7 @@ internal void
 dot_texture_encode_record(DOT_ModelBakeCtx *ctx, u32 texture_index, String8 path, DOT_ModelBakeTextureUseFlags use)
 {
     DOT_TextureEncodePSOs *psos = &ctx->texture_psos;
-    DOT_ModelFileTexture       *texture   = &ctx->textures[texture_index];
+    DOT_ModelFileTexture  *texture   = &ctx->textures[texture_index];
     if(DOT_BITS_MULTIPLE(use)){
         log_warning("Texture {} is used as more than one kind (use flags 0x{x}), baking it as the first of Color, Normal, Data", fmt_str8(path), fmt_uint(use));
     }
@@ -838,12 +841,16 @@ dot_model_file_sampler_from_cgltf_sampler(cgltf_sampler *sampler)
 internal void
 dot_model_file_material_texture_set(
     const cgltf_data *gltf_data,
-    DOT_ModelFileTexture *textures,
+    const DOT_ModelFileTexture *textures,
     cgltf_texture_view *view,
     RN_MaterialData *material,
-    RN_PBRTextureKind kind,
-    RN_MaterialFeatureFlags feature_bit)
+    RN_PBRTextureKind kind)
 {
+    StaticAssert(RN_MaterialFeatureBit_ColorTexture     == 1 << RN_PBRTextureKind_Diffuse,   "Texture feature bits must be 1 << RN_PBRTextureKind");
+    StaticAssert(RN_MaterialFeatureBit_NormalTexture    == 1 << RN_PBRTextureKind_Normal,    "Texture feature bits must be 1 << RN_PBRTextureKind");
+    StaticAssert(RN_MaterialFeatureBit_RoughnessTexture == 1 << RN_PBRTextureKind_Roughness, "Texture feature bits must be 1 << RN_PBRTextureKind");
+    StaticAssert(RN_MaterialFeatureBit_OcclusionTexture == 1 << RN_PBRTextureKind_Occlusion, "Texture feature bits must be 1 << RN_PBRTextureKind");
+    StaticAssert(RN_MaterialFeatureBit_EmissiveTexture  == 1 << RN_PBRTextureKind_Emissive,  "Texture feature bits must be 1 << RN_PBRTextureKind");
     if(!view->texture || !view->texture->image){
         return;
     }
@@ -851,22 +858,19 @@ dot_model_file_material_texture_set(
     if(!textures[texture_index].mip_count){
         return;
     }
-    material->texture_slots[kind] = texture_index;
+    material->texture_slots[kind] = texture_index + 1;
     if(view->texture->sampler){
-        material->sampler_slots[kind] = cast(u32)cgltf_sampler_index(gltf_data, view->texture->sampler);
+        u32 sampler_index = cast(u32)cgltf_sampler_index(gltf_data, view->texture->sampler);
+        material->sampler_slots[kind] = sampler_index + 1;
     }
-    material->feature_flags |= feature_bit;
+    material->feature_flags |= 1u << kind;
 }
 
 internal DOT_ModelFileMaterial
-dot_model_file_material_from_cgltf_material(const cgltf_data *gltf_data, DOT_ModelFileTexture const *textures, cgltf_material *gltf_material)
+dot_model_file_material_from_cgltf_material(const cgltf_data *gltf_data, const DOT_ModelFileTexture *textures, cgltf_material *gltf_material)
 {
     DOT_ModelFileMaterial file_material = {0};
     RN_MaterialData *material = &file_material.material;
-    for EACH_INDEX(i, RN_PBRTextureKind_Count){
-        material->texture_slots[i] = DOT_MODEL_FILE_NONE;
-        material->sampler_slots[i] = DOT_MODEL_FILE_NONE;
-    }
     material->base_color_factor = v4(1,1,1,1);
     material->metallic_factor   = 1.0f;
     material->roughness_factor  = 1.0f;
@@ -880,12 +884,12 @@ dot_model_file_material_from_cgltf_material(const cgltf_data *gltf_data, DOT_Mod
         material->base_color_factor = v4(pbr->base_color_factor[0], pbr->base_color_factor[1], pbr->base_color_factor[2], pbr->base_color_factor[3]);
         material->metallic_factor   = pbr->metallic_factor;
         material->roughness_factor  = pbr->roughness_factor;
-        dot_model_file_material_texture_set(gltf_data, textures,&pbr->base_color_texture, material, RN_PBRTextureKind_Diffuse, RN_MaterialFeatureBit_ColorTexture);
+        dot_model_file_material_texture_set(gltf_data, textures, &pbr->base_color_texture, material, RN_PBRTextureKind_Diffuse);
     }
     material->emissive_factor = v3(gltf_material->emissive_factor[0], gltf_material->emissive_factor[1], gltf_material->emissive_factor[2]);
-    dot_model_file_material_texture_set(gltf_data, textures,&gltf_material->emissive_texture,  material, RN_PBRTextureKind_Emissive,  RN_MaterialFeatureBit_EmissiveTexture);
-    dot_model_file_material_texture_set(gltf_data, textures,&gltf_material->occlusion_texture, material, RN_PBRTextureKind_Occlusion, RN_MaterialFeatureBit_OcclusionTexture);
-    dot_model_file_material_texture_set(gltf_data, textures,&gltf_material->normal_texture,    material, RN_PBRTextureKind_Normal,    RN_MaterialFeatureBit_NormalTexture);
+    dot_model_file_material_texture_set(gltf_data, textures, &gltf_material->emissive_texture,  material, RN_PBRTextureKind_Emissive);
+    dot_model_file_material_texture_set(gltf_data, textures, &gltf_material->occlusion_texture, material, RN_PBRTextureKind_Occlusion);
+    dot_model_file_material_texture_set(gltf_data, textures, &gltf_material->normal_texture,    material, RN_PBRTextureKind_Normal);
     if(material->feature_flags & RN_MaterialFeatureBit_OcclusionTexture){
         material->occlusion_factor = gltf_material->occlusion_texture.scale;
     }
@@ -893,42 +897,44 @@ dot_model_file_material_from_cgltf_material(const cgltf_data *gltf_data, DOT_Mod
 }
 
 ////////////////////////////////////////////////////////////////
-/// DOT_MODEL_BAKER_FUNCTIONS
+/// DOT_MODEL_IMPORTER_FUNCTIONS
 
 internal void
-dot_model_baker_init(DOT_ModelBaker *baker, RB_Device device)
+dot_model_importer_init(DOT_ModelImporter *importer, RN_RenderCtx *renderer)
 {
+    RB_Device device = renderer->device;
+    importer->renderer = renderer;
     for EACH_INDEX(i, DOT_BAKE_BATCH_COUNT){
-        baker->batch_pools[i]    = rb_command_pool_create(device);
-        baker->batch_staging[i]  = rb_gpu_arena_create(device, RB_MemoryKind_Staging,  dot_g_bake_staging_size_b);
-        baker->batch_scratch[i]  = rb_gpu_arena_create(device, RB_MemoryKind_GpuOnly,  dot_g_bake_scratch_size_b);
-        baker->batch_readback[i] = rb_gpu_arena_create(device, RB_MemoryKind_Readback, dot_g_bake_readback_size_b);
-        baker->batch_roots[i]    = rb_gpu_arena_create(device, RB_MemoryKind_CpuToGpu, dot_g_bake_roots_size_b);
+        importer->batch_pools[i]    = rb_command_pool_create(device);
+        importer->batch_staging[i]  = rb_gpu_arena_create(device, RB_MemoryKind_Staging,  dot_g_bake_staging_size_b);
+        importer->batch_scratch[i]  = rb_gpu_arena_create(device, RB_MemoryKind_GpuOnly,  dot_g_bake_scratch_size_b);
+        importer->batch_readback[i] = rb_gpu_arena_create(device, RB_MemoryKind_Readback, dot_g_bake_readback_size_b);
+        importer->batch_roots[i]    = rb_gpu_arena_create(device, RB_MemoryKind_CpuToGpu, dot_g_bake_roots_size_b);
     }
     os_directory_create_if_not_exists(str8("build"));
     os_directory_create_if_not_exists(dot_model_cache_path);
 }
 
 internal void
-dot_model_baker_end(DOT_ModelBaker *baker)
+dot_model_importer_end(DOT_ModelImporter *importer)
 {
     for EACH_INDEX(i, DOT_BAKE_BATCH_COUNT){
-        rb_command_pool_destroy(baker->batch_pools[i]);
-        rb_gpu_arena_destroy(&baker->batch_staging[i]);
-        rb_gpu_arena_destroy(&baker->batch_scratch[i]);
-        rb_gpu_arena_destroy(&baker->batch_readback[i]);
-        rb_gpu_arena_destroy(&baker->batch_roots[i]);
+        rb_command_pool_destroy(importer->batch_pools[i]);
+        rb_gpu_arena_destroy(&importer->batch_staging[i]);
+        rb_gpu_arena_destroy(&importer->batch_scratch[i]);
+        rb_gpu_arena_destroy(&importer->batch_readback[i]);
+        rb_gpu_arena_destroy(&importer->batch_roots[i]);
     }
-    MEMORY_ZERO_STRUCT(baker);
+    MEMORY_ZERO_STRUCT(importer);
 }
 
 ////////////////////////////////////////////////////////////////
-/// DOT_MODEL_BAKE_FUNCTIONS
+/// DOT_MODEL_IMPORT_FUNCTIONS
 
 internal DOT_Model
-dot_model_bake(DOT_AssetCache *cache, String8 gltf_path, String8 baked_path, bool compress)
+dot_model_import(DOT_ModelImporter *importer, DOT_ModelStore *store, String8 gltf_path, String8 baked_path, bool compress)
 {
-    DOT_ModelBaker *baker = cache->baker;
+    RN_RenderCtx *renderer = importer->renderer;
     DOT_Model model = {0};
     Scratch s = scratch_begin(0,0);
     cgltf_data *gltf_data = NULL;
@@ -975,18 +981,19 @@ dot_model_bake(DOT_AssetCache *cache, String8 gltf_path, String8 baked_path, boo
     String8 tmp_path = str8_fmt(s.arena, "{}.tmp", fmt_str8(baked_path));
     DOT_ModelBakeCtx ctx = {0};
     ctx.arena        = s.arena;
-    ctx.cache        = cache;
+    ctx.renderer     = renderer;
+    ctx.store        = store;
     ctx.textures     = textures;
     ctx.file         = os_file_open(tmp_path, OS_FileAccessFlag_Write | OS_FileAccessFlag_Create | OS_FileAccessFlag_Truncate);
     ctx.file_ok      = os_file_is_open(ctx.file);
     ctx.file_cursor  = cursor;
     ctx.written_data = dot_model_file_written_data_create(s.arena, cast(u64)header.texture_count + header.mesh_count);
     for EACH_INDEX(i, DOT_BAKE_BATCH_COUNT){
-        ctx.batches[i].pool     = baker->batch_pools[i];
-        ctx.batches[i].staging  = &baker->batch_staging[i];
-        ctx.batches[i].scratch  = &baker->batch_scratch[i];
-        ctx.batches[i].readback = &baker->batch_readback[i];
-        ctx.batches[i].roots    = &baker->batch_roots[i];
+        ctx.batches[i].pool     = importer->batch_pools[i];
+        ctx.batches[i].staging  = &importer->batch_staging[i];
+        ctx.batches[i].scratch  = &importer->batch_scratch[i];
+        ctx.batches[i].readback = &importer->batch_readback[i];
+        ctx.batches[i].roots    = &importer->batch_roots[i];
         ctx.batches[i].textures = push_array(s.arena, DOT_BakeBatchTexture, header.texture_count);
     }
     dot_bake_batch_begin(&ctx.batches[ctx.recording_batch]);
@@ -1009,7 +1016,7 @@ dot_model_bake(DOT_AssetCache *cache, String8 gltf_path, String8 baked_path, boo
     }
 
     if(header.texture_count){
-        dot_texture_encode_psos_init(cache->renderer, &ctx.texture_psos, compress);
+        dot_texture_encode_psos_init(renderer, &ctx.texture_psos, compress);
     }
     String8 folder = str8_chop_last_slash(gltf_path);
     DOT_PROFILE_BLOCK("Bake textures"){
@@ -1020,7 +1027,7 @@ dot_model_bake(DOT_AssetCache *cache, String8 gltf_path, String8 baked_path, boo
         dot_bake_batch_wait_all(&ctx);
     }
     if(header.texture_count){
-        dot_texture_encode_psos_end(cache->renderer, &ctx.texture_psos);
+        dot_texture_encode_psos_end(renderer, &ctx.texture_psos);
     }
     DOT_PROFILE_BLOCK("Bake meshes"){
         for(cgltf_size m = 0; m < gltf_data->meshes_count; ++m){
@@ -1072,9 +1079,9 @@ dot_model_bake(DOT_AssetCache *cache, String8 gltf_path, String8 baked_path, boo
         .textures  = textures,
         .samplers  = samplers,
     };
-    model = dot_model_from_tables(cache, &tables);
+    model = dot_model_from_tables(store, &tables);
     DOT_PROFILE_BLOCK("Bake upload flush"){
-        rn_upload_flush(cache->renderer);
+        rn_upload_flush(renderer);
     }
 
     if(ctx.file_ok){
@@ -1085,11 +1092,11 @@ dot_model_bake(DOT_AssetCache *cache, String8 gltf_path, String8 baked_path, boo
         i64 samplers_size  = cast(i64)(header.sampler_count  * sizeof(DOT_ModelFileSampler));
         i64 header_size    = cast(i64)sizeof(header);
         ctx.file_ok = os_file_write_at(ctx.file, header.meshes_offset,    meshes,    cast(u64)meshes_size)    == meshes_size
-                   && os_file_write_at(ctx.file, header.submeshes_offset, submeshes, cast(u64)submeshes_size) == submeshes_size
-                   && os_file_write_at(ctx.file, header.materials_offset, materials, cast(u64)materials_size) == materials_size
-                   && os_file_write_at(ctx.file, header.textures_offset,  textures,  cast(u64)textures_size)  == textures_size
-                   && os_file_write_at(ctx.file, header.samplers_offset,  samplers,  cast(u64)samplers_size)  == samplers_size
-                   && os_file_write_at(ctx.file, 0,                       &header,   cast(u64)header_size)    == header_size;
+            && os_file_write_at(ctx.file, header.submeshes_offset, submeshes, cast(u64)submeshes_size) == submeshes_size
+            && os_file_write_at(ctx.file, header.materials_offset, materials, cast(u64)materials_size) == materials_size
+            && os_file_write_at(ctx.file, header.textures_offset,  textures,  cast(u64)textures_size)  == textures_size
+            && os_file_write_at(ctx.file, header.samplers_offset,  samplers,  cast(u64)samplers_size)  == samplers_size
+            && os_file_write_at(ctx.file, 0,                       &header,   cast(u64)header_size)    == header_size;
     }
     os_file_close(ctx.file);
 

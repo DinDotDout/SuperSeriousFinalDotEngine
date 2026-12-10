@@ -91,45 +91,32 @@ dot_engine_create(i32 arg_count, String8 arg_values[])
     DOT_Engine *engine  = push_struct(core_arena, DOT_Engine);
     engine->engine_name = str8("Super Serious Final Dot Engine");
     engine->core_arena  = core_arena;
+    g_engine            = engine;
     g_settings          = &engine->settings;
 
     dot_settings_register_all(core_arena);
     dot_settings_apply_config(core_arena, str8(DOT_ENGINE_CONFIG_PATH));
 
-    DOT_Engine *res = NULL;
     b32 should_close = program_entry_flags_apply(ArrayCount(flag_table), flag_table, arg_count, arg_values);
-    if(!should_close){
-        b32 headless = g_engine_mode != DOT_EngineRunModeKind_Default;
-        dot_engine_init(engine, headless);
 
+    engine->permanent_arena = arena_create(.reserve_size = g_engine_reserve_memory_size_b, .name = str8("DOT_Engine Arena"));
+    plugins_init();
+
+    b32 is_headless = g_engine_mode != DOT_EngineRunModeKind_Default;
+    b32 should_run  = !should_close && !is_headless;
+
+    if(!should_close){
+        dot_settings_print_all(engine->permanent_arena);
+    }
+
+    if(!should_close && is_headless){
         partial_switch_begin(g_engine_mode){
         case DOT_EngineRunModeKind_TestsRun:  dot_test_suites_run();   break;
         case DOT_EngineRunModeKind_TestsList: dot_test_suites_print(); break;
-        default:                              res = engine;            break;
         }partial_switch_end;
     }
-    if(!res){
-        arena_destroy(core_arena);
-    }
-    return(res);
-}
 
-internal void
-dot_engine_destroy(DOT_Engine *engine)
-{
-    Arena *core_arena = engine->core_arena;
-    dot_engine_shutdown(engine);
-    arena_destroy(core_arena);
-}
-
-internal void
-dot_engine_init(DOT_Engine *engine, b32 headless)
-{
-    engine->permanent_arena = arena_create(.reserve_size = g_engine_reserve_memory_size_b, .name = str8("DOT_Engine Arena"));
-    dot_settings_print_all(engine->permanent_arena);
-    plugins_init();
-
-    if(!headless){
+    if(should_run){
 #if DOT_OS_LINUX
         if(rn_renderdoc_attached()){
             if(dot_g_window_system == DOT_WindowSystemKind_Default){
@@ -146,12 +133,51 @@ dot_engine_init(DOT_Engine *engine, b32 headless)
         dot_ui_init(&engine->ui, engine->permanent_arena, engine->renderer);
         dot_render_modules_init(&engine->render_modules, engine->renderer, &engine->ui);
 
-        dot_model_baker_init(&engine->model_baker, engine->renderer->device);
-        dot_asset_cache_init(engine->renderer->permanent_arena, engine->renderer, &engine->model_baker, &engine->asset_cache);
+        dot_model_importer_init(&engine->model_importer, engine->renderer);
+        dot_model_store_init(engine->renderer->permanent_arena, engine->renderer, &engine->model_store);
 
-        DOT_PROFILE_BLOCK("Game init"){ dot_app_init(&engine->app, engine->renderer, &engine->render_modules, &engine->scene, &engine->window, &engine->ui, &engine->asset_cache); }
+        DOT_PROFILE_BLOCK("Game init"){ dot_app_init(&engine->app, engine->renderer, &engine->render_modules, &engine->scene, &engine->window, &engine->ui); }
         engine->fps_window_start_ns = os_time_ns();
     }
+
+    if(!should_run){
+        dot_engine_destroy(engine);
+        engine = NULL;
+    }
+    return(engine);
+}
+
+internal void
+dot_engine_ui(DOT_Engine *engine)
+{
+    DOT_UI *ui        = &engine->ui;
+    i32x2 window_size = dot_window_get_size(&engine->window);
+    dot_ui_stats(ui, window_size, engine->app.fps, engine->app.frame_ms);
+    dot_ui_demo(ui);
+    if(!dot_ui_push_window(ui, str8("Engine"), 300.0f, 50.0f, 320.0f, 400.0f)){
+        return;
+    }
+    if(dot_ui_push_scope(ui, str8("Sun"), false)){
+        dot_ui_inspect(ui, rfl_any(RN_SunLight, &engine->scene.sun));
+        dot_ui_pop_scope(ui);
+    }
+    if(dot_ui_push_scope(ui, str8("Shadows"), false)){
+        dot_ui_inspect(ui, rfl_any(RN_ShadowData, rn_g_shadow_data));
+        dot_ui_pop_scope(ui);
+    }
+    if(dot_ui_push_scope(ui, str8("Clouds"), false)){
+        dot_ui_inspect(ui, rfl_any(RN_CloudsData, rn_g_clouds_data));
+        dot_ui_pop_scope(ui);
+    }
+    if(dot_ui_push_scope(ui, str8("Tonemap"), false)){
+        dot_ui_inspect(ui, rfl_any(RN_TonemapData, rn_g_tonemap_data));
+        dot_ui_pop_scope(ui);
+    }
+    if(dot_ui_push_scope(ui, str8("Settings"), false)){
+        dot_ui_settings(ui);
+        dot_ui_pop_scope(ui);
+    }
+    dot_ui_pop_window(ui);
 }
 
 internal b32
@@ -184,6 +210,7 @@ dot_engine_tick(DOT_Engine *engine)
     b32 keep_running = true;
     i32x2 framebuffer_size = dot_window_get_framebuffer_size(&engine->window);
     DOT_PROFILE_BLOCK("Frame begin"){   rn_frame_begin(engine->renderer, framebuffer_size); }
+    DOT_PROFILE_BLOCK("Engine UI"){     dot_engine_ui(engine); }
     DOT_PROFILE_BLOCK("Game tick"){     keep_running = game_api.tick(app); }
     if(!dot_window_is_minimized(&engine->window)){
         DOT_PROFILE_BLOCK("Render passes"){ dot_render_modules_record(&engine->render_modules, engine->renderer, &engine->scene); }
@@ -195,17 +222,63 @@ dot_engine_tick(DOT_Engine *engine)
 }
 
 internal void
-dot_engine_shutdown(DOT_Engine *engine)
+dot_engine_destroy(DOT_Engine *engine)
 {
-    dot_asset_cache_end(&engine->asset_cache);
-    dot_model_baker_end(&engine->model_baker);
-    dot_render_modules_shutdown(&engine->render_modules, engine->renderer);
-    dot_ui_shutdown(&engine->ui, engine->renderer);
-    rn_destroy(engine->renderer);
-    arena_destroy(engine->app.transient_arena);
-    arena_destroy(engine->app.permanent_arena);
-    dot_window_shutdown(&engine->window);
+    Assert(engine);
+    b32 has_renderer = engine->renderer != NULL;
+    if(has_renderer){
+        dot_model_store_end(&engine->model_store);
+        dot_model_importer_end(&engine->model_importer);
+        dot_render_modules_shutdown(&engine->render_modules, engine->renderer);
+        dot_ui_shutdown(&engine->ui, engine->renderer);
+        rn_destroy(engine->renderer);
+        arena_destroy(engine->app.transient_arena);
+        arena_destroy(engine->app.permanent_arena);
+        dot_window_shutdown(&engine->window);
+    }
     plugins_shutdown();
-    threadctx_shutdown();
     arena_destroy(engine->permanent_arena);
+    threadctx_shutdown();
+    arena_destroy(engine->core_arena);
+}
+
+////////////////////////////////////////////////////////////////
+/// DOT_ENGINE_MODEL_FUNCTIONS
+
+DOT_ENGINE_API DOT_Model
+dot_model_load(String8 gltf_path)
+{
+    DOT_ModelStore    *store    = &g_engine->model_store;
+    DOT_ModelImporter *importer = &g_engine->model_importer;
+    Scratch s = scratch_begin(0,0);
+    String8 baked_path = dot_model_baked_path(s.arena, gltf_path);
+
+    bool baked = !os_file_is_newer(gltf_path, baked_path);
+    if(baked){
+        OS_File file = os_file_open(baked_path, OS_FileAccessFlag_Read);
+        DOT_ModelFileHeader header = {0};
+        baked = os_file_is_open(file) && os_file_read_at(file, 0, &header, sizeof(header)).size == cast(i64)sizeof(header) &&
+                header.magic == DOT_MODEL_FILE_MAGIC && header.version == DOT_MODEL_FILE_VERSION;
+        os_file_close(file);
+    }
+    DOT_Model model = {0};
+    if(baked){
+        DOT_PROFILE_BLOCK("Baked model load"){
+            model = dot_model_store_load_dotm(store, baked_path);
+        }
+    }else{
+        log_info("Baking {} into {}", fmt_str8(gltf_path), fmt_str8(baked_path));
+        DOT_PROFILE_BLOCK("Model bake"){
+            RB_DeviceInfo device_info = rb_device_info(g_engine->renderer->device);
+            model = dot_model_import(importer, store, gltf_path, baked_path, device_info.has_texture_compression_bc);
+        }
+    }
+    scratch_end(s);
+    return(model);
+}
+
+DOT_ENGINE_API void
+dot_model_destroy(DOT_Model *model)
+{
+    dot_model_store_release(&g_engine->model_store, model);
 }

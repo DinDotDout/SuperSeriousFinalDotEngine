@@ -33,6 +33,10 @@ dot_render_modules_shutdown(DOT_RenderModules *modules, RN_RenderCtx *renderer)
 internal void
 dot_render_modules_record(DOT_RenderModules *modules, RN_RenderCtx *renderer, DOT_Scene *scene)
 {
+    RN_CloudDebugView clouds_debug_view = rn_g_clouds_data->debug_view;
+    rn_g_tonemap_data->bypass = clouds_debug_view != RN_CloudDebugView_Final
+                                && clouds_debug_view != RN_CloudDebugView_CloudColor;
+
     Scratch s = scratch_begin(0, NULL);
     b32 swapchain_image_acquired = RB_HANDLE_VALID(renderer->frame_render_targets.swapchain_view);
     if(swapchain_image_acquired){

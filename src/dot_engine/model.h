@@ -5,11 +5,11 @@
 /// DOT_MODEL_FILE_CONSTANTS
 
 #define DOT_MODEL_FILE_MAGIC        0xD07D07D07ull
-#define DOT_MODEL_FILE_NONE         U32_MAX
 
 enum
 {
-    DOT_MODEL_FILE_VERSION     = 4,
+    DOT_MODEL_FILE_VERSION     = 5,
+    DOT_MODEL_FILE_NONE        = 0,
 
     DOT_MODEL_FILE_ALIGN       = 256,
     DOT_MODEL_FILE_TABLE_ALIGN = 16,
@@ -38,7 +38,7 @@ typedef struct DOT_Model
     u32 submesh_count;
     DOT_Submesh *submeshes;
 
-    // Asset cache entries this model holds a reference on, released by dot_model_destroy
+    // Model store entries this model holds a reference on, released by dot_model_store_release
     u32      mesh_count;
     Hash128 *mesh_hashes;
     u32      texture_count;
@@ -99,8 +99,8 @@ typedef struct DOT_ModelFileSubmesh
 
 typedef struct DOT_ModelFileMaterial
 {
-    // In a .dotm texture and sampler slots hold indices into the file's texture and sampler tables (DOT_MODEL_FILE_NONE
-    // when unused), the loader replaces them with proper slots on upload
+    // In a .dotm texture and sampler slots hold index + 1 into the file's texture and sampler tables (DOT_MODEL_FILE_NONE
+    // when unused, so a zeroed material has none), the loader replaces them with proper slots on upload
     RN_MaterialData material;
 }DOT_ModelFileMaterial;
 
@@ -140,49 +140,45 @@ typedef struct DOT_ModelFileTables
 }DOT_ModelFileTables;
 
 ////////////////////////////////////////////////////////////////
-/// DOT_ASSET_CACHE
+/// DOT_MODEL_STORE
 // GPU resources shared by every loaded model, keyed by the content hash of their mesh or texture data.
 
-typedef struct DOT_ModelBaker DOT_ModelBaker;
-
 // ref_count is the number of loaded models using the entry, the entry is freed when it drops to 0
-typedef struct DOT_CachedTexture
+typedef struct DOT_StoredTexture
 {
     RN_Texture texture;
     i64        ref_count;
-}DOT_CachedTexture;
+}DOT_StoredTexture;
 
-typedef struct DOT_CachedMesh
+typedef struct DOT_StoredMesh
 {
     RB_GpuTlsfAllocation data;
     i64                  ref_count;
-}DOT_CachedMesh;
+}DOT_StoredMesh;
 
-typedef struct DOT_AssetCache
+typedef struct DOT_ModelStore
 {
-    bool            initialized;
-    Arena          *arena;
-    RN_RenderCtx   *renderer;
-    DOT_ModelBaker *baker;
-    HashMap(Hash128, DOT_CachedTexture) textures;
-    HashMap(Hash128, DOT_CachedMesh)    meshes;
-}DOT_AssetCache;
+    bool          initialized;
+    Arena        *arena;
+    RN_RenderCtx *renderer;
+    HashMap(Hash128, DOT_StoredTexture) textures;
+    HashMap(Hash128, DOT_StoredMesh)    meshes;
+}DOT_ModelStore;
 
 ////////////////////////////////////////////////////////////////
 /// DOT_MODEL_FUNCTIONS
 
-DOT_ENGINE_API DOT_Model    dot_model_load(DOT_AssetCache *cache, String8 gltf_path);
-DOT_ENGINE_API void         dot_model_destroy(DOT_AssetCache *cache, DOT_Model *model);
-internal String8            dot_model_baked_path(Arena *arena, String8 source_path);
-internal DOT_Model          dot_model_load_baked(DOT_AssetCache *cache, String8 baked_path);
-internal DOT_Model          dot_model_from_tables(DOT_AssetCache *cache, DOT_ModelFileTables *tables);
+internal String8   dot_model_baked_path(Arena *arena, String8 source_path);
+internal DOT_Model dot_model_from_tables(DOT_ModelStore *store, DOT_ModelFileTables *tables);
 
 ////////////////////////////////////////////////////////////////
-/// DOT_ASSET_CACHE_FUNCTIONS
+/// DOT_MODEL_STORE_FUNCTIONS
 
-internal void dot_asset_cache_init(Arena *arena, RN_RenderCtx *renderer, DOT_ModelBaker *baker, DOT_AssetCache *cache);
-internal void dot_asset_cache_end(DOT_AssetCache *cache);
-internal RB_Texture    dot_asset_cache_add_texture(DOT_AssetCache *cache, DOT_ModelFileTexture *entry);
-internal RB_GpuAddress dot_asset_cache_add_mesh(DOT_AssetCache *cache, DOT_ModelFileMesh *entry);
+internal void          dot_model_store_init(Arena *arena, RN_RenderCtx *renderer, DOT_ModelStore *store);
+internal void          dot_model_store_end(DOT_ModelStore *store);
+internal RB_Texture    dot_model_store_add_texture(DOT_ModelStore *store, DOT_ModelFileTexture *entry);
+internal RB_GpuAddress dot_model_store_add_mesh(DOT_ModelStore *store, DOT_ModelFileMesh *entry);
+internal DOT_Model     dot_model_store_load_dotm(DOT_ModelStore *store, String8 baked_path);
+internal void          dot_model_store_release(DOT_ModelStore *store, DOT_Model *model);
 
 #endif // DOT_MODEL_H!

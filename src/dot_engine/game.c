@@ -14,14 +14,13 @@ global read_only DOT_GameProcedures game_api = {
 /// DOT_GAME_FUNCTIONS
 
 internal void
-dot_app_init(DOT_AppState *app, RN_RenderCtx *renderer, DOT_RenderModules *render_modules, DOT_Scene *scene, DOT_Window *window, DOT_UI *ui, DOT_AssetCache *asset_cache)
+dot_app_init(DOT_AppState *app, RN_RenderCtx *renderer, DOT_RenderModules *render_modules, DOT_Scene *scene, DOT_Window *window, DOT_UI *ui)
 {
     app->renderer       = renderer;
     app->render_modules  = render_modules;
     app->scene           = scene;
     app->window          = window;
     app->ui              = ui;
-    app->asset_cache     = asset_cache;
     app->permanent_arena = arena_create(.name = str8("game permanent arena"), .reserve_size = g_game_permanent_memory_size_b);
     app->transient_arena = arena_create(.name = str8("game transient arena"), .reserve_size = g_game_transient_memory_size_b);
 

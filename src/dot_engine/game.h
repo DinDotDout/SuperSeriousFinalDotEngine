@@ -15,8 +15,7 @@ typedef struct DOT_AppState
     DOT_RenderModules *render_modules;
     DOT_Scene         *scene;
     DOT_Window        *window;
-    DOT_UI         *ui;
-    DOT_AssetCache *asset_cache;
+    DOT_UI            *ui;
 
     Arena *permanent_arena;
     Arena *transient_arena;
@@ -47,6 +46,6 @@ internal b32       game_tick(DOT_AppState *app);
 ////////////////////////////////////////////////////////////////
 /// DOT_GAME_FUNCTIONS
 
-internal void dot_app_init(DOT_AppState *app, RN_RenderCtx *renderer, DOT_RenderModules *render_modules, DOT_Scene *scene, DOT_Window *window, DOT_UI *ui, DOT_AssetCache *asset_cache);
+internal void dot_app_init(DOT_AppState *app, RN_RenderCtx *renderer, DOT_RenderModules *render_modules, DOT_Scene *scene, DOT_Window *window, DOT_UI *ui);
 
 #endif // !DOT_GAME_H

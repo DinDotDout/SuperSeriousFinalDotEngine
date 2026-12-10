@@ -41,8 +41,8 @@ typedef struct DOT_Engine
     DOT_Scene scene;
     DOT_Window window;
     DOT_UI ui;
-    DOT_ModelBaker model_baker;
-    DOT_AssetCache asset_cache;
+    DOT_ModelImporter model_importer;
+    DOT_ModelStore model_store;
     DOT_AppState app;
     // DOT_AssetDB *asset_db;
 
@@ -61,9 +61,10 @@ BASE_STATE(DOT_Engine, g_engine);
 // create returns NULL when nothing is left to run (help, tests)
 internal DOT_Engine *dot_engine_create(i32 arg_count, String8 arg_values[]);
 internal b32         dot_engine_tick(DOT_Engine *engine);
+internal void        dot_engine_ui(DOT_Engine *engine);
 internal void        dot_engine_destroy(DOT_Engine *engine);
 
-internal void dot_engine_init(DOT_Engine *engine, b32 headless);
-internal void dot_engine_shutdown(DOT_Engine *engine);
+DOT_ENGINE_API DOT_Model dot_model_load(String8 gltf_path);
+DOT_ENGINE_API void      dot_model_destroy(DOT_Model *model);
 
 #endif // !DOT_ENGINE_H
