@@ -2,7 +2,7 @@
 #define CONTAINERS_H
 
 internal u8*   raw_buffer_get(u8 raw_buffer[], u32 elem_idx, u32 elem_size);
-internal u64   array_bounds_check(u64 elem_idx, u64 capacity, SourceLocation location);
+internal i64   array_bounds_check(i64 elem_idx, i64 capacity, SourceLocation location);
 internal void *ptr_replace(void *dst, void *src); // Returns old value in dst
 
 ////////////////////////////////////////////////////////////////

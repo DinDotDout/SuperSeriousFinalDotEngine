@@ -17,7 +17,7 @@ typedef struct DOT_ModelImporter
 {
     RN_RenderCtx *renderer;
 
-    RB_CommandPool batch_pools[DOT_BAKE_BATCH_COUNT];
+    RB_CommandAllocator batch_command_allocator[DOT_BAKE_BATCH_COUNT];
     RB_GpuArena    batch_staging[DOT_BAKE_BATCH_COUNT];
     RB_GpuArena    batch_scratch[DOT_BAKE_BATCH_COUNT];
     RB_GpuArena    batch_readback[DOT_BAKE_BATCH_COUNT];

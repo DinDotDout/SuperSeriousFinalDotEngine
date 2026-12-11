@@ -90,7 +90,7 @@ typedef struct RN_UploadMemoryCopy
 // Everything one upload submit records from, reset once that submit completes
 typedef struct RN_UploadBatch
 {
-    RB_CommandPool   pool;
+    RB_CommandAllocator   pool;
     RB_GpuArena      staging;
     RB_TimelinePoint pending_completion;
 }RN_UploadBatch;
@@ -239,7 +239,7 @@ typedef struct RN_FrameSlot
     Arena       *temp_arena;
     RB_GpuArena  frame_heap; // per-frame data (draw roots etc.); rn_frame_push from any thread
 
-    RB_CommandPool   frame_pool;
+    RB_CommandAllocator frame_command_allocator;
     RB_TimelinePoint pending_completion;
 
     RB_GpuArena timestamp_heap; // readback, one u64 per GPU profile timestamp written this frame
@@ -249,7 +249,7 @@ typedef struct RN_FrameSlot
 // Recording into the frame's command buffer, made by rn_frame_begin and handed to the passes
 typedef struct RN_FrameRecordCtx
 {
-    RB_CommandBuffer cmd;
+    RB_CommandList cmd;
     RN_FrameSlot    *frame_slot;
 
     b8 gpu_profile_enabled;
@@ -314,7 +314,7 @@ internal void          rn_destroy(RN_RenderCtx *renderer);
 internal void rn_frame_begin(RN_RenderCtx *renderer, i32x2 swapchain_extent);
 internal void rn_frame_end(RN_RenderCtx *renderer);
 
-internal RB_TimelinePoint rn_standalone_submit(RN_RenderCtx *renderer, RB_CommandBuffer cmd);
+internal RB_TimelinePoint rn_standalone_submit(RN_RenderCtx *renderer, RB_CommandList cmd);
 
 DOT_ENGINE_API RB_GpuTlsfAllocation rn_data_heap_alloc(RN_RenderCtx *renderer, i64 size);
 DOT_ENGINE_API void                 rn_data_heap_free(RN_RenderCtx *renderer, RB_GpuTlsfAllocation allocation);
@@ -362,7 +362,7 @@ internal void   rn_shader_reload_poll(RN_RenderCtx *renderer);
 
 // Only calls that take an RN type or need the frame are rn_; anything that only takes a command buffer is called as rb_
 DOT_ENGINE_API RB_GpuRange rn_frame_push_data(RN_FrameRecordCtx *record, void *data, i64 size);
-DOT_ENGINE_API void        rn_bind_pso(RB_CommandBuffer cmd, RN_PSO pso);
+DOT_ENGINE_API void        rn_bind_pso(RB_CommandList cmd, RN_PSO pso);
 DOT_ENGINE_API void        rn_gpu_profile_begin(RN_FrameRecordCtx *record, String8 name, SourceLocation location, String8 func);
 DOT_ENGINE_API void        rn_gpu_profile_end(RN_FrameRecordCtx *record);
 

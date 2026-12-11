@@ -1,5 +1,5 @@
-internal u64
-array_bounds_check(u64 elem_idx, u64 capacity, SourceLocation location)
+internal i64
+array_bounds_check(i64 elem_idx, i64 capacity, SourceLocation location)
 {
     DOT_UNUSED(location);
     if(elem_idx >= capacity){

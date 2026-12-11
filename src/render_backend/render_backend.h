@@ -19,8 +19,8 @@ enum
 RB_HANDLE_DEFINE(RB_Device);
 RB_HANDLE_DEFINE(RB_Texture);
 RB_HANDLE_DEFINE(RB_PSO);
-RB_HANDLE_DEFINE(RB_CommandPool);
-RB_HANDLE_DEFINE(RB_CommandBuffer);
+RB_HANDLE_DEFINE(RB_CommandAllocator);
+RB_HANDLE_DEFINE(RB_CommandList);
 RB_HANDLE_DEFINE(RB_RenderView);
 RB_HANDLE_DEFINE(RB_TimelineSemaphore);
 RB_HANDLE_DEFINE(RB_GpuHeap);
@@ -584,7 +584,7 @@ typedef struct RB_TimestampCalibration
 
 typedef struct RB_SubmitDesc
 {
-    RB_CommandBuffer *command_buffers;
+    RB_CommandList *command_buffers;
     u32 command_buffer_count;
 
     RB_TimelinePoint completion;
@@ -711,81 +711,81 @@ struct RB_DebugMessage
 /// RB_PROCEDURES
 
 #define RB_ProcedureXList \
-X(device_destroy,                   void,                   (RB_Device device))\
-X(device_info,                      RB_DeviceInfo,          (RB_Device device))\
-X(debug_message_proc_set,           void,                   (RB_Device device, RB_DebugMessageProc *fn, void *user_data))\
-X(wait_idle,                        void,                   (RB_Device device))\
-X(timestamp_calibrate,              RB_TimestampCalibration,(RB_Device device))\
+X(  device_destroy,                   void,                   (RB_Device device))\
+X(  device_info,                      RB_DeviceInfo,          (RB_Device device))\
+X(  debug_message_proc_set,           void,                   (RB_Device device, RB_DebugMessageProc *fn, void *user_data))\
+X(  wait_idle,                        void,                   (RB_Device device))\
+X(  timestamp_calibrate,              RB_TimestampCalibration,(RB_Device device))\
 \
-X(swapchain_extent_get,             i32x2,                  (RB_Device device))\
-X(swapchain_extent_set,             void,                   (RB_Device device, i32x2 extent))\
-X(swapchain_present_mode_set,       void,                   (RB_Device device, RB_PresentModeKind present_mode))\
+X(  swapchain_extent_get,             i32x2,                  (RB_Device device))\
+X(  swapchain_extent_set,             void,                   (RB_Device device, i32x2 extent))\
+X(  swapchain_present_mode_set,       void,                   (RB_Device device, RB_PresentModeKind present_mode))\
 \
-X(timeline_create,                  RB_TimelineSemaphore,   (RB_Device device, u64 initial_value))\
-X(timeline_destroy,                 void,                   (RB_TimelineSemaphore sema))\
-X(timeline_completed_value,         u64,                    (RB_TimelineSemaphore sema))\
-X(timeline_wait,                    void,                   (RB_TimelinePoint point))\
+X(  timeline_create,                  RB_TimelineSemaphore,   (RB_Device device, u64 initial_value))\
+X(  timeline_destroy,                 void,                   (RB_TimelineSemaphore sema))\
+X(  timeline_completed_value,         u64,                    (RB_TimelineSemaphore sema))\
+X(  timeline_wait,                    void,                   (RB_TimelinePoint point))\
 \
-X(gpu_heap_create,                  RB_GpuHeap,             (RB_Device device, RB_MemoryKind kind, i64 bytes))\
-X(gpu_heap_destroy,                 void,                   (RB_GpuHeap heap))\
-X(gpu_heap_address,                 RB_GpuAddress,          (RB_GpuHeap heap))\
-X(gpu_heap_cpu_address,             void*,                  (RB_GpuHeap heap))\
-X(gpu_heap_write,                   void,                   (RB_GpuHeap heap, i64 offset, void *data, i64 size))\
+X(  gpu_heap_create,                  RB_GpuHeap,             (RB_Device device, RB_MemoryKind kind, i64 bytes))\
+X(  gpu_heap_destroy,                 void,                   (RB_GpuHeap heap))\
+X(  gpu_heap_address,                 RB_GpuAddress,          (RB_GpuHeap heap))\
+X(  gpu_heap_cpu_address,             void*,                  (RB_GpuHeap heap))\
+X(  gpu_heap_write,                   void,                   (RB_GpuHeap heap, i64 offset, void *data, i64 size))\
 \
-X(texture_descriptor_write,         void,                   (RB_GpuHeap heap, u32 index, RB_Texture texture, RB_TextureDescriptorKind kind))\
-X(sampler_descriptor_write,         void,                   (RB_GpuHeap heap, u32 index, RB_SamplerDesc *desc))\
+X(  texture_descriptor_write,         void,                   (RB_GpuHeap heap, u32 index, RB_Texture texture, RB_TextureDescriptorKind kind))\
+X(  sampler_descriptor_write,         void,                   (RB_GpuHeap heap, u32 index, RB_SamplerDesc *desc))\
 \
-X(texture_heap_create,              RB_TextureHeap,         (RB_Device device, i64 bytes))\
-X(texture_heap_destroy,             void,                   (RB_TextureHeap heap))\
-X(texture_size_align,               SizeAlign,              (RB_Device device, RB_TextureDesc *desc))\
-X(texture_create,                   RB_Texture,             (RB_TextureDesc *desc, RB_TextureHeap heap, i64 offset))\
-X(texture_destroy,                  void,                   (RB_Texture texture_handle))\
-X(render_view_create,               RB_RenderView,          (RB_Texture texture, RB_RenderViewDesc desc))\
-X(render_view_destroy,              void,                   (RB_RenderView view))\
+X(  texture_heap_create,              RB_TextureHeap,         (RB_Device device, i64 bytes))\
+X(  texture_heap_destroy,             void,                   (RB_TextureHeap heap))\
+X(  texture_size_align,               SizeAlign,              (RB_Device device, RB_TextureDesc *desc))\
+X(  texture_create,                   RB_Texture,             (RB_TextureDesc *desc, RB_TextureHeap heap, i64 offset))\
+X(  texture_destroy,                  void,                   (RB_Texture texture_handle))\
+X(  render_view_create,               RB_RenderView,          (RB_Texture texture, RB_RenderViewDesc desc))\
+X(  render_view_destroy,              void,                   (RB_RenderView view))\
 \
-X(pso_graphics_create,              RB_PSO,                 (RB_Device device, String8 vs_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc))\
-X(pso_mesh_create,                  RB_PSO,                 (RB_Device device, String8 ts_spirv, String8 ms_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc))\
-X(pso_compute_create,               RB_PSO,                 (RB_Device device, String8 cs_spirv))\
-X(pso_destroy,                      void,                   (RB_PSO pso))\
+X(  pso_graphics_create,              RB_PSO,                 (RB_Device device, String8 vs_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc))\
+X(  pso_mesh_create,                  RB_PSO,                 (RB_Device device, String8 ts_spirv, String8 ms_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc))\
+X(  pso_compute_create,               RB_PSO,                 (RB_Device device, String8 cs_spirv))\
+X(  pso_destroy,                      void,                   (RB_PSO pso))\
 \
-X(command_pool_create,              RB_CommandPool,         (RB_Device device))\
-X(command_pool_destroy,             void,                   (RB_CommandPool pool))\
-X(command_pool_reset,               void,                   (RB_CommandPool pool))\
-X(commands_begin,                   RB_CommandBuffer,       (RB_CommandPool pool))\
-X(commands_end,                     void,                   (RB_CommandBuffer cmd))\
+X(  cmd_allocator_create,              RB_CommandAllocator,   (RB_Device device))\
+X(  cmd_allocator_destroy,             void,                  (RB_CommandAllocator pool))\
+X(  cmd_allocator_reset,               void,                  (RB_CommandAllocator pool))\
+X(  cmd_list_begin,                    RB_CommandList,        (RB_CommandAllocator pool))\
+X(  cmd_list_end,                      void,                  (RB_CommandList cmd))\
 \
-X(cmd_swapchain_frame_acquire,      RB_SwapchainFrame,      (RB_CommandBuffer cmd))\
-X(cmd_texture_initialize,           void,                   (RB_CommandBuffer cmd, RB_Texture *textures, u32 texture_count))\
-X(cmd_descriptor_heaps_set,         void,                   (RB_CommandBuffer cmd, RB_GpuHeap texture_heap, RB_GpuHeap sampler_heap))\
-X(cmd_pso_bind,                     void,                   (RB_CommandBuffer cmd, RB_PSO pso))\
+X(  cmd_list_swapchain_frame_acquire,      RB_SwapchainFrame, (RB_CommandList cmd))\
+X(  cmd_list_texture_initialize,           void,              (RB_CommandList cmd, RB_Texture *textures, u32 texture_count))\
+X(  cmd_list_descriptor_heaps_set,         void,              (RB_CommandList cmd, RB_GpuHeap texture_heap, RB_GpuHeap sampler_heap))\
+X(  cmd_list_pso_bind,                     void,              (RB_CommandList cmd, RB_PSO pso))\
 \
-X(cmd_barrier,                      void,                   (RB_CommandBuffer cmd, RB_StageFlags before_stage, RB_AccessFlags before_access, RB_StageFlags after_stage, RB_AccessFlags after_access))\
-X(cmd_copy_memory,                  void,                   (RB_CommandBuffer cmd, RB_GpuRange src, RB_GpuRange dst))\
-X(cmd_copy_memory_to_texture,       void,                   (RB_CommandBuffer cmd, RB_GpuRange src, RB_Texture dst, RB_TextureCopyDesc copy))\
-X(cmd_copy_texture_to_memory,       void,                   (RB_CommandBuffer cmd, RB_Texture src, RB_GpuRange dst, RB_TextureCopyDesc copy))\
+X(  cmd_list_barrier,                      void,              (RB_CommandList cmd, RB_StageFlags before_stage, RB_AccessFlags before_access, RB_StageFlags after_stage, RB_AccessFlags after_access))\
+X(  cmd_list_copy_memory,                  void,              (RB_CommandList cmd, RB_GpuRange src, RB_GpuRange dst))\
+X(  cmd_list_copy_memory_to_texture,       void,              (RB_CommandList cmd, RB_GpuRange src, RB_Texture dst, RB_TextureCopyDesc copy))\
+X(  cmd_list_copy_texture_to_memory,       void,              (RB_CommandList cmd, RB_Texture src, RB_GpuRange dst, RB_TextureCopyDesc copy))\
 \
-X(cmd_write_timestamp,              void,                   (RB_CommandBuffer cmd, RB_GpuAddress dst, RB_StageFlags stage))\
-X(cmd_debug_label_begin,            void,                   (RB_CommandBuffer cmd, String8 name))\
-X(cmd_debug_label_end,              void,                   (RB_CommandBuffer cmd))\
+X(  cmd_list_write_timestamp,              void,              (RB_CommandList cmd, RB_GpuAddress dst, RB_StageFlags stage))\
+X(  cmd_list_debug_label_begin,            void,              (RB_CommandList cmd, String8 name))\
+X(  cmd_list_debug_label_end,              void,              (RB_CommandList cmd))\
 \
-X(cmd_render_pass_begin,            void,                   (RB_CommandBuffer cmd, RB_RenderingDesc *desc, RB_RenderingFlags flags))\
-X(cmd_render_pass_end,              void,                   (RB_CommandBuffer cmd))\
-X(cmd_set_viewport,                 void,                   (RB_CommandBuffer cmd, RB_Viewport viewport))\
-X(cmd_set_scissor,                  void,                   (RB_CommandBuffer cmd, RB_Extent2D16 scissor))\
-X(cmd_set_depth_stencil_state,      void,                   (RB_CommandBuffer cmd, RB_DepthStencilState *state))\
+X(  cmd_list_render_pass_begin,            void,              (RB_CommandList cmd, RB_RenderingDesc *desc, RB_RenderingFlags flags))\
+X(  cmd_list_render_pass_end,              void,              (RB_CommandList cmd))\
+X(  cmd_list_set_viewport,                 void,              (RB_CommandList cmd, RB_Viewport viewport))\
+X(  cmd_list_set_scissor,                  void,              (RB_CommandList cmd, RB_Extent2D16 scissor))\
+X(  cmd_list_set_depth_stencil_state,      void,              (RB_CommandList cmd, RB_DepthStencilState *state))\
 \
-X(cmd_draw,                         void,                   (RB_CommandBuffer cmd, RB_GpuAddress root, u32 vertex_count, u32 instance_count, u32 first_vertex, u32 first_instance))\
-X(cmd_draw_indexed,                 void,                   (RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange indices, RB_IndexKind index_kind, u32 index_count, u32 instance_count, u32 first_index, i32 vertex_offset, u32 first_instance))\
-X(cmd_draw_indirect,                void,                   (RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange args, u32 draw_count, u32 stride))\
-X(cmd_draw_indexed_indirect,        void,                   (RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange indices, RB_IndexKind index_kind, RB_GpuRange args, u32 draw_count, u32 stride))\
-X(cmd_draw_meshlets,                void,                   (RB_CommandBuffer cmd, RB_GpuAddress root, u32 group_x, u32 group_y, u32 group_z))\
-X(cmd_draw_meshlets_indirect,       void,                   (RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange args, u32 draw_count, u32 stride))\
+X(  cmd_list_draw,                         void,              (RB_CommandList cmd, RB_GpuAddress root, u32 vertex_count, u32 instance_count, u32 first_vertex, u32 first_instance))\
+X(  cmd_list_draw_indexed,                 void,              (RB_CommandList cmd, RB_GpuAddress root, RB_GpuRange indices, RB_IndexKind index_kind, u32 index_count, u32 instance_count, u32 first_index, i32 vertex_offset, u32 first_instance))\
+X(  cmd_list_draw_indirect,                void,              (RB_CommandList cmd, RB_GpuAddress root, RB_GpuRange args, u32 draw_count, u32 stride))\
+X(  cmd_list_draw_indexed_indirect,        void,              (RB_CommandList cmd, RB_GpuAddress root, RB_GpuRange indices, RB_IndexKind index_kind, RB_GpuRange args, u32 draw_count, u32 stride))\
+X(  cmd_list_draw_meshlets,                void,              (RB_CommandList cmd, RB_GpuAddress root, u32 group_x, u32 group_y, u32 group_z))\
+X(  cmd_list_draw_meshlets_indirect,       void,              (RB_CommandList cmd, RB_GpuAddress root, RB_GpuRange args, u32 draw_count, u32 stride))\
 \
-X(cmd_dispatch,                     void,                   (RB_CommandBuffer cmd, RB_GpuAddress root, u32 group_x, u32 group_y, u32 group_z))\
-X(cmd_dispatch_indirect,            void,                   (RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange args))\
+X(  cmd_list_dispatch,                     void,              (RB_CommandList cmd, RB_GpuAddress root, u32 group_x, u32 group_y, u32 group_z))\
+X(  cmd_list_dispatch_indirect,            void,              (RB_CommandList cmd, RB_GpuAddress root, RB_GpuRange args))\
 \
-X(submit,                           void,                   (RB_Device device, RB_SubmitDesc *desc))\
-X(submit_and_present,               void,                   (RB_Device device, RB_SubmitDesc *desc))\
+X(  submit,                                void,              (RB_Device device, RB_SubmitDesc *desc))\
+X(  submit_and_present,                    void,              (RB_Device device, RB_SubmitDesc *desc))\
 
 // One read_only table per compiled backend, indexed by the RB_BackendKind in each handle
 typedef struct RB_Procedures

@@ -368,14 +368,17 @@ struct RB_VK_RenderView
 ////////////////////////////////////////////////////////////////
 /// RB_VK_COMMANDS
 
-typedef struct RB_VK_CommandBuffer RB_VK_CommandBuffer;
-struct RB_VK_CommandBuffer
-{
-    RB_VK_CommandBuffer *next;
-    RB_VK_BackendCtx    *backend;
-    VkCommandBuffer      vk_cmd;
+typedef struct RB_VK_CommandAllocator RB_VK_CommandAllocator;
 
-    // Timestamp copies and the present transition, submitted after every command buffer of the submit
+typedef struct RB_VK_CommandList RB_VK_CommandList;
+struct RB_VK_CommandList
+{
+    RB_VK_CommandList      *next;
+    RB_VK_CommandAllocator *allocator;
+    VkCommandBuffer         vk_cmd;
+
+    // Timestamp copies and present transition, submitted after every list of
+    // the submit; allocated on first need, kept across resets
     VkCommandBuffer epilogue_vk_cmd;
     b8              has_epilogue;
 
@@ -387,16 +390,15 @@ struct RB_VK_CommandBuffer
     b8 is_ended;
 };
 
-typedef struct RB_VK_CommandPool RB_VK_CommandPool;
-struct RB_VK_CommandPool
+struct RB_VK_CommandAllocator
 {
-    RB_VK_CommandPool   *next;
+    RB_VK_CommandAllocator   *next;
     RB_VK_BackendCtx    *backend;
     VkCommandPool        vk_pool;
-    RB_VK_CommandBuffer *first;
-    RB_VK_CommandBuffer *last;
+    RB_VK_CommandList *first;
+    RB_VK_CommandList *last;
 
-    RB_VK_CommandBuffer *next_free;
+    RB_VK_CommandList *next_free;
 };
 
 ////////////////////////////////////////////////////////////////
@@ -443,7 +445,7 @@ typedef struct RB_VK_Swapchain
     b8                    image_acquired;
     b8                    recreate_required;
     RB_VK_PresentContext *present_context;
-    RB_VK_CommandBuffer  *acquiring_cmd;
+    RB_VK_CommandList  *acquiring_cmd;
 }RB_VK_Swapchain;
 
 ////////////////////////////////////////////////////////////////
@@ -486,7 +488,7 @@ struct RB_VK_BackendCtx
     RB_VK_GpuHeapRange *heap_ranges; // (jd) RB_VK_GPU_HEAP_MAX on permanent_arena, sorted by base address
 
     RB_VK_RenderView  *render_view_free;
-    RB_VK_CommandPool *command_pool_free;
+    RB_VK_CommandAllocator *command_pool_free;
     Mutex              texture_mutex;
     RB_VK_Texture     *texture_free;
     RB_VK_PSO         *pso_free;

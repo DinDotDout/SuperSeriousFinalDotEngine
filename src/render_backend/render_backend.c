@@ -353,41 +353,41 @@ internal RB_PSO                  rb_pso_mesh_create(RB_Device device, String8 ts
 internal RB_PSO                  rb_pso_compute_create(RB_Device device, String8 cs_spirv)                              { return(RB(device)->pso_compute_create(device, cs_spirv)); }
 internal void                    rb_pso_destroy(RB_PSO pso)                                                             { RB(pso)->pso_destroy(pso); }
 
-internal RB_CommandPool          rb_command_pool_create(RB_Device device)                                               { return(RB(device)->command_pool_create(device)); }
-internal void                    rb_command_pool_destroy(RB_CommandPool pool)                                           { RB(pool)->command_pool_destroy(pool); }
-internal void                    rb_command_pool_reset(RB_CommandPool pool)                                             { RB(pool)->command_pool_reset(pool); }
-internal RB_CommandBuffer        rb_commands_begin(RB_CommandPool pool)                                                 { return(RB(pool)->commands_begin(pool)); }
-internal void                    rb_commands_end(RB_CommandBuffer cmd)                                                  { RB(cmd)->commands_end(cmd); }
+internal RB_CommandAllocator     rb_cmd_allocator_create(RB_Device device)                                              { return(RB(device)->cmd_allocator_create(device)); }
+internal void                    rb_cmd_allocator_destroy(RB_CommandAllocator pool)                                     { RB(pool)->cmd_allocator_destroy(pool); }
+internal void                    rb_cmd_allocator_reset(RB_CommandAllocator pool)                                       { RB(pool)->cmd_allocator_reset(pool); }
+internal RB_CommandList          rb_cmd_list_begin(RB_CommandAllocator pool)                                            { return(RB(pool)->cmd_list_begin(pool)); }
+internal void                    rb_cmd_list_end(RB_CommandList cmd)                                                    { RB(cmd)->cmd_list_end(cmd); }
 
-internal RB_SwapchainFrame       rb_cmd_swapchain_frame_acquire(RB_CommandBuffer cmd)                                   { return(RB(cmd)->cmd_swapchain_frame_acquire(cmd)); }
-internal void                    rb_cmd_texture_initialize(RB_CommandBuffer cmd, RB_Texture *textures, u32 texture_count) { RB(cmd)->cmd_texture_initialize(cmd, textures, texture_count); }
-internal void                    rb_cmd_descriptor_heaps_set(RB_CommandBuffer cmd, RB_GpuHeap texture_heap, RB_GpuHeap sampler_heap) { RB(cmd)->cmd_descriptor_heaps_set(cmd, texture_heap, sampler_heap); }
-internal void                    rb_cmd_pso_bind(RB_CommandBuffer cmd, RB_PSO pso)                                      { RB(cmd)->cmd_pso_bind(cmd, pso); }
+internal RB_SwapchainFrame       rb_cmd_list_swapchain_frame_acquire(RB_CommandList cmd)                                   { return(RB(cmd)->cmd_list_swapchain_frame_acquire(cmd)); }
+internal void                    rb_cmd_list_texture_initialize(RB_CommandList cmd, RB_Texture *textures, u32 texture_count) { RB(cmd)->cmd_list_texture_initialize(cmd, textures, texture_count); }
+internal void                    rb_cmd_list_descriptor_heaps_set(RB_CommandList cmd, RB_GpuHeap texture_heap, RB_GpuHeap sampler_heap) { RB(cmd)->cmd_list_descriptor_heaps_set(cmd, texture_heap, sampler_heap); }
+internal void                    rb_cmd_list_pso_bind(RB_CommandList cmd, RB_PSO pso)                                      { RB(cmd)->cmd_list_pso_bind(cmd, pso); }
 
-internal void                    rb_cmd_barrier(RB_CommandBuffer cmd, RB_StageFlags before_stage, RB_AccessFlags before_access, RB_StageFlags after_stage, RB_AccessFlags after_access) { RB(cmd)->cmd_barrier(cmd, before_stage, before_access, after_stage, after_access); }
-internal void                    rb_cmd_copy_memory(RB_CommandBuffer cmd, RB_GpuRange src, RB_GpuRange dst)             { RB(cmd)->cmd_copy_memory(cmd, src, dst); }
-internal void                    rb_cmd_copy_memory_to_texture(RB_CommandBuffer cmd, RB_GpuRange src, RB_Texture dst, RB_TextureCopyDesc copy) { RB(cmd)->cmd_copy_memory_to_texture(cmd, src, dst, copy); }
-internal void                    rb_cmd_copy_texture_to_memory(RB_CommandBuffer cmd, RB_Texture src, RB_GpuRange dst, RB_TextureCopyDesc copy) { RB(cmd)->cmd_copy_texture_to_memory(cmd, src, dst, copy); }
+internal void                    rb_cmd_list_barrier(RB_CommandList cmd, RB_StageFlags before_stage, RB_AccessFlags before_access, RB_StageFlags after_stage, RB_AccessFlags after_access) { RB(cmd)->cmd_list_barrier(cmd, before_stage, before_access, after_stage, after_access); }
+internal void                    rb_cmd_list_copy_memory(RB_CommandList cmd, RB_GpuRange src, RB_GpuRange dst)             { RB(cmd)->cmd_list_copy_memory(cmd, src, dst); }
+internal void                    rb_cmd_list_copy_memory_to_texture(RB_CommandList cmd, RB_GpuRange src, RB_Texture dst, RB_TextureCopyDesc copy) { RB(cmd)->cmd_list_copy_memory_to_texture(cmd, src, dst, copy); }
+internal void                    rb_cmd_list_copy_texture_to_memory(RB_CommandList cmd, RB_Texture src, RB_GpuRange dst, RB_TextureCopyDesc copy) { RB(cmd)->cmd_list_copy_texture_to_memory(cmd, src, dst, copy); }
 
-internal void                    rb_cmd_write_timestamp(RB_CommandBuffer cmd, RB_GpuAddress dst, RB_StageFlags stage)   { RB(cmd)->cmd_write_timestamp(cmd, dst, stage); }
-internal void                    rb_cmd_debug_label_begin(RB_CommandBuffer cmd, String8 name)                           { RB(cmd)->cmd_debug_label_begin(cmd, name); }
-internal void                    rb_cmd_debug_label_end(RB_CommandBuffer cmd)                                           { RB(cmd)->cmd_debug_label_end(cmd); }
+internal void                    rb_cmd_list_write_timestamp(RB_CommandList cmd, RB_GpuAddress dst, RB_StageFlags stage)   { RB(cmd)->cmd_list_write_timestamp(cmd, dst, stage); }
+internal void                    rb_cmd_list_debug_label_begin(RB_CommandList cmd, String8 name)                           { RB(cmd)->cmd_list_debug_label_begin(cmd, name); }
+internal void                    rb_cmd_list_debug_label_end(RB_CommandList cmd)                                           { RB(cmd)->cmd_list_debug_label_end(cmd); }
 
-internal void                    rb_cmd_render_pass_begin(RB_CommandBuffer cmd, RB_RenderingDesc *desc, RB_RenderingFlags flags) { RB(cmd)->cmd_render_pass_begin(cmd, desc, flags); }
-internal void                    rb_cmd_render_pass_end(RB_CommandBuffer cmd)                                           { RB(cmd)->cmd_render_pass_end(cmd); }
-internal void                    rb_cmd_set_viewport(RB_CommandBuffer cmd, RB_Viewport viewport)                        { RB(cmd)->cmd_set_viewport(cmd, viewport); }
-internal void                    rb_cmd_set_scissor(RB_CommandBuffer cmd, RB_Extent2D16 scissor)                        { RB(cmd)->cmd_set_scissor(cmd, scissor); }
-internal void                    rb_cmd_set_depth_stencil_state(RB_CommandBuffer cmd, RB_DepthStencilState *state)      { RB(cmd)->cmd_set_depth_stencil_state(cmd, state); }
+internal void                    rb_cmd_list_render_pass_begin(RB_CommandList cmd, RB_RenderingDesc *desc, RB_RenderingFlags flags) { RB(cmd)->cmd_list_render_pass_begin(cmd, desc, flags); }
+internal void                    rb_cmd_list_render_pass_end(RB_CommandList cmd)                                           { RB(cmd)->cmd_list_render_pass_end(cmd); }
+internal void                    rb_cmd_list_set_viewport(RB_CommandList cmd, RB_Viewport viewport)                        { RB(cmd)->cmd_list_set_viewport(cmd, viewport); }
+internal void                    rb_cmd_list_set_scissor(RB_CommandList cmd, RB_Extent2D16 scissor)                        { RB(cmd)->cmd_list_set_scissor(cmd, scissor); }
+internal void                    rb_cmd_list_set_depth_stencil_state(RB_CommandList cmd, RB_DepthStencilState *state)      { RB(cmd)->cmd_list_set_depth_stencil_state(cmd, state); }
 
-internal void                    rb_cmd_draw(RB_CommandBuffer cmd, RB_GpuAddress root, u32 vertex_count, u32 instance_count, u32 first_vertex, u32 first_instance) { RB(cmd)->cmd_draw(cmd, root, vertex_count, instance_count, first_vertex, first_instance); }
-internal void                    rb_cmd_draw_indexed(RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange indices, RB_IndexKind index_kind, u32 index_count, u32 instance_count, u32 first_index, i32 vertex_offset, u32 first_instance) { RB(cmd)->cmd_draw_indexed(cmd, root, indices, index_kind, index_count, instance_count, first_index, vertex_offset, first_instance); }
-internal void                    rb_cmd_draw_indirect(RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange args, u32 draw_count, u32 stride) { RB(cmd)->cmd_draw_indirect(cmd, root, args, draw_count, stride); }
-internal void                    rb_cmd_draw_indexed_indirect(RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange indices, RB_IndexKind index_kind, RB_GpuRange args, u32 draw_count, u32 stride) { RB(cmd)->cmd_draw_indexed_indirect(cmd, root, indices, index_kind, args, draw_count, stride); }
-internal void                    rb_cmd_draw_meshlets(RB_CommandBuffer cmd, RB_GpuAddress root, u32 group_x, u32 group_y, u32 group_z) { RB(cmd)->cmd_draw_meshlets(cmd, root, group_x, group_y, group_z); }
-internal void                    rb_cmd_draw_meshlets_indirect(RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange args, u32 draw_count, u32 stride) { RB(cmd)->cmd_draw_meshlets_indirect(cmd, root, args, draw_count, stride); }
+internal void                    rb_cmd_list_draw(RB_CommandList cmd, RB_GpuAddress root, u32 vertex_count, u32 instance_count, u32 first_vertex, u32 first_instance) { RB(cmd)->cmd_list_draw(cmd, root, vertex_count, instance_count, first_vertex, first_instance); }
+internal void                    rb_cmd_list_draw_indexed(RB_CommandList cmd, RB_GpuAddress root, RB_GpuRange indices, RB_IndexKind index_kind, u32 index_count, u32 instance_count, u32 first_index, i32 vertex_offset, u32 first_instance) { RB(cmd)->cmd_list_draw_indexed(cmd, root, indices, index_kind, index_count, instance_count, first_index, vertex_offset, first_instance); }
+internal void                    rb_cmd_list_draw_indirect(RB_CommandList cmd, RB_GpuAddress root, RB_GpuRange args, u32 draw_count, u32 stride) { RB(cmd)->cmd_list_draw_indirect(cmd, root, args, draw_count, stride); }
+internal void                    rb_cmd_list_draw_indexed_indirect(RB_CommandList cmd, RB_GpuAddress root, RB_GpuRange indices, RB_IndexKind index_kind, RB_GpuRange args, u32 draw_count, u32 stride) { RB(cmd)->cmd_list_draw_indexed_indirect(cmd, root, indices, index_kind, args, draw_count, stride); }
+internal void                    rb_cmd_list_draw_meshlets(RB_CommandList cmd, RB_GpuAddress root, u32 group_x, u32 group_y, u32 group_z) { RB(cmd)->cmd_list_draw_meshlets(cmd, root, group_x, group_y, group_z); }
+internal void                    rb_cmd_list_draw_meshlets_indirect(RB_CommandList cmd, RB_GpuAddress root, RB_GpuRange args, u32 draw_count, u32 stride) { RB(cmd)->cmd_list_draw_meshlets_indirect(cmd, root, args, draw_count, stride); }
 
-internal void                    rb_cmd_dispatch(RB_CommandBuffer cmd, RB_GpuAddress root, u32 group_x, u32 group_y, u32 group_z) { RB(cmd)->cmd_dispatch(cmd, root, group_x, group_y, group_z); }
-internal void                    rb_cmd_dispatch_indirect(RB_CommandBuffer cmd, RB_GpuAddress root, RB_GpuRange args)   { RB(cmd)->cmd_dispatch_indirect(cmd, root, args); }
+internal void                    rb_cmd_list_dispatch(RB_CommandList cmd, RB_GpuAddress root, u32 group_x, u32 group_y, u32 group_z) { RB(cmd)->cmd_list_dispatch(cmd, root, group_x, group_y, group_z); }
+internal void                    rb_cmd_list_dispatch_indirect(RB_CommandList cmd, RB_GpuAddress root, RB_GpuRange args)   { RB(cmd)->cmd_list_dispatch_indirect(cmd, root, args); }
 
 internal void                    rb_submit(RB_Device device, RB_SubmitDesc *desc)                                       { RB(device)->submit(device, desc); }
 internal void                    rb_submit_and_present(RB_Device device, RB_SubmitDesc *desc)                           { RB(device)->submit_and_present(device, desc); }

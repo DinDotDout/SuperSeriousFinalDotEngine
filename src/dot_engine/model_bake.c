@@ -133,8 +133,8 @@ typedef struct DOT_BakeBatchTexture
 
 typedef struct DOT_BakeBatch
 {
-    RB_CommandPool        pool;
-    RB_CommandBuffer      cmd;
+    RB_CommandAllocator   pool;
+    RB_CommandList        cmd;
     RB_GpuArena          *staging;
     RB_GpuArena          *scratch;
     RB_GpuArena          *readback;
@@ -394,8 +394,8 @@ dot_texture_encode_upload(DOT_BakeBatch *batch, DOT_TextureEncodeLayout *layout,
     RB_CpuGpuRange staging = rb_gpu_arena_push_atomic(batch->staging, mip0_size);
     Assert(staging.cpu, "Bake staging arena exhausted ({} requested), raise dot_g_bake_staging_size_b", fmt_mem_size(cast(u64)mip0_size));
     MEMORY_COPY(staging.cpu, rgba, cast(u64)mip0_size);
-    rb_cmd_copy_memory(batch->cmd, staging.gpu, (RB_GpuRange){ layout->mip_pixels[0], mip0_size });
-    rb_cmd_barrier(batch->cmd, RB_StageBit_Transfer, RB_AccessBit_TransferWrite, RB_StageBit_Compute, RB_AccessBit_ShaderRead);
+    rb_cmd_list_copy_memory(batch->cmd, staging.gpu, (RB_GpuRange){ layout->mip_pixels[0], mip0_size });
+    rb_cmd_list_barrier(batch->cmd, RB_StageBit_Transfer, RB_AccessBit_TransferWrite, RB_StageBit_Compute, RB_AccessBit_ShaderRead);
 
     layout->readback = dot_bake_batch_readback_reserve(batch, cast(i64)readback_size);
     MEMORY_ZERO(layout->readback.cpu, readback_size);
@@ -407,7 +407,7 @@ dot_texture_encode_downsample(DOT_BakeBatch *batch, DOT_TextureEncodePSOs *psos,
     if(mip_count <= 1){
         return;
     }
-    RB_CommandBuffer cmd = batch->cmd;
+    RB_CommandList cmd = batch->cmd;
     rn_bind_pso(cmd, psos->mip_downsample);
     for(u32 mip = 1; mip < mip_count; ++mip){
         RN_MipDownsampleRoot root = {0};
@@ -421,8 +421,8 @@ dot_texture_encode_downsample(DOT_BakeBatch *batch, DOT_TextureEncodePSOs *psos,
         u32 groups_x = (root.dst_width  + RN_MIP_DOWNSAMPLE_GROUP_DIM - 1) / RN_MIP_DOWNSAMPLE_GROUP_DIM;
         u32 groups_y = (root.dst_height + RN_MIP_DOWNSAMPLE_GROUP_DIM - 1) / RN_MIP_DOWNSAMPLE_GROUP_DIM;
         RB_GpuAddress root_address = dot_bake_batch_root_push(batch, &root, sizeof(root));
-        rb_cmd_dispatch(cmd, root_address, groups_x, groups_y, 1);
-        rb_cmd_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Compute, RB_AccessBit_ShaderRead);
+        rb_cmd_list_dispatch(cmd, root_address, groups_x, groups_y, 1);
+        rb_cmd_list_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Compute, RB_AccessBit_ShaderRead);
     }
 }
 
@@ -449,7 +449,7 @@ dot_texture_encode_bc7(DOT_BakeBatch *batch, DOT_TextureEncodePSOs *psos, DOT_Te
     RB_GpuAddress candidates = dot_bake_batch_scratch_alloc(batch, candidates_size);
 
     dot_texture_encode_downsample(batch, psos, layout, kind, mip_count);
-    RB_CommandBuffer cmd = batch->cmd;
+    RB_CommandList cmd = batch->cmd;
     for(u32 p = 0; p < pass_count; ++p){
         DOT_TextureEncodeBC7Pass pass = passes[p];
         bool last = p == pass_count - 1;
@@ -470,13 +470,13 @@ dot_texture_encode_bc7(DOT_BakeBatch *batch, DOT_TextureEncodePSOs *psos, DOT_Te
                 root.num_total_blocks = layout->mip_blocks[mip];
                 root.alpha_weight     = 1.0f;
                 RB_GpuAddress root_address = dot_bake_batch_root_push(batch, &root, sizeof(root));
-                rb_cmd_dispatch(cmd, root_address, (dispatch_blocks + pass.blocks_per_group - 1) / pass.blocks_per_group, 1, 1);
+                rb_cmd_list_dispatch(cmd, root_address, (dispatch_blocks + pass.blocks_per_group - 1) / pass.blocks_per_group, 1, 1);
             }
         }
         if(last){
-            rb_cmd_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Host, RB_AccessBit_HostRead);
+            rb_cmd_list_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Host, RB_AccessBit_HostRead);
         }else{
-            rb_cmd_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Compute, RB_AccessBit_ShaderRead | RB_AccessBit_ShaderWrite);
+            rb_cmd_list_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Compute, RB_AccessBit_ShaderRead | RB_AccessBit_ShaderWrite);
         }
     }
     return(cast(u8*)layout->readback.cpu);
@@ -490,14 +490,14 @@ dot_texture_encode_rgba8(DOT_BakeBatch *batch, DOT_TextureEncodePSOs *psos, DOT_
 
     dot_texture_encode_upload(batch, layout, rgba, mip_count, out->data_size);
     dot_texture_encode_downsample(batch, psos, layout, kind, mip_count);
-    RB_CommandBuffer cmd = batch->cmd;
-    rb_cmd_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Transfer, RB_AccessBit_TransferRead);
+    RB_CommandList cmd = batch->cmd;
+    rb_cmd_list_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Transfer, RB_AccessBit_TransferRead);
     for(u32 mip = 0; mip < mip_count; ++mip){
         RB_GpuRange src = { layout->mip_pixels[mip], cast(i64)out->mip_sizes[mip] };
         RB_GpuRange dst = { layout->readback.gpu.gpu + out->mip_offsets[mip], cast(i64)out->mip_sizes[mip] };
-        rb_cmd_copy_memory(cmd, src, dst);
+        rb_cmd_list_copy_memory(cmd, src, dst);
     }
-    rb_cmd_barrier(cmd, RB_StageBit_Transfer, RB_AccessBit_TransferWrite, RB_StageBit_Host, RB_AccessBit_HostRead);
+    rb_cmd_list_barrier(cmd, RB_StageBit_Transfer, RB_AccessBit_TransferWrite, RB_StageBit_Host, RB_AccessBit_HostRead);
     return(cast(u8*)layout->readback.cpu);
 }
 
@@ -509,7 +509,7 @@ dot_texture_encode_bc5(DOT_BakeBatch *batch, DOT_TextureEncodePSOs *psos, DOT_Te
 
     dot_texture_encode_upload(batch, layout, rgba, mip_count, out->data_size);
     dot_texture_encode_downsample(batch, psos, layout, RN_MipDownsampleKind_Normal, mip_count);
-    RB_CommandBuffer cmd = batch->cmd;
+    RB_CommandList cmd = batch->cmd;
     rn_bind_pso(cmd, psos->bc5_encode);
     for(u32 mip = 0; mip < mip_count; ++mip){
         for(u32 start = 0; start < layout->mip_blocks[mip]; start += DOT_TEXTURE_ENCODE_BC5_DISPATCH_BLOCKS){
@@ -523,10 +523,10 @@ dot_texture_encode_bc5(DOT_BakeBatch *batch, DOT_TextureEncodePSOs *psos, DOT_Te
             root.start_block_id   = start;
             root.num_total_blocks = layout->mip_blocks[mip];
             RB_GpuAddress root_address = dot_bake_batch_root_push(batch, &root, sizeof(root));
-            rb_cmd_dispatch(cmd, root_address, (dispatch_blocks + DOT_TEXTURE_ENCODE_BC5_GROUP_BLOCKS - 1) / DOT_TEXTURE_ENCODE_BC5_GROUP_BLOCKS, 1, 1);
+            rb_cmd_list_dispatch(cmd, root_address, (dispatch_blocks + DOT_TEXTURE_ENCODE_BC5_GROUP_BLOCKS - 1) / DOT_TEXTURE_ENCODE_BC5_GROUP_BLOCKS, 1, 1);
         }
     }
-    rb_cmd_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Host, RB_AccessBit_HostRead);
+    rb_cmd_list_barrier(cmd, RB_StageBit_Compute, RB_AccessBit_ShaderWrite, RB_StageBit_Host, RB_AccessBit_HostRead);
     return(cast(u8*)layout->readback.cpu);
 }
 
@@ -602,8 +602,8 @@ dot_bc5_psnr(const u8 *bc5_blocks, const u8 *rgba, u32 width, u32 height)
 internal void
 dot_bake_batch_begin(DOT_BakeBatch *batch)
 {
-    rb_command_pool_reset(batch->pool);
-    batch->cmd = rb_commands_begin(batch->pool);
+    rb_cmd_allocator_reset(batch->pool);
+    batch->cmd = rb_cmd_list_begin(batch->pool);
 }
 
 internal void
@@ -612,21 +612,21 @@ dot_bake_batch_submit(DOT_ModelBakeCtx *ctx, DOT_BakeBatch *batch)
     if(!batch->texture_count){
         return;
     }
-    rb_commands_end(batch->cmd);
+    rb_cmd_list_end(batch->cmd);
     batch->completion = rn_standalone_submit(ctx->renderer, batch->cmd);
-    batch->cmd        = (RB_CommandBuffer){0};
+    batch->cmd        = (RB_CommandList){0};
     batch->submitted  = true;
 }
 
 internal void
 dot_bake_batch_flush_wait(DOT_ModelBakeCtx *ctx, DOT_BakeBatch *batch)
 {
-    rb_commands_end(batch->cmd);
+    rb_cmd_list_end(batch->cmd);
     RB_TimelinePoint completion = rn_standalone_submit(ctx->renderer, batch->cmd);
     DOT_PROFILE_BLOCK("Bake batch flush wait"){
         rb_timeline_wait(completion);
     }
-    batch->cmd = rb_commands_begin(batch->pool);
+    batch->cmd = rb_cmd_list_begin(batch->pool);
 }
 
 internal void
@@ -905,7 +905,7 @@ dot_model_importer_init(DOT_ModelImporter *importer, RN_RenderCtx *renderer)
     RB_Device device = renderer->device;
     importer->renderer = renderer;
     for EACH_INDEX(i, DOT_BAKE_BATCH_COUNT){
-        importer->batch_pools[i]    = rb_command_pool_create(device);
+        importer->batch_command_allocator[i] = rb_cmd_allocator_create(device);
         importer->batch_staging[i]  = rb_gpu_arena_create(device, RB_MemoryKind_Staging,  dot_g_bake_staging_size_b);
         importer->batch_scratch[i]  = rb_gpu_arena_create(device, RB_MemoryKind_GpuOnly,  dot_g_bake_scratch_size_b);
         importer->batch_readback[i] = rb_gpu_arena_create(device, RB_MemoryKind_Readback, dot_g_bake_readback_size_b);
@@ -919,7 +919,7 @@ internal void
 dot_model_importer_end(DOT_ModelImporter *importer)
 {
     for EACH_INDEX(i, DOT_BAKE_BATCH_COUNT){
-        rb_command_pool_destroy(importer->batch_pools[i]);
+        rb_cmd_allocator_destroy(importer->batch_command_allocator[i]);
         rb_gpu_arena_destroy(&importer->batch_staging[i]);
         rb_gpu_arena_destroy(&importer->batch_scratch[i]);
         rb_gpu_arena_destroy(&importer->batch_readback[i]);
@@ -989,7 +989,7 @@ dot_model_import(DOT_ModelImporter *importer, DOT_ModelStore *store, String8 glt
     ctx.file_cursor  = cursor;
     ctx.written_data = dot_model_file_written_data_create(s.arena, cast(u64)header.texture_count + header.mesh_count);
     for EACH_INDEX(i, DOT_BAKE_BATCH_COUNT){
-        ctx.batches[i].pool     = importer->batch_pools[i];
+        ctx.batches[i].pool     = importer->batch_command_allocator[i];
         ctx.batches[i].staging  = &importer->batch_staging[i];
         ctx.batches[i].scratch  = &importer->batch_scratch[i];
         ctx.batches[i].readback = &importer->batch_readback[i];
