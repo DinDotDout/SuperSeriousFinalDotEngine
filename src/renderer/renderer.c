@@ -18,7 +18,7 @@ DOT_BOOT_SETTING(u32,"Render", rn_g_live_render_view_max, 64);
 DOT_BOOT_SETTING(f32,"Render", rn_g_max_anisotropy, 16.0f);
 DOT_BOOT_SETTING(f32x4,"Render", rn_g_null_texture_color, {0});
 
-DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_device_kind, RB_BackendKind_Auto);
+DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_device_kind, RB_BackendKind_Default);
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_device_permanent_memory_size_b, DOT_MB(4));
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_device_transient_memory_size_b, DOT_KB(512));
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_timestamp_query_max, 64); // Per command buffer; 0 disables rb_cmd_list_write_timestamp

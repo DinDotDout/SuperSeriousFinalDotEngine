@@ -2,14 +2,8 @@
 #define RB_HANDLE_UNPACK(T, handle)  ((T)RB_HANDLE_PTR(handle))
 #define RB_HANDLE_KIND(handle)       ((RB_BackendKind)((handle).h & RB_HANDLE_TAG_MASK))
 
-#if DOT_ENABLED(RB_BACKEND_SINGLE) && DOT_ENABLED(RB_BACKEND_VK)
-#   define RB_SINGLE_DEVICE_KIND RB_BackendKind_Vk
-#elif DOT_ENABLED(RB_BACKEND_SINGLE) && DOT_ENABLED(RB_BACKEND_DX12)
-#   define RB_SINGLE_DEVICE_KIND RB_BackendKind_Dx12
-#endif
-
 global read_only RB_Procedures rb_procedures[RB_BackendKind_Count] = {
-#if !DOT_ENABLED(RB_BACKEND_SINGLE)
+#if DOT_ENABLED(RB_BACKEND_NULL)
     [RB_BackendKind_Null] = {
 #   define X(name, ret, params) .name = rb_null_##name,
         RB_ProcedureXList
@@ -86,13 +80,14 @@ rb_device_create(RB_BackendKind kind, OS_NativeWindow window, const RB_DeviceDes
 {
     Assert(window.kind < OS_WindowSystemKind_Count);
     Assert(kind == RB_BackendKind_Null || os_window_system_is_native(window.kind), "Window system {} is not native to this OS", fmt_str8(os_window_system_name(window.kind)));
-#if DOT_ENABLED(RB_BACKEND_SINGLE)
-    Assert(kind == RB_SINGLE_DEVICE_KIND, "RB_BACKEND_SINGLE build can't create a device of kind {}", fmt_int(kind));
-#endif
+    b32 is_backend_kind_static = RB_BACKEND_KIND != RB_BACKEND_KIND_AUTO;
+    if(is_backend_kind_static){
+        Assert(kind == cast(RB_BackendKind)RB_BACKEND_KIND, "Build with a static RB_BACKEND_KIND can't create a device of kind {}", fmt_int(kind));
+    }
 
     RB_Device device = {0};
     partial_switch_begin(kind){
-#if !DOT_ENABLED(RB_BACKEND_SINGLE)
+#if DOT_ENABLED(RB_BACKEND_NULL)
     case RB_BackendKind_Null: device = rb_null_device_create(window, desc); break;
 #endif
 #if DOT_ENABLED(RB_BACKEND_VK)
@@ -101,7 +96,7 @@ rb_device_create(RB_BackendKind kind, OS_NativeWindow window, const RB_DeviceDes
 #if DOT_ENABLED(RB_BACKEND_DX12)
     case RB_BackendKind_Dx12: device = rb_dx12_device_create(window, desc); break;
 #endif
-    default: FatalError("Device kind {} is not compiled in (see RB_BACKEND_*)", fmt_int(kind)); break;
+    default: FatalError("Device kind {} is not compiled in (see RB_BACKEND_KIND)", fmt_int(kind)); break;
     }partial_switch_end;
     return(device);
 }
@@ -310,6 +305,11 @@ rb_procedures_from_handle(u64 handle)
 {
     RB_BackendKind backend_kind = cast(RB_BackendKind)(handle & RB_HANDLE_TAG_MASK);
     Assert(backend_kind < RB_BackendKind_Count);
+    b32 is_backend_kind_static = RB_BACKEND_KIND != RB_BACKEND_KIND_AUTO;
+    if(is_backend_kind_static){ // (jd) This force folds the vtable into direct dispatches at high opt levels
+        Assert(backend_kind == cast(RB_BackendKind)RB_BACKEND_KIND);
+        backend_kind = cast(RB_BackendKind)RB_BACKEND_KIND;
+    }
     const RB_Procedures *procedures = &rb_procedures[backend_kind];
     return(procedures);
 }

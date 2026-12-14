@@ -4,8 +4,7 @@
 #include "base/base_include.h"
 
 // (jd) TODO: Should eventually move defining those flags to nob.c build config
-#define RB_BACKEND_VK
-#define RB_BACKEND_SINGLE
+// #define RB_BACKEND_KIND RB_BACKEND_KIND_VK
 #define RENDER_BACKEND_UTILITY_INCLUDE
 #include "render_backend/render_backend_incl.h"
 #include "shaders/shader_shared.h"

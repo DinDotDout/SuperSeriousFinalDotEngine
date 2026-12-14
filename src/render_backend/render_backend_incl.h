@@ -1,17 +1,30 @@
 #ifndef RENDER_BACKEND_INCL_H
 #define RENDER_BACKEND_INCL_H
 
-#if DOT_ENABLED(RB_BACKEND_DX12) && !DOT_ENABLED(DOT_OS_WINDOWS)
+#define RB_BACKEND_KIND_AUTO 0
+#define RB_BACKEND_KIND_VK   1
+#define RB_BACKEND_KIND_DX12 2
+
+#if !defined(RB_BACKEND_KIND)
+#   define RB_BACKEND_KIND RB_BACKEND_KIND_AUTO
+#endif
+
+#if RB_BACKEND_KIND == RB_BACKEND_KIND_DX12 && !DOT_ENABLED(DOT_OS_WINDOWS)
 #   error "DX12 backend is only available on Windows"
 #endif
 
-#if DOT_ENABLED(RB_BACKEND_SINGLE)
-#   if (DOT_ENABLED(RB_BACKEND_VK) && DOT_ENABLED(RB_BACKEND_DX12))
-#       error "RB_BACKEND_SINGLE needs exactly one backend"
+#if RB_BACKEND_KIND == RB_BACKEND_KIND_AUTO
+#   define RB_BACKEND_NULL 1
+#   define RB_BACKEND_VK   1
+#   if !DOT_ENABLED(DOT_OS_WINDOWS)
+// #       define RB_BACKEND_DX12 1
 #   endif
-#   if (!DOT_ENABLED(RB_BACKEND_VK) && !DOT_ENABLED(RB_BACKEND_DX12))
-#       error "RB_BACKEND_SINGLE has no backend, define at least 1"
-#   endif
+#elif RB_BACKEND_KIND == RB_BACKEND_KIND_VK
+#   define RB_BACKEND_VK   1
+#elif RB_BACKEND_KIND == RB_BACKEND_KIND_DX12
+#   define RB_BACKEND_DX12 1
+#else
+#   error "Unknown RB_BACKEND_KIND"
 #endif
 
 #include "base/base_include.h"
@@ -19,7 +32,7 @@
 // .h
 #include "render_backend.h"
 
-#if !DOT_ENABLED(RB_BACKEND_SINGLE)
+#if DOT_ENABLED(RB_BACKEND_NULL)
 #   include "render_backend_null.h"
 #endif
 

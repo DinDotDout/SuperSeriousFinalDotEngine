@@ -617,10 +617,12 @@ typedef enum RB_BackendKind
     RB_BackendKind_Vk,
     RB_BackendKind_Dx12,
     RB_BackendKind_Count,
-    RB_BackendKind_Auto = RB_BackendKind_Vk,
+    RB_BackendKind_Default = RB_BackendKind_Vk,
 }RB_BackendKind;
 
 StaticAssert(RB_BackendKind_Count <= (1 << RB_HANDLE_TAG_BITS), "Every RB_BackendKind has to fit in a handle's tag bits");
+StaticAssert(RB_BACKEND_KIND_VK   == RB_BackendKind_Vk,   "RB_BACKEND_KIND_VK must match RB_BackendKind_Vk");
+StaticAssert(RB_BACKEND_KIND_DX12 == RB_BackendKind_Dx12, "RB_BACKEND_KIND_DX12 must match RB_BackendKind_Dx12");
 
 // (jd) VK only fallback for devices that cannot use descriptor heap. Renderdoc cannot deal with
 // descriptor heap either so we use this to debug on linux
