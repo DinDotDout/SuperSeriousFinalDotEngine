@@ -23,7 +23,8 @@ DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_device_permanent_memory_size_b, DOT_MB
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_device_transient_memory_size_b, DOT_KB(512));
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_timestamp_query_max, 64); // Per command buffer; 0 disables rb_cmd_list_write_timestamp
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_frame_overlap, 3);
-DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_swapchain_format, RB_FormatKind_Rgba8_Srgb);
+DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_swapchain_format, RB_FormatKind_Bgra8_Srgb);
+DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_swapchain_color_space, RB_ColorSpaceKind_Srgb);
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_depth_stencil_format, RB_FormatKind_D32_Float);
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_output_color_format, RB_FormatKind_Rg11b10_Float);
 DOT_SETTING(u32,"RenderDevice", rn_g_present_mode, RB_PresentModeKind_Mailbox);
@@ -104,6 +105,7 @@ rn_create(OS_NativeWindow native_window)
         .timestamp_query_max   = rn_g_timestamp_query_max,
         .frame_overlap         = rn_g_frame_overlap,
         .swapchain_format      = cast(RB_FormatKind) rn_g_swapchain_format,
+        .swapchain_color_space = cast(RB_ColorSpaceKind) rn_g_swapchain_color_space,
         .depth_format          = cast(RB_FormatKind) rn_g_depth_stencil_format,
         .output_color_format   = cast(RB_FormatKind) rn_g_output_color_format,
         .present_mode          = cast(RB_PresentModeKind) rn_g_present_mode,

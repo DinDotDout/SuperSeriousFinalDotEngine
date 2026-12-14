@@ -9,24 +9,46 @@
 #   define RB_VK_DEBUG_UTILS_ENABLE 0
 #endif
 
+typedef enum RB_VK_InstanceExtensionKind
+{
+    RB_VK_InstanceExtensionKind_GetSurfaceCapabilities2,
+    RB_VK_InstanceExtensionKind_Surface,
+    RB_VK_InstanceExtensionKind_SurfaceMaintenance1,
+    RB_VK_InstanceExtensionKind_DebugUtils,
+    RB_VK_InstanceExtensionKind_SwapchainColorSpace,
+    RB_VK_InstanceExtensionKind_Count,
+}RB_VK_InstanceExtensionKind;
+
+typedef struct RB_VK_InstanceExtension
+{
+    String8 name; // empty = not requested in this build
+    b8 optional;
+}RB_VK_InstanceExtension;
+
+typedef struct RB_VK_InstanceExtensionSupport
+{
+    b8 is_enabled[RB_VK_InstanceExtensionKind_Count];
+    b8 has_all_required; // optional ones may still be missing
+}RB_VK_InstanceExtensionSupport;
+
 typedef enum RB_VK_DeviceFeatureKind
-{ 
-    RB_VK_DeviceFeature_Vulkan12,
-    RB_VK_DeviceFeature_Vulkan13,
-    RB_VK_DeviceFeature_Vulkan14,
-    RB_VK_DeviceFeature_Swapchain,
-    RB_VK_DeviceFeature_SwapchainMaintenance1,
-    RB_VK_DeviceFeature_DeviceAddressCommands,
-    RB_VK_DeviceFeature_DescriptorHeap,
-    RB_VK_DeviceFeature_ShaderUntypedPointers,
-    RB_VK_DeviceFeature_MutableDescriptorType,
-    RB_VK_DeviceFeature_ShaderDrawParameters,
-    RB_VK_DeviceFeature_ExtendedDynamicState,
-    RB_VK_DeviceFeature_MeshShader,
-    RB_VK_DeviceFeature_UnifiedImageLayouts,
-    RB_VK_DeviceFeature_MemoryBudget,
-    RB_VK_DeviceFeature_CalibratedTimestamps,
-    RB_VK_DeviceFeature_COUNT,
+{
+    RB_VK_DeviceFeatureKind_Vulkan12,
+    RB_VK_DeviceFeatureKind_Vulkan13,
+    RB_VK_DeviceFeatureKind_Vulkan14,
+    RB_VK_DeviceFeatureKind_Swapchain,
+    RB_VK_DeviceFeatureKind_SwapchainMaintenance1,
+    RB_VK_DeviceFeatureKind_DeviceAddressCommands,
+    RB_VK_DeviceFeatureKind_DescriptorHeap,
+    RB_VK_DeviceFeatureKind_ShaderUntypedPointers,
+    RB_VK_DeviceFeatureKind_MutableDescriptorType,
+    RB_VK_DeviceFeatureKind_ShaderDrawParameters,
+    RB_VK_DeviceFeatureKind_ExtendedDynamicState,
+    RB_VK_DeviceFeatureKind_MeshShader,
+    RB_VK_DeviceFeatureKind_UnifiedImageLayouts,
+    RB_VK_DeviceFeatureKind_MemoryBudget,
+    RB_VK_DeviceFeatureKind_CalibratedTimestamps,
+    RB_VK_DeviceFeatureKind_Count,
 }RB_VK_DeviceFeatureKind;
 
 typedef struct RB_VK_DeviceFeature
@@ -36,12 +58,17 @@ typedef struct RB_VK_DeviceFeature
     b8 optional;
 }RB_VK_DeviceFeature;
 
+typedef struct RB_VK_DeviceFeatureSupport
+{
+    b8 is_enabled[RB_VK_DeviceFeatureKind_Count];
+    b8 has_all_required; // optional ones may still be missing
+}RB_VK_DeviceFeatureSupport;
+
 typedef struct RB_VK_VulkanConfig
 {
     struct
     {
-        u32 extension_count;
-        String8 *extensions;
+        RB_VK_InstanceExtension extensions[RB_VK_InstanceExtensionKind_Count];
         String8 application_name;
         u32 application_version;
         String8 engine_name;
@@ -52,21 +79,14 @@ typedef struct RB_VK_VulkanConfig
     struct
     {
         VkPhysicalDeviceFeatures core_features;
-        RB_VK_DeviceFeature features[RB_VK_DeviceFeature_COUNT];
+        RB_VK_DeviceFeature features[RB_VK_DeviceFeatureKind_Count];
     }device;
 
     u32 validation_layer_count;
     String8 *validation_layers;
 }RB_VK_VulkanConfig;
 
-typedef Slice(VkCommandBufferSubmitInfo) RB_VK_CommandListSubmitInfos;
-
-// typedef struct RB_VK_CommandListSubmitInfos
-// {
-//     i64                        submit_infos_count;
-//     VkCommandBufferSubmitInfo *submit_infos;
-// }RB_VK_CommandListSubmitInfos;
-
+typedef Slice(VkCommandBufferSubmitInfo)RB_VK_CommandListSubmitInfos;
 
 ////////////////////////////////////////////////////////////////
 /// RB_VK_MEMORY
@@ -120,15 +140,6 @@ global read_only VkMutableDescriptorTypeListEXT rb_vk_g_texture_descriptor_type_
     .pDescriptorTypes    = rb_vk_g_texture_descriptor_types,
 };
 
-global read_only String8 rb_vk_g_instance_extensions[] = {
-    str8_lit(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME),
-    str8_lit(VK_KHR_SURFACE_EXTENSION_NAME),
-    str8_lit(VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME),
-#if RB_VK_DEBUG_UTILS_ENABLE
-    str8_lit(VK_EXT_DEBUG_UTILS_EXTENSION_NAME),
-#endif
-};
-
 global read_only String8 rb_vk_g_validation_layers[] = {
     str8_lit("VK_LAYER_KHRONOS_validation"),
 };
@@ -141,8 +152,15 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
         .engine_version      = VK_MAKE_VERSION(1,0,0),
         .api_version         = VK_API_VERSION_1_4,
 
-        .extension_count     = ArrayCount(rb_vk_g_instance_extensions),
-        .extensions          = rb_vk_g_instance_extensions,
+        .extensions = {
+            [RB_VK_InstanceExtensionKind_GetSurfaceCapabilities2] = { .name = str8_lit(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) },
+            [RB_VK_InstanceExtensionKind_Surface]                 = { .name = str8_lit(VK_KHR_SURFACE_EXTENSION_NAME) },
+            [RB_VK_InstanceExtensionKind_SurfaceMaintenance1]     = { .name = str8_lit(VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME) },
+#if RB_VK_DEBUG_UTILS_ENABLE
+            [RB_VK_InstanceExtensionKind_DebugUtils]              = { .name = str8_lit(VK_EXT_DEBUG_UTILS_EXTENSION_NAME) },
+#endif
+            [RB_VK_InstanceExtensionKind_SwapchainColorSpace]     = { .name = str8_lit(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME), .optional = true },
+        },
     },
     .validation_layer_count = DOT_ENABLED(RB_VK_VALIDATION_LAYERS_ENABLE) ? ArrayCount(rb_vk_g_validation_layers) : 0,
     .validation_layers      = rb_vk_g_validation_layers,
@@ -151,7 +169,7 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
             .shaderInt64 = VK_TRUE,
         },
         .features = {
-            [RB_VK_DeviceFeature_Vulkan12] = {
+            [RB_VK_DeviceFeatureKind_Vulkan12] = {
                 .features = &(VkPhysicalDeviceVulkan12Features){
                     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
                     .bufferDeviceAddress = VK_TRUE,
@@ -171,7 +189,7 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
                     .scalarBlockLayout = VK_TRUE,
                 },
             },
-            [RB_VK_DeviceFeature_Vulkan13] = {
+            [RB_VK_DeviceFeatureKind_Vulkan13] = {
                 .features = &(VkPhysicalDeviceVulkan13Features){
                     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
                     .synchronization2        = VK_TRUE,
@@ -179,23 +197,23 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
                     .shaderIntegerDotProduct = VK_TRUE,
                 },
             },
-            [RB_VK_DeviceFeature_Vulkan14] = {
+            [RB_VK_DeviceFeatureKind_Vulkan14] = {
                 .features = &(VkPhysicalDeviceVulkan14Features){
                     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES,
                     .maintenance5 = VK_TRUE,
                 },
             },
-            [RB_VK_DeviceFeature_Swapchain] = {
+            [RB_VK_DeviceFeatureKind_Swapchain] = {
                 .extension = str8_lit(VK_KHR_SWAPCHAIN_EXTENSION_NAME),
             },
-            [RB_VK_DeviceFeature_SwapchainMaintenance1] = {
+            [RB_VK_DeviceFeatureKind_SwapchainMaintenance1] = {
                 .extension = str8_lit(VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME),
                 .features = &(VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR){
                     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR,
                     .swapchainMaintenance1 = VK_TRUE,
                 },
             },
-            [RB_VK_DeviceFeature_DeviceAddressCommands] = {
+            [RB_VK_DeviceFeatureKind_DeviceAddressCommands] = {
                 .extension = str8_lit(VK_KHR_DEVICE_ADDRESS_COMMANDS_EXTENSION_NAME),
                 .optional = true,
                 .features = &(VkPhysicalDeviceDeviceAddressCommandsFeaturesKHR){
@@ -203,7 +221,7 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
                     .deviceAddressCommands = VK_TRUE,
                 },
             },
-            [RB_VK_DeviceFeature_DescriptorHeap] = {
+            [RB_VK_DeviceFeatureKind_DescriptorHeap] = {
                 .extension = str8_lit(VK_EXT_DESCRIPTOR_HEAP_EXTENSION_NAME),
                 .optional = true,
                 .features = &(VkPhysicalDeviceDescriptorHeapFeaturesEXT){
@@ -211,7 +229,7 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
                     .descriptorHeap = VK_TRUE,
                 },
             },
-            [RB_VK_DeviceFeature_ShaderUntypedPointers] = {
+            [RB_VK_DeviceFeatureKind_ShaderUntypedPointers] = {
                 .extension = str8_lit(VK_KHR_SHADER_UNTYPED_POINTERS_EXTENSION_NAME),
                 .optional = true,
                 .features = &(VkPhysicalDeviceShaderUntypedPointersFeaturesKHR){
@@ -219,7 +237,7 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
                     .shaderUntypedPointers = VK_TRUE,
                 },
             },
-            [RB_VK_DeviceFeature_MutableDescriptorType] = {
+            [RB_VK_DeviceFeatureKind_MutableDescriptorType] = {
                 .extension = str8_lit(VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME),
                 .optional = true,
                 .features = &(VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT){
@@ -227,17 +245,17 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
                     .mutableDescriptorType = VK_TRUE,
                 },
             },
-            [RB_VK_DeviceFeature_ShaderDrawParameters] = {
+            [RB_VK_DeviceFeatureKind_ShaderDrawParameters] = {
                 .extension = str8_lit(VK_KHR_SHADER_DRAW_PARAMETERS_EXTENSION_NAME),
             },
-            [RB_VK_DeviceFeature_ExtendedDynamicState] = {
+            [RB_VK_DeviceFeatureKind_ExtendedDynamicState] = {
                 .extension = str8_lit(VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME),
                 .features = &(VkPhysicalDeviceExtendedDynamicStateFeaturesEXT){
                     .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT,
                     .extendedDynamicState = VK_TRUE,
                 },
             },
-            [RB_VK_DeviceFeature_MeshShader] = {
+            [RB_VK_DeviceFeatureKind_MeshShader] = {
                 .extension = str8_lit(VK_EXT_MESH_SHADER_EXTENSION_NAME),
                 .optional = true,
                 .features = &(VkPhysicalDeviceMeshShaderFeaturesEXT){
@@ -246,7 +264,7 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
                     .meshShader = VK_TRUE,
                 },
             },
-            [RB_VK_DeviceFeature_UnifiedImageLayouts] = {
+            [RB_VK_DeviceFeatureKind_UnifiedImageLayouts] = {
                 .extension = str8_lit(VK_KHR_UNIFIED_IMAGE_LAYOUTS_EXTENSION_NAME),
                 .optional = true,
                 .features = &(VkPhysicalDeviceUnifiedImageLayoutsFeaturesKHR){
@@ -254,11 +272,11 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
                     .unifiedImageLayouts = VK_TRUE,
                 },
             },
-            [RB_VK_DeviceFeature_MemoryBudget] = {
+            [RB_VK_DeviceFeatureKind_MemoryBudget] = {
                 .extension = str8_lit(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME),
                 .optional = true,
             },
-            [RB_VK_DeviceFeature_CalibratedTimestamps] = {
+            [RB_VK_DeviceFeatureKind_CalibratedTimestamps] = {
                 .extension = str8_lit(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME),
                 .optional = true,
             },
@@ -382,66 +400,63 @@ rb_vk_all_layers(RB_VK_Procedures *vk, const RB_VK_VulkanConfig *vk_config)
     return all_found;
 }
 
-internal b32
-rb_vk_instance_all_required_extensions(RB_VK_Procedures *vk, const RB_VK_VulkanConfig* vk_config)
+internal RB_VK_InstanceExtensionSupport
+rb_vk_instance_all_required_extensions(RB_VK_Procedures *vk, const RB_VK_VulkanConfig *vk_config)
 {
+    RB_VK_InstanceExtensionSupport support = { .has_all_required = true };
     Scratch s = scratch_begin(0,0);
     u32 extension_count;
     vk->vkEnumerateInstanceExtensionProperties(NULL, &extension_count, NULL);
     VkExtensionProperties *available_extensions = push_array(s.arena, VkExtensionProperties, extension_count);
     vk->vkEnumerateInstanceExtensionProperties(NULL, &extension_count, available_extensions);
 
-    b32 all_found = true;
-    for(u64 i = 0; i < vk_config->instance.extension_count; ++i){
+    for(u64 i = 0; i < RB_VK_InstanceExtensionKind_Count; ++i){
+        const RB_VK_InstanceExtension *extension = &vk_config->instance.extensions[i];
+        b32 is_requested = extension->name.size > 0;
         b32 found = false;
-        const String8 instance_extension_name = vk_config->instance.extensions[i];
-        for(u64 j = 0; j < extension_count; ++j){
-            char* name = available_extensions[j].extensionName;
-            if(str8_equal(instance_extension_name, str8_from_cstring(name))){
-                log_info("Found instance extension \"{}\"", fmt_str8(instance_extension_name));
-                found = true;
-                break;
-            }
+        for(u64 j = 0; is_requested && !found && j < extension_count; ++j){
+            found = str8_equal(extension->name, str8_from_cstring(available_extensions[j].extensionName));
         }
-        if(!found){ // Might aswell list all missing dev extensions
-            all_found = false;
-            log_warning("Requested instance extension \"{}\" not found", fmt_str8(instance_extension_name));
+        support.is_enabled[i] = cast(b8) found;
+        if(found){
+            log_info("Found instance extension \"{}\"", fmt_str8(extension->name));
+        }else if(is_requested && extension->optional){
+            log_info("Optional instance extension \"{}\" not found", fmt_str8(extension->name));
+        }else if(is_requested){
+            support.has_all_required = false;
+            log_warning("Required instance extension \"{}\" not found", fmt_str8(extension->name));
         }
     }
     scratch_end(s);
-    return all_found;
+    return(support);
 }
 
-internal b32
-rb_vk_physical_device_all_required_extensions(
-    RB_VK_Procedures *vk,
-    const RB_VK_VulkanConfig *vk_config,
-    VkPhysicalDevice device,
-    b8 *feature_enabled)
+internal RB_VK_DeviceFeatureSupport
+rb_vk_physical_device_all_required_extensions(RB_VK_Procedures *vk, const RB_VK_VulkanConfig *vk_config, VkPhysicalDevice device)
 {
+    RB_VK_DeviceFeatureSupport support = { .has_all_required = true };
     Scratch s = scratch_begin(0,0);
     u32 extension_count;
     vk->vkEnumerateDeviceExtensionProperties(device, NULL, &extension_count, NULL);
     VkExtensionProperties *available_extensions = push_array(s.arena, VkExtensionProperties, extension_count);
     vk->vkEnumerateDeviceExtensionProperties(device, NULL, &extension_count, available_extensions);
 
-    b32 all_found = true;
-    for(u64 i = 0; i < RB_VK_DeviceFeature_COUNT; ++i){
+    for(u64 i = 0; i < RB_VK_DeviceFeatureKind_Count; ++i){
         const RB_VK_DeviceFeature *feature = &vk_config->device.features[i];
         b32 found = feature->extension.size == 0;
         for(u64 j = 0; !found && j < extension_count; ++j){
             found = str8_equal(feature->extension, str8_from_cstring(available_extensions[j].extensionName));
         }
-        feature_enabled[i] = cast(b8) found;
+        support.is_enabled[i] = cast(b8) found;
         if(!found && feature->optional){
             log_info("    Optional extension {} not found", fmt_str8(feature->extension));
         }else if(!found){
-            all_found = false;
+            support.has_all_required = false;
             log_info("    Required extension {} not found", fmt_str8(feature->extension));
         }
     }
     scratch_end(s);
-    return all_found;
+    return(support);
 }
 
 internal b32
@@ -500,14 +515,13 @@ rb_vk_physical_device_swapchain_support(
             surface_extent.height = DOT_CLAMP(cast(u32)details->requested_extent.y, surface_capabilities.minImageExtent.height, surface_capabilities.maxImageExtent.height);
         }
 
-        VkColorSpaceKHR  preferred_colorspace   = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
         VkSurfaceFormat2KHR desired_format      = swapchain_support_details.surface_formats[0]; // Keep this one if none found
         VkSurfaceFormat2KHR *surface_formats    = swapchain_support_details.surface_formats;
 
         for(u32 i = 0; i < swapchain_support_details.format_count; ++i){
             VkSurfaceFormat2KHR desiredVk_format = surface_formats[i];
             if (desiredVk_format.surfaceFormat.format == details->preferred_format &&
-                desiredVk_format.surfaceFormat.colorSpace == preferred_colorspace){
+                desiredVk_format.surfaceFormat.colorSpace == details->preferred_color_space){
                 desired_format = desiredVk_format;
                 break;
             }
@@ -562,13 +576,13 @@ rb_vk_pick_best_device(RB_VK_BackendCtx *backend, const RB_VK_VulkanConfig *vk_c
         vk->vkGetPhysicalDeviceProperties(dev, &device_properties);
         log_info("Checking device {}/{} \"{}\"", fmt_uint(i + 1), fmt_uint(device_count), fmt_cstr(device_properties.deviceName));
         // We to first ensure we have what we want before even rating the device
-        b8 feature_enabled[RB_VK_DeviceFeature_COUNT];
-        if(!rb_vk_physical_device_all_required_extensions(vk, vk_config, dev, feature_enabled)){
+        RB_VK_DeviceFeatureSupport feature_support = rb_vk_physical_device_all_required_extensions(vk, vk_config, dev);
+        if(!feature_support.has_all_required){
             log_info("  Skipping device \"{}\": missing required extensions", fmt_cstr(device_properties.deviceName));
             continue;
         }
-        b32 has_descriptor_heap      = feature_enabled[RB_VK_DeviceFeature_DescriptorHeap] && feature_enabled[RB_VK_DeviceFeature_ShaderUntypedPointers];
-        b32 has_mutable_descriptors  = feature_enabled[RB_VK_DeviceFeature_MutableDescriptorType];
+        b32 has_descriptor_heap      = feature_support.is_enabled[RB_VK_DeviceFeatureKind_DescriptorHeap] && feature_support.is_enabled[RB_VK_DeviceFeatureKind_ShaderUntypedPointers];
+        b32 has_mutable_descriptors  = feature_support.is_enabled[RB_VK_DeviceFeatureKind_MutableDescriptorType];
         b32 has_bindless_path        = has_descriptor_heap || has_mutable_descriptors;
         if(!has_bindless_path){
             log_info("  Skipping device \"{}\": needs descriptor heaps or mutable descriptor types for bindless", fmt_cstr(device_properties.deviceName));
@@ -817,6 +831,26 @@ rb_vk_present_mode_from_present_mode_kind(RB_PresentModeKind present_mode)
                   "VK_PRESENT_MODE_FIFO_KHR", fmt_uint(present_mode));
         return VK_PRESENT_MODE_FIFO_KHR;
     }
+}
+
+internal VkColorSpaceKHR
+rb_vk_color_space_from_color_space_kind(RB_ColorSpaceKind color_space)
+{
+    VkColorSpaceKHR result = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+    if(color_space == RB_ColorSpaceKind_ExtendedSrgbLinear){
+        result = VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT;
+    }
+    return(result);
+}
+
+internal RB_ColorSpaceKind
+rb_vk_color_space_kind_from_color_space(VkColorSpaceKHR color_space)
+{
+    RB_ColorSpaceKind result = RB_ColorSpaceKind_Srgb;
+    if(color_space == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT){
+        result = RB_ColorSpaceKind_ExtendedSrgbLinear;
+    }
+    return(result);
 }
 
 internal VkImageType
@@ -1944,6 +1978,107 @@ rb_vk_swapchain_images_destroy(RB_VK_BackendCtx *backend)
 }
 
 internal void
+rb_vk_retired_swapchains_collect(RB_VK_BackendCtx *backend)
+{
+    VkDevice device = backend->device.vk_device;
+    RB_VK_Procedures *vk = &backend->procedures;
+
+    for(u32 i = 0; i < backend->present_context_count; ++i){
+        RB_VK_PresentContext *context = &backend->present_contexts[i];
+        if(context->is_present_pending){
+            VkResult present_fence_status = vk->vkGetFenceStatus(device, context->present_fence);
+            b32 present_done = present_fence_status != VK_NOT_READY;
+            if(present_done){
+                RB_VK_CHECK(present_fence_status);
+                context->is_present_pending  = false;
+                context->presented_swapchain = VK_NULL_HANDLE;
+            }
+        }
+    }
+
+    u64 completed_retirement_value = 0;
+    RB_VK_CHECK(vk->vkGetSemaphoreCounterValue(device, backend->presentation_retirement_semaphore, &completed_retirement_value));
+
+    for(u32 i = 0; i < RB_VK_SWAPCHAIN_IMAGE_MAX; ++i){
+        RB_VK_RetiredSwapchain *retired = &backend->retired_swapchains[i];
+        if(retired->swapchain == VK_NULL_HANDLE){
+            continue;
+        }
+        if(!retired->are_presents_finished){
+            b32 has_pending_present = false;
+            for(u32 c = 0; c < backend->present_context_count; ++c){
+                RB_VK_PresentContext *context = &backend->present_contexts[c];
+                has_pending_present |= context->is_present_pending && context->presented_swapchain == retired->swapchain;
+            }
+            if(!has_pending_present){
+                retired->are_presents_finished = true;
+                retired->retirement_value      = backend->presentation_retirement_value;
+            }
+        }
+
+        b32 is_destroyable = retired->are_presents_finished && completed_retirement_value >= retired->retirement_value;
+        if(is_destroyable){
+            for(u32 v = 0; v < retired->image_view_count; ++v){
+                vk->vkDestroyImageView(device, retired->image_views[v], NULL);
+            }
+            vk->vkDestroySwapchainKHR(device, retired->swapchain, NULL);
+            MEMORY_ZERO_STRUCT(retired);
+        }
+    }
+}
+
+internal void
+rb_vk_present_contexts_wait(RB_VK_BackendCtx *backend)
+{
+    VkDevice device = backend->device.vk_device;
+    RB_VK_Procedures *vk = &backend->procedures;
+    for(u32 i = 0; i < backend->present_context_count; ++i){
+        RB_VK_PresentContext *context = &backend->present_contexts[i];
+        if(context->is_present_pending){
+            RB_VK_CHECK(vk->vkWaitForFences(device, 1, &context->present_fence, VK_TRUE, U64_MAX));
+        }
+    }
+    VkSemaphoreWaitInfo wait_info = {
+        .sType          = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
+        .semaphoreCount = 1,
+        .pSemaphores    = &backend->presentation_retirement_semaphore,
+        .pValues        = &backend->presentation_retirement_value,
+    };
+    RB_VK_CHECK(vk->vkWaitSemaphores(device, &wait_info, U64_MAX));
+    rb_vk_retired_swapchains_collect(backend);
+}
+
+internal RB_VK_RetiredSwapchain *
+rb_vk_retired_swapchain_free_slot(RB_VK_BackendCtx *backend)
+{
+    RB_VK_RetiredSwapchain *free_slot = NULL;
+    for(u32 i = 0; i < RB_VK_SWAPCHAIN_IMAGE_MAX && !free_slot; ++i){
+        if(backend->retired_swapchains[i].swapchain == VK_NULL_HANDLE){
+            free_slot = &backend->retired_swapchains[i];
+        }
+    }
+    return(free_slot);
+}
+
+internal void
+rb_vk_swapchain_retire(RB_VK_BackendCtx *backend, VkSwapchainKHR old_swapchain)
+{
+    RB_VK_Swapchain *swapchain = &backend->swapchain;
+    RB_VK_RetiredSwapchain *retired = rb_vk_retired_swapchain_free_slot(backend);
+    if(!retired){
+        rb_vk_present_contexts_wait(backend);
+        retired = rb_vk_retired_swapchain_free_slot(backend);
+    }
+    Assert(retired, "No retired swapchain slot free after waiting for every retirement");
+
+    retired->swapchain = old_swapchain;
+    for(u32 i = 0; i < swapchain->swapchain_image_count; ++i){
+        retired->image_views[retired->image_view_count++] = swapchain->swapchain_images[i].vk_image_view;
+    }
+    rb_vk_retired_swapchains_collect(backend);
+}
+
+internal void
 rb_vk_swapchain_create(RB_VK_BackendCtx *backend)
 {
     Scratch s = scratch_begin(0,0);
@@ -1953,7 +2088,8 @@ rb_vk_swapchain_create(RB_VK_BackendCtx *backend)
     VkSwapchainKHR old_swapchain = swapchain->swapchain;
 
     RB_VK_SwapchainDetails details = {
-        .preferred_format = rb_vk_format_from_format_kind(backend->desc.swapchain_format),
+        .preferred_format       = swapchain->image_format,
+        .preferred_color_space  = swapchain->color_space,
         .preferred_present_mode = rb_vk_present_mode_from_present_mode_kind(backend->desc.present_mode),
         .requested_extent = backend->swapchain_extent_requested,
     };
@@ -1990,14 +2126,14 @@ rb_vk_swapchain_create(RB_VK_BackendCtx *backend)
         RB_VK_CHECK(vk->vkCreateSwapchainKHR(device, &swapchain_create_info, NULL, &swapchain->swapchain));
 
         if(old_swapchain != VK_NULL_HANDLE){
-            rb_vk_swapchain_images_destroy(backend);
-            vk->vkDestroySwapchainKHR(device, old_swapchain, NULL);
+            rb_vk_swapchain_retire(backend, old_swapchain);
             arena_reset(backend->swapchain_arena);
         }
 
         //  --- Create Image Datas ---
         // (jd) NOTE: Since vk expects a VkImage array we need to s alloc this and copy it over
         vk->vkGetSwapchainImagesKHR(device, swapchain->swapchain, &swapchain->swapchain_image_count, NULL);
+        Assert(swapchain->swapchain_image_count <= RB_VK_SWAPCHAIN_IMAGE_MAX, "Swapchain has {} images, more than RB_VK_SWAPCHAIN_IMAGE_MAX ({})", fmt_uint(swapchain->swapchain_image_count), fmt_uint(RB_VK_SWAPCHAIN_IMAGE_MAX));
         VkImage *vk_swapchain_images    = push_array(s.arena, VkImage, swapchain->swapchain_image_count);
         swapchain->swapchain_images     = push_array(backend->swapchain_arena, RB_VK_SwapchainImage, swapchain->swapchain_image_count);
         swapchain->render_views         = push_array(backend->swapchain_arena, RB_VK_RenderView, swapchain->swapchain_image_count);
@@ -2042,18 +2178,8 @@ rb_vk_swapchain_create(RB_VK_BackendCtx *backend)
 }
 
 internal void
-rb_vk_present_contexts_wait(RB_VK_BackendCtx *backend)
-{
-    RB_VK_Procedures *vk = &backend->procedures;
-    for(u32 i = 0; i < backend->present_context_count; ++i){
-        RB_VK_CHECK(vk->vkWaitForFences(backend->device.vk_device, 1, &backend->present_contexts[i].present_fence, VK_TRUE, U64_MAX));
-    }
-}
-
-internal void
 rb_vk_swapchain_recreate(RB_VK_BackendCtx *backend)
 {
-    rb_vk_present_contexts_wait(backend);
     rb_vk_swapchain_create(backend);
     backend->swapchain.recreate_required = false;
 }
@@ -2232,14 +2358,24 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
         validation_layer_count = 0;
     }
 
-    if(!rb_vk_instance_all_required_extensions(vk, &rb_vk_g_config)){
+    RB_VK_InstanceExtensionSupport instance_extension_support = rb_vk_instance_all_required_extensions(vk, &rb_vk_g_config);
+    if(!instance_extension_support.has_all_required){
         FatalError("Could not find all requested instance extensions");
     }
 
+    u32 instance_extension_count = 0;
+    const char **instance_extensions = push_array(s.arena, const char*, RB_VK_InstanceExtensionKind_Count + 1);
+    for(u32 i = 0; i < RB_VK_InstanceExtensionKind_Count; ++i){
+        if(instance_extension_support.is_enabled[i]){
+            instance_extensions[instance_extension_count++] = rb_vk_g_config.instance.extensions[i].name.cstr;
+        }
+    }
+    instance_extensions[instance_extension_count++] = rb_vk_surface_extension_name(window.kind);
+
     VkDebugUtilsMessengerCreateInfoEXT debug_utils_info = {0};
-    VkDebugUtilsMessengerCreateInfoEXT *debug_utils_info_ptr = NULL;
     if(DOT_ENABLED(RB_VK_DEBUG_UTILS_ENABLE)){
-        debug_utils_info =(VkDebugUtilsMessengerCreateInfoEXT){
+        debug_utils_info = (VkDebugUtilsMessengerCreateInfoEXT)
+        {
             .sType           = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT,
 
             .messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT
@@ -2252,14 +2388,7 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
             .pfnUserCallback = rb_vk_debug_callback,
             .pUserData       = backend,
         };
-        debug_utils_info_ptr = &debug_utils_info;
     }
-    u32 instance_extension_count = rb_vk_g_config.instance.extension_count;
-    const char **instance_extensions = push_array(s.arena, const char*, instance_extension_count + 1);
-    for(u32 i = 0; i < instance_extension_count; ++i){
-        instance_extensions[i] = rb_vk_g_config.instance.extensions[i].cstr;
-    }
-    instance_extensions[instance_extension_count++] = rb_vk_surface_extension_name(window.kind);
     RB_VK_CHECK(vk->vkCreateInstance(
         &(VkInstanceCreateInfo)
         {
@@ -2282,15 +2411,15 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
                 .engineVersion      = rb_vk_g_config.instance.engine_version,
                 .apiVersion         = rb_vk_g_config.instance.api_version,
             },
-            .pNext = debug_utils_info_ptr,
+            .pNext = &debug_utils_info,
         },
         NULL, &backend->instance));
 
     rb_vk_procedures_load_instance(vk, backend->instance);
 
-    if(debug_utils_info_ptr){
+    if(DOT_ENABLED(RB_VK_DEBUG_UTILS_ENABLE)){
         if(vk->vkCreateDebugUtilsMessengerEXT){
-            RB_VK_CHECK(vk->vkCreateDebugUtilsMessengerEXT(backend->instance, debug_utils_info_ptr, NULL, &backend->debug_messenger));
+            RB_VK_CHECK(vk->vkCreateDebugUtilsMessengerEXT(backend->instance, &debug_utils_info, NULL, &backend->debug_messenger));
         }
     }
 
@@ -2300,6 +2429,7 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
     {
         RB_VK_Device *device = &backend->device;
         *device = rb_vk_pick_best_device(backend, &rb_vk_g_config);
+        device->has_swapchain_color_space = instance_extension_support.is_enabled[RB_VK_InstanceExtensionKind_SwapchainColorSpace];
         device->device_properties = push_struct(backend_arena, VkPhysicalDeviceProperties);
 
         vk->vkGetPhysicalDeviceProperties(device->vk_gpu, device->device_properties);
@@ -2329,15 +2459,14 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
             };
         }
 
-        b8 feature_enabled[RB_VK_DeviceFeature_COUNT];
-        rb_vk_physical_device_all_required_extensions(vk, &rb_vk_g_config, device->vk_gpu, feature_enabled);
+        RB_VK_DeviceFeatureSupport feature_support = rb_vk_physical_device_all_required_extensions(vk, &rb_vk_g_config, device->vk_gpu);
 
         u32 extension_count = 0;
-        const char *extensions[RB_VK_DeviceFeature_COUNT];
+        const char *extensions[RB_VK_DeviceFeatureKind_Count];
         VkBaseOutStructure *features = NULL;
-        for(u32 i = 0; i < RB_VK_DeviceFeature_COUNT; ++i){
+        for(u32 i = 0; i < RB_VK_DeviceFeatureKind_Count; ++i){
             const RB_VK_DeviceFeature *feature = &rb_vk_g_config.device.features[i];
-            if(!feature_enabled[i]){
+            if(!feature_support.is_enabled[i]){
                 continue;
             }
             if(feature->extension.size){
@@ -2349,13 +2478,13 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
                 features = next;
             }
         }
-        device->has_mesh_shaders  = feature_enabled[RB_VK_DeviceFeature_MeshShader];
-        device->has_memory_budget = feature_enabled[RB_VK_DeviceFeature_MemoryBudget];
-        device->has_device_address_commands = feature_enabled[RB_VK_DeviceFeature_DeviceAddressCommands];
+        device->has_mesh_shaders  = feature_support.is_enabled[RB_VK_DeviceFeatureKind_MeshShader];
+        device->has_memory_budget = feature_support.is_enabled[RB_VK_DeviceFeatureKind_MemoryBudget];
+        device->has_device_address_commands = feature_support.is_enabled[RB_VK_DeviceFeatureKind_DeviceAddressCommands];
         if(!device->has_device_address_commands){
             log_warning("VK_KHR_device_address_commands unsupported, falling back to resolving GPU addresses to VkBuffers");
         }
-        device->has_descriptor_heap = feature_enabled[RB_VK_DeviceFeature_DescriptorHeap] && feature_enabled[RB_VK_DeviceFeature_ShaderUntypedPointers];
+        device->has_descriptor_heap = feature_support.is_enabled[RB_VK_DeviceFeatureKind_DescriptorHeap] && feature_support.is_enabled[RB_VK_DeviceFeatureKind_ShaderUntypedPointers];
         if(!device->has_descriptor_heap){
             log_warning("VK_EXT_descriptor_heap or VK_KHR_shader_untyped_pointers unsupported, falling back to a mutable descriptor set");
         }
@@ -2409,7 +2538,7 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
             device->timestamp_query_count = has_timestamps ? desc->timestamp_query_max : 0;
             device->timestamp_period_ns   = device->device_properties->limits.timestampPeriod;
         }
-        if(device->timestamp_query_count && feature_enabled[RB_VK_DeviceFeature_CalibratedTimestamps]){
+        if(device->timestamp_query_count && feature_support.is_enabled[RB_VK_DeviceFeatureKind_CalibratedTimestamps]){
 #if DOT_OS_WINDOWS
             device->host_time_domain = VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR;
 #else
@@ -2438,12 +2567,26 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
         }
     }
     {
+        RB_ColorSpaceKind color_space_kind = desc->swapchain_color_space;
+        b32 is_color_space_available = color_space_kind == RB_ColorSpaceKind_Srgb || backend->device.has_swapchain_color_space;
+        if(!is_color_space_available){
+            log_warning("VK_EXT_swapchain_colorspace unsupported, swapchain color space falls back to sRGB");
+            color_space_kind = RB_ColorSpaceKind_Srgb;
+        }
         RB_VK_SwapchainDetails details = {
             .preferred_format       = rb_vk_format_from_format_kind(desc->swapchain_format),
+            .preferred_color_space  = rb_vk_color_space_from_color_space_kind(color_space_kind),
             .preferred_present_mode = rb_vk_present_mode_from_present_mode_kind(desc->present_mode),
         };
         rb_vk_physical_device_swapchain_support(backend, backend->device.vk_gpu, &details);
+        b32 is_preferred_surface_format = details.best_surface_format.format == details.preferred_format &&
+                                          details.best_surface_format.colorSpace == details.preferred_color_space;
+        if(!is_preferred_surface_format){
+            log_warning("Surface doesn't offer swapchain format {} with color space {}, using the first surface format",
+                        fmt_uint(desc->swapchain_format), fmt_uint(color_space_kind));
+        }
         backend->swapchain.image_format      = details.best_surface_format.format;
+        backend->swapchain.color_space       = details.best_surface_format.colorSpace;
         backend->swapchain.recreate_required = true;
     }
 
@@ -2475,8 +2618,8 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
     {
         VkDevice device = backend->device.vk_device;
         {
+            Assert(desc->frame_overlap <= RB_VK_SWAPCHAIN_IMAGE_MAX, "frame_overlap {} is above RB_VK_SWAPCHAIN_IMAGE_MAX ({})", fmt_uint(desc->frame_overlap), fmt_uint(RB_VK_SWAPCHAIN_IMAGE_MAX));
             backend->present_context_count = desc->frame_overlap;
-            backend->present_contexts      = push_array(backend_arena, RB_VK_PresentContext, backend->present_context_count);
             for(u32 i = 0; i < backend->present_context_count; ++i){
                 RB_VK_PresentContext *context = &backend->present_contexts[i];
                 RB_VK_CHECK(vk->vkCreateFence(device,
@@ -2490,6 +2633,18 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
                 RB_VK_CHECK(vk->vkCreateSemaphore(device, &semaphore_info, NULL, &context->image_acquired_semaphore));
                 RB_VK_CHECK(vk->vkCreateSemaphore(device, &semaphore_info, NULL, &context->render_finished_semaphore));
             }
+
+            VkSemaphoreTypeCreateInfo retirement_type_info = {
+                .sType         = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+                .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE,
+                .initialValue  = 0,
+            };
+            VkSemaphoreCreateInfo retirement_info = {
+                .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+                .pNext = &retirement_type_info,
+            };
+            RB_VK_CHECK(vk->vkCreateSemaphore(device, &retirement_info, NULL, &backend->presentation_retirement_semaphore));
+            backend->presentation_retirement_value = 0;
         }
         if(backend->device.has_descriptor_heap){
             backend->bindless_info.heap_properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_HEAP_PROPERTIES_EXT;
@@ -2518,6 +2673,7 @@ rb_vk_device_info(RB_Device device)
     rb_info.driver_version     = properties->driverVersion;
     rb_info.api_version        = properties->apiVersion;
     rb_info.swapchain_format   = rb_vk_format_kind_from_vk_format(backend->swapchain.image_format);
+    rb_info.swapchain_color_space = rb_vk_color_space_kind_from_color_space(backend->swapchain.color_space);
     rb_info.depth_format       = rb_vk_format_kind_from_vk_format(backend->depth_format);
     rb_info.output_color_format = rb_vk_format_kind_from_vk_format(backend->output_color_format);
     rb_info.texture_heap_alignment  = backend->device.texture_heap_alignment;
@@ -2712,6 +2868,7 @@ rb_vk_cmd_list_swapchain_frame_acquire(RB_CommandList cmd_list_h)
 
     RB_VK_PresentContext *context = &backend->present_contexts[backend->next_present_context];
     RB_VK_CHECK(vk->vkWaitForFences(device, 1, &context->present_fence, VK_TRUE, U64_MAX));
+    rb_vk_retired_swapchains_collect(backend);
 
     u32 image_index = 0;
     bool image_acquired = true;
@@ -2742,8 +2899,8 @@ rb_vk_cmd_list_swapchain_frame_acquire(RB_CommandList cmd_list_h)
         Assert(image_index < swapchain->swapchain_image_count, "Swapchain returned image {} out of {}", fmt_uint(image_index), fmt_uint(swapchain->swapchain_image_count));
 
         RB_VK_SwapchainImage *image = &swapchain->swapchain_images[image_index];
-        rb_vk_image_transition(vk, cmd->vk_cmd, image->vk_image, VK_IMAGE_ASPECT_COLOR_BIT, image->vk_layout, VK_IMAGE_LAYOUT_GENERAL);
-        image->vk_layout = VK_IMAGE_LAYOUT_GENERAL;
+        VkImageLayout old_layout = image->is_initialized ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_UNDEFINED;
+        rb_vk_image_transition(vk, cmd->vk_cmd, image->vk_image, VK_IMAGE_ASPECT_COLOR_BIT, old_layout, VK_IMAGE_LAYOUT_GENERAL);
 
         swapchain->image_index        = image_index;
         swapchain->present_context    = context;
@@ -2895,8 +3052,7 @@ rb_vk_cmd_list_end(RB_CommandList cmd_list_h)
 
         RB_VK_Swapchain      *swapchain       = &backend->swapchain;
         RB_VK_SwapchainImage *swapchain_image = &swapchain->swapchain_images[swapchain->image_index];
-        rb_vk_image_transition(vk, cmd->epilogue_vk_cmd, swapchain_image->vk_image, VK_IMAGE_ASPECT_COLOR_BIT, swapchain_image->vk_layout, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
-        swapchain_image->vk_layout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        rb_vk_image_transition(vk, cmd->epilogue_vk_cmd, swapchain_image->vk_image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
 
         RB_VK_CHECK(vk->vkEndCommandBuffer(cmd->epilogue_vk_cmd));
         cmd->has_epilogue = true;
@@ -3444,8 +3600,15 @@ rb_vk_submit_and_present(RB_Device device, RB_SubmitDesc *desc)
             .semaphore = completion->vk_semaphore,
             .value     = desc->completion.value,
             .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-        }
+        },
+        {
+            .sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+            .semaphore = backend->presentation_retirement_semaphore,
+            .value     = backend->presentation_retirement_value + 1,
+            .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+        },
     };
+    backend->presentation_retirement_value += 1;
 
     {
         VkSubmitInfo2 submit = {0};
@@ -3454,7 +3617,7 @@ rb_vk_submit_and_present(RB_Device device, RB_SubmitDesc *desc)
         submit.pWaitSemaphoreInfos      = &wait_info;
         submit.commandBufferInfoCount   = cast(u32)cmd_list_infos.count;
         submit.pCommandBufferInfos      = cmd_list_infos.data;
-        submit.signalSemaphoreInfoCount = 2;
+        submit.signalSemaphoreInfoCount = ArrayCount(signal_infos);
         submit.pSignalSemaphoreInfos    = signal_infos;
         RB_VK_CHECK(vk->vkQueueSubmit2(backend->device.graphics_queue, 1, &submit, VK_NULL_HANDLE));
 
@@ -3474,12 +3637,15 @@ rb_vk_submit_and_present(RB_Device device, RB_SubmitDesc *desc)
 	        .pImageIndices = &swapchain->image_index,
 	    };
 	    VkResult present_result = vk->vkQueuePresentKHR(backend->device.graphics_queue, &presentInfo);
+	    context->is_present_pending  = true;
+	    context->presented_swapchain = swapchain->swapchain;
 	    if(present_result == VK_ERROR_OUT_OF_DATE_KHR || present_result == VK_SUBOPTIMAL_KHR){
 	        swapchain->recreate_required = true;
 	    }else{
 	        RB_VK_CHECK(present_result);
 	    }
 	}
+    swapchain->swapchain_images[swapchain->image_index].is_initialized = true;
     swapchain->acquiring_cmd->acquired_swapchain_image = false;
     swapchain->acquiring_cmd   = NULL;
     swapchain->present_context = NULL;
@@ -3497,6 +3663,10 @@ rb_vk_device_destroy(RB_Device device_h)
 
     vk->vkDeviceWaitIdle(device);
     rb_vk_present_contexts_wait(backend);
+    for(u32 i = 0; i < RB_VK_SWAPCHAIN_IMAGE_MAX; ++i){
+        Assert(backend->retired_swapchains[i].swapchain == VK_NULL_HANDLE, "Retired swapchain still alive after waiting for every present");
+    }
+    vk->vkDestroySemaphore(device, backend->presentation_retirement_semaphore, NULL);
 
     for(u32 i = 0; i < backend->present_context_count; ++i){
         RB_VK_PresentContext *context = &backend->present_contexts[i];

@@ -620,6 +620,12 @@ ReflectEnum(u32, RB_PresentModeKind,
     RB_PresentModeKind_Mailbox,
 });
 
+ReflectEnum(u32, RB_ColorSpaceKind,
+{
+    RB_ColorSpaceKind_Srgb,
+    RB_ColorSpaceKind_ExtendedSrgbLinear, // scRGB, needs a float swapchain format for HDR
+});
+
 // RB_HANDLE_VALID(swapchain) false if minimized - nothing to render this tick
 typedef struct RB_SwapchainFrame
 {
@@ -665,6 +671,7 @@ typedef struct RB_DeviceDesc
     u32                timestamp_query_max; // Per command buffer; 0 disables rb_cmd_write_timestamp
     u32                frame_overlap;
     RB_FormatKind      swapchain_format;
+    RB_ColorSpaceKind  swapchain_color_space;
     RB_FormatKind      depth_format;
     RB_FormatKind      output_color_format; // falls back to Rgba16_Float, which every device supports
     RB_PresentModeKind present_mode;
@@ -688,9 +695,10 @@ typedef struct RB_DeviceInfo
     u64 texture_heap_alignment;
     u64 texture_descriptor_size;
     u64 sampler_descriptor_size;
-    RB_FormatKind swapchain_format;
-    RB_FormatKind depth_format;
-    RB_FormatKind output_color_format;
+    RB_FormatKind     swapchain_format;
+    RB_ColorSpaceKind swapchain_color_space;
+    RB_FormatKind     depth_format;
+    RB_FormatKind     output_color_format;
     f32 timestamp_period_ns;
 
     b8  has_mesh_shaders;

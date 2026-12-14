@@ -157,6 +157,7 @@
     X(vkGetDeviceBufferMemoryRequirements) \
     X(vkGetDeviceImageMemoryRequirements) \
     X(vkGetDeviceQueue) \
+    X(vkGetFenceStatus) \
     X(vkGetQueryPoolResults) \
     X(vkGetSemaphoreCounterValue) \
     X(vkGetSwapchainImagesKHR) \
@@ -238,6 +239,7 @@ typedef struct RB_VK_Device
     b8  has_descriptor_heap;
     b8  has_sampler_anisotropy;
     b8  has_texture_compression_bc;
+    b8  has_swapchain_color_space; // VK_EXT_swapchain_colorspace (instance), needed for any color space but sRGB
     u32 timestamp_query_count;   // (jd0 0 = timestamps off
     b8  has_calibrated_timestamps;
     VkTimeDomainKHR host_time_domain;
@@ -409,6 +411,7 @@ typedef struct RB_VK_SwapchainDetails
 {
     i32x2 requested_extent;
     VkFormat preferred_format;
+    VkColorSpaceKHR preferred_color_space;
     VkPresentModeKHR preferred_present_mode;
 
     VkSurfaceFormatKHR            best_surface_format;
@@ -422,21 +425,39 @@ typedef struct RB_VK_SwapchainImage
 {
     VkImage       vk_image;
     VkImageView   vk_image_view;
-    VkImageLayout vk_layout; // GENERAL once acquired, PRESENT_SRC at present
+    b8            is_initialized; // presented at least once, so acquire transitions from PRESENT_SRC instead of UNDEFINED
 }RB_VK_SwapchainImage;
+
+enum { RB_VK_SWAPCHAIN_IMAGE_MAX = 8 };
 
 typedef struct RB_VK_PresentContext
 {
     VkSemaphore image_acquired_semaphore;
     VkSemaphore render_finished_semaphore;
     VkFence     present_fence;
+
+    VkSwapchainKHR presented_swapchain; // swapchain the pending present_fence belongs to
+    b8             is_present_pending;
 }RB_VK_PresentContext;
+
+// Replaced swapchain kept alive until its presents finished and the presentation retirement timeline
+// reached retirement_value
+typedef struct RB_VK_RetiredSwapchain
+{
+    VkSwapchainKHR swapchain;
+    VkImageView    image_views[RB_VK_SWAPCHAIN_IMAGE_MAX];
+    u32            image_view_count;
+
+    u64 retirement_value;
+    b8  are_presents_finished;
+}RB_VK_RetiredSwapchain;
 
 typedef struct RB_VK_Swapchain
 {
     VkSwapchainKHR swapchain;
     VkExtent2D     extent;
-    VkFormat       image_format;
+    VkFormat        image_format;
+    VkColorSpaceKHR color_space;
 
     u32 swapchain_image_count;
     RB_VK_SwapchainImage *swapchain_images;
@@ -474,9 +495,13 @@ struct RB_VK_BackendCtx
     VkInstance      instance;
     VkSurfaceKHR    surface;
 
-    u32                   present_context_count;
-    u32                   next_present_context;
-    RB_VK_PresentContext *present_contexts;
+    u32                  present_context_count;
+    u32                  next_present_context;
+    RB_VK_PresentContext present_contexts[RB_VK_SWAPCHAIN_IMAGE_MAX];
+
+    VkSemaphore            presentation_retirement_semaphore; // timeline signalled by every presenting submit
+    u64                    presentation_retirement_value;     // last value signalled
+    RB_VK_RetiredSwapchain retired_swapchains[RB_VK_SWAPCHAIN_IMAGE_MAX];
 
     union
     {
