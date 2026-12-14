@@ -37,6 +37,9 @@ typedef struct RB_GpuRange
     i64           size;
 }RB_GpuRange;
 
+// GPU heap base addresses, GPU and CPU, are aligned to this so 16-byte loads/stores never straddle
+enum { RB_GPU_HEAP_ALIGN = 16 };
+
 typedef enum RB_MemoryKind
 {
     RB_MemoryKind_GpuOnly,
@@ -248,6 +251,10 @@ typedef struct RB_SamplerDesc
     RB_SamplerAddressModeKind  address_mode_v;
     RB_SamplerAddressModeKind  address_mode_w;
     f32                        max_anisotropy;
+
+    b8               is_compare_enabled; // samples return the compare_op result against the reference value instead of texels
+    RB_CompareOpKind compare_op;
+
     String8 debug_name;
 }RB_SamplerDesc;
 
@@ -683,9 +690,7 @@ typedef void RB_DebugMessageProc(RB_DebugMessage *msg, void *user_data);
 typedef struct RB_DeviceDesc
 {
     u64                permanent_memory_size;
-    u64                transient_memory_size;
 
-    // bool             compute_queue;
     u32                timestamp_query_max; // Per command buffer; 0 disables rb_cmd_write_timestamp
     u32                frame_overlap;
     u32                general_queue_count; // Requested counts, capped to what the GPU offers; general is at least 1

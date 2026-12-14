@@ -1,7 +1,7 @@
 #ifndef RB_BACKEND_UTILITY_H
 #define RB_BACKEND_UTILITY_H
 
-enum { RB_GPU_ARENA_ALIGN = 16 };
+enum { RB_GPU_ARENA_ALIGN = RB_GPU_HEAP_ALIGN };
 
 ///////////////////////////////////////////////////////////
 ///

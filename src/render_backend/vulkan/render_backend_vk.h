@@ -290,7 +290,6 @@ struct RB_VK_GpuHeap{
         struct
         {
             VkDeviceMemory  vk_memory;
-            i64             alloc_size;
 
             // (jd) Unused if GPU only memory
             void           *cpu_base;
@@ -498,7 +497,6 @@ struct RB_VK_BackendCtx
     RB_VK_Procedures  procedures;
 
     Arena            *permanent_arena;
-    Arena            *transient_arena;
 
     OS_NativeWindow  native_window;
     RB_DeviceDesc    desc;
@@ -529,15 +527,16 @@ struct RB_VK_BackendCtx
         RB_VK_DescriptorSetLayout                   descriptor_set_layout;
     }bindless_info;
     RB_VK_GpuHeap *head;
-
+ 
+    // (jd) RB_VK_GPU_HEAP_MAX sorted by base address. Used to find gpu heap from ptr
     i64                 heap_range_count;
-    RB_VK_GpuHeapRange *heap_ranges; // (jd) RB_VK_GPU_HEAP_MAX on permanent_arena, sorted by base address
+    RB_VK_GpuHeapRange *heap_ranges;
 
-    RB_VK_RenderView  *render_view_free;
-    RB_VK_CommandAllocator *command_pool_free;
-    Mutex              texture_mutex;
-    RB_VK_Texture     *texture_free;
-    RB_VK_PSO         *pso_free;
+    // Free resource list
+    RB_VK_RenderView        *render_view_free;
+    RB_VK_CommandAllocator  *command_pool_free;
+    RB_VK_Texture           *texture_free;
+    RB_VK_PSO               *pso_free;
     RB_VK_TextureHeap       *texture_heap_free;
     RB_VK_TimelineSemaphore *timeline_free;
 

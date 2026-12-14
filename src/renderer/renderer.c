@@ -19,8 +19,7 @@ DOT_BOOT_SETTING(f32,"Render", rn_g_max_anisotropy, 16.0f);
 DOT_BOOT_SETTING(f32x4,"Render", rn_g_null_texture_color, {0});
 
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_device_kind, RB_BackendKind_Default);
-DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_device_permanent_memory_size_b, DOT_MB(4));
-DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_device_transient_memory_size_b, DOT_KB(512));
+DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_device_permanent_memory_size_b, DOT_MB(64));
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_timestamp_query_max, 64); // Per command buffer; 0 disables rb_cmd_list_write_timestamp
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_frame_overlap, 3);
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_general_queue_count, 1);
@@ -102,7 +101,6 @@ rn_create(OS_NativeWindow native_window)
 
     RB_DeviceDesc device_desc = {
         .permanent_memory_size = rn_g_device_permanent_memory_size_b,
-        .transient_memory_size = rn_g_device_transient_memory_size_b,
         .timestamp_query_max   = rn_g_timestamp_query_max,
         .frame_overlap         = rn_g_frame_overlap,
         .general_queue_count   = rn_g_general_queue_count,
@@ -1124,7 +1122,14 @@ rn_frame_end(RN_RenderCtx *renderer)
         MUTEX_SCOPE(renderer->queue_submit_mutex)
         {
             RB_TimelinePoint completion = { renderer->frame_timeline, renderer->submitted_frame_count + 1 };
-            rb_submit_and_present(renderer->device, &(RB_SubmitDesc){ .command_buffers = &renderer->current_record.cmd, .command_buffer_count = 1, .completion = completion });
+            rb_submit_and_present(renderer->device,
+                &(RB_SubmitDesc)
+                {
+                    .command_buffers = &renderer->current_record.cmd,
+                    .command_buffer_count = 1,
+                    .completion = completion
+                });
+
             RN_FrameSlot *frame_slot = rn_frame_slot_current(renderer);
             frame_slot->pending_completion  = completion;
             renderer->submitted_frame_count = completion.value;

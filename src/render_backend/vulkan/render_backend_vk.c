@@ -118,8 +118,8 @@ typedef struct RB_VK_DescriptorHeapLayout
 ////////////////////////////////////////////////////////////////
 /// RB_VK_TEXTURE
 
-internal b8            rb_vk_image_create_info_supported(RB_VK_BackendCtx *backend, VkImageCreateInfo *info);
-internal void           rb_vk_texture_memory_select(RB_VK_BackendCtx *backend);
+internal b32  rb_vk_image_create_info_supported(RB_VK_BackendCtx *backend, VkImageCreateInfo *info);
+internal void rb_vk_texture_memory_select(RB_VK_BackendCtx *backend);
 
 ////////////////////////////////////////////////////////////////
 /// RB_VK_GPU_ADDRESS
@@ -1585,15 +1585,20 @@ rb_vk_descriptor_set_sampler_write(RB_GpuHeap heap_h, u32 index, RB_SamplerDesc 
     RB_VK_GpuHeap *heap = RB_HANDLE_UNPACK(RB_VK_GpuHeap*, heap_h);
     Assert(heap && heap->memory_kind == RB_MemoryKind_SamplerDescriptorHeap, "Descriptor written into a heap of the wrong memory kind");
     Assert(index < cast(u64) heap->size, "Descriptor index {} out of range", fmt_uint(index));
-    Assert(heap->descriptor_set.vk_samplers[index] == VK_NULL_HANDLE, "Sampler slot {} already written", fmt_uint(index));
     RB_VK_BackendCtx *backend = heap->backend;
     RB_VK_Procedures *vk = &backend->procedures;
+    VkDevice vk_device = backend->device.vk_device;
 
-    RB_VK_CHECK(vk->vkCreateSampler(backend->device.vk_device, sampler_info, NULL, &heap->descriptor_set.vk_samplers[index]));
-    rb_vk_resource_set_name(backend, VK_OBJECT_TYPE_SAMPLER, cast(u64)heap->descriptor_set.vk_samplers[index], desc->debug_name);
+    // Like the image views, one VkSampler per slot; the caller only rewrites a slot once the GPU is done with it
+    VkSampler *slot_sampler = &heap->descriptor_set.vk_samplers[index];
+    if(*slot_sampler){
+        vk->vkDestroySampler(vk_device, *slot_sampler, NULL);
+    }
+    RB_VK_CHECK(vk->vkCreateSampler(vk_device, sampler_info, NULL, slot_sampler));
+    rb_vk_resource_set_name(backend, VK_OBJECT_TYPE_SAMPLER, cast(u64)*slot_sampler, desc->debug_name);
 
     VkDescriptorImageInfo image_info = {0};
-    image_info.sampler = heap->descriptor_set.vk_samplers[index];
+    image_info.sampler = *slot_sampler;
 
     VkWriteDescriptorSet write = {0};
     write.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1643,15 +1648,17 @@ rb_vk_sampler_descriptor_write(RB_GpuHeap heap, u32 index, RB_SamplerDesc *desc)
     RB_VK_BackendCtx *backend = vk_heap->backend;
     RB_VK_Procedures *vk = &backend->procedures;
     VkSamplerCreateInfo sampler_info = {0};
-    sampler_info.sType        = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    sampler_info.minFilter    = rb_vk_filter_from_sampler_filter_kind(desc->min_filter);
-    sampler_info.magFilter    = rb_vk_filter_from_sampler_filter_kind(desc->mag_filter);
-    sampler_info.mipmapMode   = rb_vk_sampler_mipmap_mode_from_sampler_mipmap_filter_kind(desc->mipmap_filter);
-    sampler_info.addressModeU = rb_vk_sampler_address_mode_from_sampler_address_mode_kind(desc->address_mode_u);
-    sampler_info.addressModeV = rb_vk_sampler_address_mode_from_sampler_address_mode_kind(desc->address_mode_v);
-    sampler_info.addressModeW = rb_vk_sampler_address_mode_from_sampler_address_mode_kind(desc->address_mode_w);
-    sampler_info.borderColor  = VK_BORDER_COLOR_INT_OPAQUE_WHITE;
-    sampler_info.maxLod       = VK_LOD_CLAMP_NONE;
+    sampler_info.sType         = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sampler_info.minFilter     = rb_vk_filter_from_sampler_filter_kind(desc->min_filter);
+    sampler_info.magFilter     = rb_vk_filter_from_sampler_filter_kind(desc->mag_filter);
+    sampler_info.mipmapMode    = rb_vk_sampler_mipmap_mode_from_sampler_mipmap_filter_kind(desc->mipmap_filter);
+    sampler_info.addressModeU  = rb_vk_sampler_address_mode_from_sampler_address_mode_kind(desc->address_mode_u);
+    sampler_info.addressModeV  = rb_vk_sampler_address_mode_from_sampler_address_mode_kind(desc->address_mode_v);
+    sampler_info.addressModeW  = rb_vk_sampler_address_mode_from_sampler_address_mode_kind(desc->address_mode_w);
+    sampler_info.borderColor   = VK_BORDER_COLOR_INT_OPAQUE_WHITE;
+    sampler_info.maxLod        = VK_LOD_CLAMP_NONE;
+    sampler_info.compareEnable = desc->is_compare_enabled;
+    sampler_info.compareOp     = rb_vk_compare_op_from_compare_op_kind(desc->compare_op);
     if(desc->max_anisotropy > 1.0f && backend->device.has_sampler_anisotropy){
         sampler_info.anisotropyEnable = VK_TRUE;
         sampler_info.maxAnisotropy    = DOT_MIN(desc->max_anisotropy, backend->device.device_properties->limits.maxSamplerAnisotropy);
@@ -2363,22 +2370,25 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
     RB_VK_Procedures *vk = &backend->procedures;
     backend->permanent_arena = backend_arena;
     backend->heap_ranges     = push_array(backend_arena, RB_VK_GpuHeapRange, RB_VK_GPU_HEAP_MAX);
-    backend->texture_mutex   = mutex_alloc();
     backend->native_window = window;
     backend->desc = *desc;
+
     RB_Device device = RB_HANDLE_PACK(RB_Device, RB_BackendKind_Vk, backend);
     rb_vk_debug_message_proc_set(device, desc->debug_message_proc, desc->debug_message_user_data);
+
     if(desc->bindless_layout.texture_set == desc->bindless_layout.sampler_set){
-        FatalError("RB_DeviceDesc.bindless_layout texture and sampler sets are both {} (default initialized?): provide the sets and bindings your shaders use for the bindless texture and sampler arrays",
-            fmt_uint(desc->bindless_layout.texture_set));
+        FatalError(
+            "RB_DeviceDesc.bindless_layout texture and sampler sets are both {} "
+            "(default initialized?): provide the sets and bindings your shaders "
+            "use for the bindless texture and sampler arrays",
+            fmt_uint(desc->bindless_layout.texture_set)
+            );
     }
     if(desc->bindless_layout.texture_set >= RB_VK_BINDLESS_SET_COUNT || desc->bindless_layout.sampler_set >= RB_VK_BINDLESS_SET_COUNT){
         FatalError("RB_DeviceDesc.bindless_layout sets must be 0 and 1 (texture set {}, sampler set {})",
-            fmt_uint(desc->bindless_layout.texture_set), fmt_uint(desc->bindless_layout.sampler_set));
+          fmt_uint(desc->bindless_layout.texture_set),
+          fmt_uint(desc->bindless_layout.sampler_set));
     }
-    backend->transient_arena = arena_create(
-        .reserve_size = desc->transient_memory_size,
-        .name         = str8("Vk transient"));
     backend->swapchain_arena = arena_create(.reserve_size = DOT_KB(16), .name = str8("Vk Swapchain"));
 
     rb_vk_procedures_load_loader(vk);
@@ -3761,10 +3771,8 @@ rb_vk_device_destroy(RB_Device device_h)
     }
     vk->vkDestroyInstance(backend->instance, NULL);
     os_library_close(backend->procedures.loader_library);
-    mutex_release(backend->texture_mutex);
 
     arena_destroy(backend->swapchain_arena);
-    arena_destroy(backend->transient_arena);
     arena_destroy(backend->permanent_arena);
 }
 
@@ -3962,18 +3970,21 @@ rb_vk_gpu_heap_create(RB_Device device, RB_MemoryKind kind, i64 bytes)
     }
 
     u64 buffer_size = bytes ? cast(u64)bytes : 1;
-    u64 base_alignment = 1;
+    u64 base_alignment = RB_GPU_HEAP_ALIGN;
     if(is_descriptor_heap){
         RB_VK_DescriptorHeapLayout layout = rb_vk_descriptor_heap_layout(backend, kind);
-        base_alignment = DOT_MAX(layout.heap_alignment, 1);
-        buffer_size    = ALIGN_POW2(buffer_size, layout.reserved_alignment) + layout.reserved_size + base_alignment - 1;
+        base_alignment = DOT_MAX(layout.heap_alignment, RB_GPU_HEAP_ALIGN);
+        buffer_size    = ALIGN_POW2(buffer_size, layout.reserved_alignment) + layout.reserved_size;
     }
+    buffer_size += base_alignment - 1;
 
     VkBufferCreateInfo buffer_create_info = {0};
     buffer_create_info.sType       = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     buffer_create_info.size        = buffer_size;
     buffer_create_info.usage       = props.usage;
-    buffer_create_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    buffer_create_info.sharingMode           = rb_vk_sharing_mode(&backend->device);
+    buffer_create_info.queueFamilyIndexCount = backend->device.used_queue_family_count;
+    buffer_create_info.pQueueFamilyIndices   = backend->device.used_queue_family_indices;
 
     VkDeviceBufferMemoryRequirements device_buffer_reqs = {0};
     device_buffer_reqs.sType       = VK_STRUCTURE_TYPE_DEVICE_BUFFER_MEMORY_REQUIREMENTS;
@@ -4000,7 +4011,6 @@ rb_vk_gpu_heap_create(RB_Device device, RB_MemoryKind kind, i64 bytes)
     alloc_info.allocationSize  = mem_reqs2.memoryRequirements.size;
 
     RB_VK_CHECK(vk->vkAllocateMemory(vk_device, &alloc_info, NULL, &vk_gpu_heap->memory.vk_memory));
-    vk_gpu_heap->memory.alloc_size = cast(i64)alloc_info.allocationSize;
 
     RB_VK_CHECK(vk->vkCreateBuffer(vk_device, &buffer_create_info, NULL, &vk_gpu_heap->memory.vk_buffer));
     RB_VK_CHECK(vk->vkBindBufferMemory(vk_device, vk_gpu_heap->memory.vk_buffer, vk_gpu_heap->memory.vk_memory, 0));
@@ -4016,6 +4026,8 @@ rb_vk_gpu_heap_create(RB_Device device, RB_MemoryKind kind, i64 bytes)
     if(host_visible){
         RB_VK_CHECK(vk->vkMapMemory(vk_device, vk_gpu_heap->memory.vk_memory, 0, VK_WHOLE_SIZE, 0, &vk_gpu_heap->memory.cpu_base));
         vk_gpu_heap->memory.cpu_base = cast(u8*) vk_gpu_heap->memory.cpu_base + (vk_gpu_heap->memory.gpu_base - buffer_address);
+        b32 is_cpu_base_aligned = (cast(u64)vk_gpu_heap->memory.cpu_base & (RB_GPU_HEAP_ALIGN - 1)) == 0;
+        Assert(is_cpu_base_aligned, "Mapped GPU heap base isn't {}-byte aligned once its GPU address is", fmt_uint(RB_GPU_HEAP_ALIGN));
     }
 
     RB_GpuHeap ret = RB_HANDLE_PACK(RB_GpuHeap, RB_BackendKind_Vk, vk_gpu_heap);
@@ -4045,11 +4057,12 @@ rb_vk_gpu_heap_write(RB_GpuHeap heap, i64 offset, void *data, i64 size)
     RB_VK_GpuHeap *vk_gpu_heap = RB_HANDLE_UNPACK(RB_VK_GpuHeap*, heap);
     Assert(vk_gpu_heap->backing_kind == RB_VK_GpuHeapBackingKind_Memory, "Heap has no memory to write (descriptor set backed)");
     Assert(vk_gpu_heap->memory.cpu_base, "Heap isn't host-visible (only CpuToGpu heaps can be written)");
-    Assert(offset + size <= vk_gpu_heap->memory.alloc_size);
+    b32 is_in_heap = offset >= 0 && size >= 0 && offset + size <= vk_gpu_heap->size;
+    Assert(is_in_heap, "Heap write [{}, +{}) outside the heap's {} bytes", fmt_int(offset), fmt_int(size), fmt_int(vk_gpu_heap->size));
     MEMORY_COPY(cast(u8*)vk_gpu_heap->memory.cpu_base + offset, data, cast(u64)size);
 }
 
-internal b8
+internal b32
 rb_vk_image_create_info_supported(RB_VK_BackendCtx *backend, VkImageCreateInfo *info)
 {
     RB_VK_Procedures *vk = &backend->procedures;

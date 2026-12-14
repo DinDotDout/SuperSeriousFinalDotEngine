@@ -507,6 +507,8 @@ rb_sampler_desc_match(const RB_SamplerDesc *a, const RB_SamplerDesc *b)
                && a->address_mode_u == b->address_mode_u
                && a->address_mode_v == b->address_mode_v
                && a->address_mode_w == b->address_mode_w
-               && a->max_anisotropy == b->max_anisotropy;
+               && a->max_anisotropy == b->max_anisotropy
+               && a->is_compare_enabled == b->is_compare_enabled
+               && (!a->is_compare_enabled || a->compare_op == b->compare_op);
     return(result);
 }
