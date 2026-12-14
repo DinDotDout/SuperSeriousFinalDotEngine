@@ -217,6 +217,22 @@ struct RB_VK_TimelineSemaphore
 ////////////////////////////////////////////////////////////////
 /// RB_VK_DEVICE
 
+// Per-kind arrays are indexed by RB_QueueKind / RB_QUEUE_PER_KIND_MAX
+typedef struct RB_VK_QueueFamilies
+{
+    u32   family_index[RB_QUEUE_KIND_COUNT];
+    u32   available_count[RB_QUEUE_KIND_COUNT]; // 0 = the GPU has no family of this kind
+    b8    has_timestamps[RB_QUEUE_KIND_COUNT];
+    u32x3 copy_texture_granularity;
+}RB_VK_QueueFamilies;
+
+typedef struct RB_VK_Queue
+{
+    VkQueue vk_queue;
+    u32     family_index;
+    b8      has_timestamps;
+}RB_VK_Queue;
+
 typedef struct RB_VK_Device
 {
     VkDevice         vk_device;
@@ -225,11 +241,13 @@ typedef struct RB_VK_Device
 
     VkPhysicalDeviceProperties *device_properties;
 
-    u32     graphics_queue_idx;
-    VkQueue graphics_queue;
+    // Indexed by RB_QueueKind + local index; only the first queue_counts[kind / RB_QUEUE_PER_KIND_MAX] of each block exist
+    RB_VK_Queue queues[RB_QueueKind_Max];
+    u32         queue_counts[RB_QUEUE_KIND_COUNT];
+    u32x3       copy_texture_granularity;
 
-    u32     present_queue_idx;
-    VkQueue present_queue;
+    u32 used_queue_family_indices[RB_QUEUE_KIND_COUNT]; // distinct families with queues, for VK_SHARING_MODE_CONCURRENT
+    u32 used_queue_family_count;
 
     // (jd) Resolved Settings
     f32 timestamp_period_ns;
@@ -398,6 +416,8 @@ struct RB_VK_CommandAllocator
     RB_VK_CommandAllocator   *next;
     RB_VK_BackendCtx    *backend;
     VkCommandPool        vk_pool;
+    u32                  queue_family_index;
+    b8                   has_timestamps;
     RB_VK_CommandList *first;
     RB_VK_CommandList *last;
 

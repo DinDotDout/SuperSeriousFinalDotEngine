@@ -548,12 +548,79 @@ rb_vk_physical_device_swapchain_support(
     return has_support;
 }
 
+internal RB_VK_QueueFamilies
+rb_vk_queue_families_select(RB_VK_BackendCtx *backend, VkPhysicalDevice gpu)
+{
+    RB_VK_Procedures *vk = &backend->procedures;
+    Scratch s = scratch_begin(0,0);
+    RB_VK_QueueFamilies families = {0};
+
+    u32 family_count = 0;
+    vk->vkGetPhysicalDeviceQueueFamilyProperties(gpu, &family_count, NULL);
+    VkQueueFamilyProperties *family_properties = push_array(s.arena, VkQueueFamilyProperties, family_count);
+    vk->vkGetPhysicalDeviceQueueFamilyProperties(gpu, &family_count, family_properties);
+
+    VkQueueFlags copy_only_allowed = VK_QUEUE_TRANSFER_BIT | VK_QUEUE_SPARSE_BINDING_BIT | VK_QUEUE_PROTECTED_BIT;
+    for(u32 family = 0; family < family_count; ++family){
+        VkQueueFamilyProperties *properties = &family_properties[family];
+        VkQueueFlags flags = properties->queueFlags;
+        b32 has_graphics = DOT_BITS_MATCH(flags, VK_QUEUE_GRAPHICS_BIT);
+        b32 has_compute  = DOT_BITS_MATCH(flags, VK_QUEUE_COMPUTE_BIT);
+        b32 has_transfer = DOT_BITS_MATCH(flags, VK_QUEUE_TRANSFER_BIT);
+        b32 is_copy_only = has_transfer && (flags & ~copy_only_allowed) == 0;
+
+        RB_QueueKind kind = RB_QueueKind_Max;
+        if(has_graphics && has_compute){
+            VkBool32 present_support = VK_FALSE;
+            vk->vkGetPhysicalDeviceSurfaceSupportKHR(gpu, family, backend->surface, &present_support);
+            if(present_support){
+                kind = RB_QueueKind_General;
+            }
+        }else if(has_compute && !has_graphics){
+            kind = RB_QueueKind_Compute;
+        }else if(is_copy_only){
+            kind = RB_QueueKind_Copy;
+        }
+
+        u32 block = cast(u32)(kind / RB_QUEUE_PER_KIND_MAX);
+        b32 is_first_of_kind = kind != RB_QueueKind_Max && families.available_count[block] == 0 && properties->queueCount > 0;
+        if(!is_first_of_kind){
+            continue;
+        }
+        families.family_index[block]    = family;
+        families.available_count[block] = properties->queueCount;
+        families.has_timestamps[block]  = cast(b8)(properties->timestampValidBits > 0);
+        if(kind == RB_QueueKind_Copy){
+            VkExtent3D granularity = properties->minImageTransferGranularity;
+            families.copy_texture_granularity = (u32x3){ granularity.width, granularity.height, granularity.depth };
+        }
+    }
+    scratch_end(s);
+    return(families);
+}
+
+internal RB_VK_Queue *
+rb_vk_queue_from_index(RB_VK_Device *device, u32 queue)
+{
+    u32 kind        = queue / RB_QUEUE_PER_KIND_MAX;
+    u32 local_index = queue % RB_QUEUE_PER_KIND_MAX;
+    b32 is_created  = queue < RB_QueueKind_Max && local_index < device->queue_counts[kind];
+    Assert(is_created, "Queue {} (kind block {}, local index {}) wasn't created; see RB_DeviceInfo queue counts", fmt_uint(queue), fmt_uint(kind), fmt_uint(local_index));
+    return(&device->queues[queue]);
+}
+
+internal VkSharingMode
+rb_vk_sharing_mode(const RB_VK_Device *device)
+{
+    VkSharingMode mode = device->used_queue_family_count > 1 ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE;
+    return(mode);
+}
+
 internal RB_VK_Device
 rb_vk_pick_best_device(RB_VK_BackendCtx *backend, const RB_VK_VulkanConfig *vk_config)
 {
     RB_VK_Procedures *vk       = &backend->procedures;
     VkInstance        instance = backend->instance;
-    VkSurfaceKHR      surface  = backend->surface;
     Scratch s = scratch_begin(0,0);
     u32 device_count = 0;
     vk->vkEnumeratePhysicalDevices(instance, &device_count, NULL);
@@ -596,38 +663,10 @@ rb_vk_pick_best_device(RB_VK_BackendCtx *backend, const RB_VK_VulkanConfig *vk_c
         VkPhysicalDeviceFeatures device_features;
         vk->vkGetPhysicalDeviceFeatures(dev, &device_features);
 
-        u32 queue_count = 0;
-        vk->vkGetPhysicalDeviceQueueFamilyProperties(dev, &queue_count, NULL);
-        VkQueueFamilyProperties *queue_properties = push_array(s.arena, VkQueueFamilyProperties, queue_count);
-        vk->vkGetPhysicalDeviceQueueFamilyProperties(dev, &queue_count, queue_properties);
-
-        u32 graphics_idx = U32_MAX;
-        u32 present_idx = U32_MAX;
-        b32 shared_present_graphics_queues = false;
-        for(u32 q = 0; q < queue_count; q++){
-            b32 present_support = false;
-            vk->vkGetPhysicalDeviceSurfaceSupportKHR(dev, q, surface, &present_support);
-            if ((queue_properties[q].queueFlags & VK_QUEUE_GRAPHICS_BIT) && present_support){
-                shared_present_graphics_queues = true;
-                graphics_idx = q;
-                present_idx = q;
-                break;
-            }
-        }
-        if(!shared_present_graphics_queues){
-            for (u32 q = 0; q < queue_count; q++){
-                if(queue_properties[q].queueFlags & VK_QUEUE_GRAPHICS_BIT){
-                    graphics_idx = q;
-                }
-                u32 present_support = false;
-                vk->vkGetPhysicalDeviceSurfaceSupportKHR(dev, q, surface, &present_support);
-                if(present_support){
-                    present_idx = q;
-                }
-            }
-        }
-        if(graphics_idx == U32_MAX || present_idx == U32_MAX){
-            log_info("  Skipping device \"{}\": no graphics/present queue family", fmt_cstr(device_properties.deviceName));
+        RB_VK_QueueFamilies queue_families = rb_vk_queue_families_select(backend, dev);
+        b32 has_general_family = queue_families.available_count[RB_QueueKind_General / RB_QUEUE_PER_KIND_MAX] > 0;
+        if(!has_general_family){
+            log_info("  Skipping device \"{}\": no queue family with graphics, compute and present", fmt_cstr(device_properties.deviceName));
             continue;
         }
 
@@ -636,18 +675,16 @@ rb_vk_pick_best_device(RB_VK_BackendCtx *backend, const RB_VK_VulkanConfig *vk_c
             score += 2000;
             is_integrated_gpu = false;
         }
-        // if(device_properties.deviceType ==
-        // VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) score += 100;
-        if(device_features.geometryShader){
-            score += 10;
-        }
-        log_info("  Device \"{}\" suitable; graphics family: {}; present family: {}; score: {}", fmt_cstr(device_properties.deviceName), fmt_uint(graphics_idx), fmt_uint(present_idx), fmt_int(score));
+
+        log_info("  Device \"{}\" suitable; queues general: {}, compute: {}, copy: {}; score: {}", fmt_cstr(device_properties.deviceName),
+                 fmt_uint(queue_families.available_count[RB_QueueKind_General / RB_QUEUE_PER_KIND_MAX]),
+                 fmt_uint(queue_families.available_count[RB_QueueKind_Compute / RB_QUEUE_PER_KIND_MAX]),
+                 fmt_uint(queue_families.available_count[RB_QueueKind_Copy    / RB_QUEUE_PER_KIND_MAX]),
+                 fmt_int(score));
         if(score > best_score){
             best_properties = device_properties;
             best_device.is_integrated_gpu = cast(b8)is_integrated_gpu;
             best_device.vk_gpu = dev;
-            best_device.graphics_queue_idx = graphics_idx;
-            best_device.present_queue_idx = present_idx;
             best_score = score;
         }
     }
@@ -656,9 +693,7 @@ rb_vk_pick_best_device(RB_VK_BackendCtx *backend, const RB_VK_VulkanConfig *vk_c
         FatalError("No suitable GPU found");
     }
 
-    log_info("Selected device \"{}\" graphics family: {}; present family: {}; score: {}",
-        fmt_cstr(best_properties.deviceName), fmt_uint(best_device.graphics_queue_idx), fmt_uint(best_device.present_queue_idx),
-        fmt_int(best_score));
+    log_info("Selected device \"{}\"; score: {}", fmt_cstr(best_properties.deviceName), fmt_int(best_score));
 
     scratch_end(s);
     return best_device;
@@ -1143,7 +1178,9 @@ rb_vk_image_create_info_from_texture_desc(RB_VK_BackendCtx *backend, RB_TextureD
     info->samples       = VK_SAMPLE_COUNT_1_BIT;
     info->tiling        = VK_IMAGE_TILING_OPTIMAL;
     info->usage         = rb_vk_image_usage_from_texture_usage(desc->format_kind, desc->texture_usage_flags);
-    info->sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
+    info->sharingMode   = rb_vk_sharing_mode(&backend->device);
+    info->queueFamilyIndexCount = backend->device.used_queue_family_count;
+    info->pQueueFamilyIndices   = backend->device.used_queue_family_indices;
     info->initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
     VkFormatFeatureFlags2 sampled_features = VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT;
@@ -2113,16 +2150,10 @@ rb_vk_swapchain_create(RB_VK_BackendCtx *backend)
         swapchain_create_info.imageArrayLayers = 1;
         swapchain_create_info.imageUsage       = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         swapchain_create_info.compositeAlpha   = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-        swapchain_create_info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        swapchain_create_info.imageSharingMode      = rb_vk_sharing_mode(&backend->device);
+        swapchain_create_info.queueFamilyIndexCount = backend->device.used_queue_family_count;
+        swapchain_create_info.pQueueFamilyIndices   = backend->device.used_queue_family_indices;
         swapchain_create_info.oldSwapchain     = old_swapchain;
-
-        if(backend->device.graphics_queue_idx != backend->device.present_queue_idx){
-            FatalError("Different present and graphics queues unsupported");
-            // u32 queues[] = {backend->device.graphics_queue_idx, backend->device.present_queue_idx};
-            // swapchain_create_info.imageSharingMode = VK_SHARING_MODE_CONCURRENT;
-            // swapchain_create_info.pQueueFamilyIndices = queues;
-            // swapchain_create_info.queueFamilyIndexCount = ArrayCount(queues);
-        }
         RB_VK_CHECK(vk->vkCreateSwapchainKHR(device, &swapchain_create_info, NULL, &swapchain->swapchain));
 
         if(old_swapchain != VK_NULL_HANDLE){
@@ -2438,26 +2469,41 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
                   fmt_uint(VK_VERSION_MINOR(device->device_properties->apiVersion)),
                   fmt_uint(VK_VERSION_PATCH(device->device_properties->apiVersion)));
 
-        b32 shared_present_graphics_queues = device->graphics_queue_idx == device->present_queue_idx;
-
-        VkDeviceQueueCreateInfo queue_infos[2];
-        u32 queue_count = 0;
-        const float priority = 1.0f;
-        queue_infos[queue_count++] = (VkDeviceQueueCreateInfo) {
-            .sType            = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
-            .queueFamilyIndex = device->graphics_queue_idx,
-            .queueCount       = 1,
-            .pQueuePriorities = &priority,
+        RB_VK_QueueFamilies queue_families = rb_vk_queue_families_select(backend, device->vk_gpu);
+        u32 requested_queue_counts[RB_QUEUE_KIND_COUNT] = {
+            [RB_QueueKind_General / RB_QUEUE_PER_KIND_MAX] = DOT_MAX(desc->general_queue_count, 1),
+            [RB_QueueKind_Compute / RB_QUEUE_PER_KIND_MAX] = desc->compute_queue_count,
+            [RB_QueueKind_Copy    / RB_QUEUE_PER_KIND_MAX] = desc->copy_queue_count,
         };
+        String8 queue_kind_names[RB_QUEUE_KIND_COUNT] = { str8_lit("general"), str8_lit("compute"), str8_lit("copy") };
+        f32 queue_priorities[RB_QUEUE_PER_KIND_MAX];
+        for(u32 i = 0; i < RB_QUEUE_PER_KIND_MAX; ++i){
+            queue_priorities[i] = 1.0f;
+        }
 
-        if(!shared_present_graphics_queues){
-            queue_infos[queue_count++] = (VkDeviceQueueCreateInfo) {
+        VkDeviceQueueCreateInfo queue_infos[RB_QUEUE_KIND_COUNT];
+        u32 queue_info_count = 0;
+        for(u32 block = 0; block < RB_QUEUE_KIND_COUNT; ++block){
+            u32 available_count = queue_families.available_count[block];
+            b32 is_kind_missing = requested_queue_counts[block] > 0 && available_count == 0;
+            if(is_kind_missing){
+                log_warning("{} {} queue(s) requested, but the GPU has no {} queue family", fmt_uint(requested_queue_counts[block]), fmt_str8(queue_kind_names[block]), fmt_str8(queue_kind_names[block]));
+            }
+            u32 offered_count = DOT_MIN(available_count, RB_QUEUE_PER_KIND_MAX);
+            u32 queue_count   = DOT_MIN(requested_queue_counts[block], offered_count);
+            device->queue_counts[block] = queue_count;
+            if(queue_count == 0){
+                continue;
+            }
+            device->used_queue_family_indices[device->used_queue_family_count++] = queue_families.family_index[block];
+            queue_infos[queue_info_count++] = (VkDeviceQueueCreateInfo){
                 .sType            = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
-                .queueFamilyIndex = device->present_queue_idx,
-                .queueCount       = 1,
-                .pQueuePriorities = &priority,
+                .queueFamilyIndex = queue_families.family_index[block],
+                .queueCount       = queue_count,
+                .pQueuePriorities = queue_priorities,
             };
         }
+        device->copy_texture_granularity = queue_families.copy_texture_granularity;
 
         RB_VK_DeviceFeatureSupport feature_support = rb_vk_physical_device_all_required_extensions(vk, &rb_vk_g_config, device->vk_gpu);
 
@@ -2517,7 +2563,7 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
         VkDeviceCreateInfo device_create_info = {
             .sType                   = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
             .pQueueCreateInfos       = queue_infos,
-            .queueCreateInfoCount    = queue_count,
+            .queueCreateInfoCount    = queue_info_count,
             .pEnabledFeatures        = &core_features,
             .ppEnabledExtensionNames = extensions,
             .enabledExtensionCount   = extension_count,
@@ -2527,17 +2573,19 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
         RB_VK_CHECK(vk->vkCreateDevice(device->vk_gpu, &device_create_info, NULL, &device->vk_device));
         rb_vk_procedures_load_device(vk, device->vk_device);
 
-        vk->vkGetDeviceQueue(device->vk_device, device->graphics_queue_idx, 0, &device->graphics_queue);
-
-        {
-            u32 family_count = 0;
-            vk->vkGetPhysicalDeviceQueueFamilyProperties(device->vk_gpu, &family_count, NULL);
-            VkQueueFamilyProperties *families = push_array(s.arena, VkQueueFamilyProperties, family_count);
-            vk->vkGetPhysicalDeviceQueueFamilyProperties(device->vk_gpu, &family_count, families);
-            b32 has_timestamps = families[device->graphics_queue_idx].timestampValidBits > 0;
-            device->timestamp_query_count = has_timestamps ? desc->timestamp_query_max : 0;
-            device->timestamp_period_ns   = device->device_properties->limits.timestampPeriod;
+        for(u32 block = 0; block < RB_QUEUE_KIND_COUNT; ++block){
+            for(u32 local_index = 0; local_index < device->queue_counts[block]; ++local_index){
+                RB_VK_Queue *queue = &device->queues[block * RB_QUEUE_PER_KIND_MAX + local_index];
+                queue->family_index   = queue_families.family_index[block];
+                queue->has_timestamps = queue_families.has_timestamps[block];
+                vk->vkGetDeviceQueue(device->vk_device, queue->family_index, local_index, &queue->vk_queue);
+            }
+            log_info("Created {} {} queue(s)", fmt_uint(device->queue_counts[block]), fmt_str8(queue_kind_names[block]));
         }
+
+        b32 has_general_timestamps = device->queues[RB_QueueKind_General].has_timestamps;
+        device->timestamp_query_count = has_general_timestamps ? desc->timestamp_query_max : 0;
+        device->timestamp_period_ns   = device->device_properties->limits.timestampPeriod;
         if(device->timestamp_query_count && feature_support.is_enabled[RB_VK_DeviceFeatureKind_CalibratedTimestamps]){
 #if DOT_OS_WINDOWS
             device->host_time_domain = VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR;
@@ -2558,12 +2606,6 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
         }
         if(device->timestamp_query_count && !device->has_calibrated_timestamps){
             log_info("Calibrated timestamps unsupported, GPU profile zones can drift from CPU zones");
-        }
-        if(shared_present_graphics_queues){
-            device->present_queue = device->graphics_queue;
-        } else {
-            FatalError("Different present and graphics queues unsupported");
-            // vkGetDeviceQueue(device->vk_device, device->graphics_queue_idx, 0, &device->present_queue);
         }
     }
     {
@@ -2689,6 +2731,13 @@ rb_vk_device_info(RB_Device device)
     rb_info.has_descriptor_heap     = backend->device.has_descriptor_heap;
     rb_info.has_mesh_shaders        = backend->device.has_mesh_shaders;
     rb_info.has_texture_compression_bc = backend->device.has_texture_compression_bc;
+    rb_info.general_queue_count        = backend->device.queue_counts[RB_QueueKind_General / RB_QUEUE_PER_KIND_MAX];
+    rb_info.compute_queue_count        = backend->device.queue_counts[RB_QueueKind_Compute / RB_QUEUE_PER_KIND_MAX];
+    rb_info.copy_queue_count           = backend->device.queue_counts[RB_QueueKind_Copy    / RB_QUEUE_PER_KIND_MAX];
+    rb_info.copy_texture_granularity   = backend->device.copy_texture_granularity;
+    rb_info.has_general_queue_timestamps = backend->device.queues[RB_QueueKind_General].has_timestamps;
+    rb_info.has_compute_queue_timestamps = backend->device.queues[RB_QueueKind_Compute].has_timestamps;
+    rb_info.has_copy_queue_timestamps    = backend->device.queues[RB_QueueKind_Copy].has_timestamps;
     rb_info.name = str8_from_cstring(properties->deviceName);
     return(rb_info);
 }
@@ -2915,20 +2964,23 @@ rb_vk_cmd_list_swapchain_frame_acquire(RB_CommandList cmd_list_h)
 }
 
 internal RB_CommandAllocator
-rb_vk_cmd_allocator_create(RB_Device device)
+rb_vk_cmd_allocator_create(RB_Device device, u32 queue)
 {
     RB_VK_BackendCtx  *backend = RB_HANDLE_UNPACK(RB_VK_BackendCtx*, device);
     RB_VK_Procedures  *vk      = &backend->procedures;
+    RB_VK_Queue       *vk_queue = rb_vk_queue_from_index(&backend->device, queue);
 
     RB_VK_CommandAllocator *pool = SLL_STACK_POP_Z(backend->command_pool_free);
     if(!pool){
         pool = push_struct_no_zero(backend->permanent_arena, RB_VK_CommandAllocator);
     }
-    pool->backend = backend;
+    pool->backend            = backend;
+    pool->queue_family_index = vk_queue->family_index;
+    pool->has_timestamps     = cast(b8)(vk_queue->has_timestamps && backend->device.timestamp_query_count > 0);
 
     VkCommandPoolCreateInfo create_info = {0};
     create_info.sType            = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-    create_info.queueFamilyIndex = backend->device.graphics_queue_idx;
+    create_info.queueFamilyIndex = vk_queue->family_index;
 
     RB_VK_CHECK(vk->vkCreateCommandPool(backend->device.vk_device, &create_info, NULL, &pool->vk_pool));
     RB_CommandAllocator h = RB_HANDLE_PACK(RB_CommandAllocator, RB_BackendKind_Vk, pool);
@@ -2999,7 +3051,7 @@ rb_vk_cmd_list_begin(RB_CommandAllocator pool_h)
         alloc_info.commandBufferCount = 1;
         RB_VK_CHECK(vk->vkAllocateCommandBuffers(device, &alloc_info, &cmd->vk_cmd));
 
-        if(backend->device.timestamp_query_count){
+        if(pool->has_timestamps){
             VkQueryPoolCreateInfo query_info = {0};
             query_info.sType      = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
             query_info.queryType  = VK_QUERY_TYPE_TIMESTAMP;
@@ -3494,13 +3546,25 @@ rb_vk_cmd_list_debug_label_end(RB_CommandList cmd_list_h)
     vk->vkCmdEndDebugUtilsLabelEXT(cmd->vk_cmd);
 }
 
+internal VkSemaphoreSubmitInfo
+rb_vk_semaphore_submit_info_from_timeline_point(RB_TimelinePoint point)
+{
+    RB_VK_TimelineSemaphore *timeline = RB_HANDLE_UNPACK(RB_VK_TimelineSemaphore*, point.semaphore);
+    VkSemaphoreSubmitInfo info = {
+        .sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+        .semaphore = timeline->vk_semaphore,
+        .value     = point.value,
+        .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+    };
+    return(info);
+}
+
 internal RB_VK_CommandListSubmitInfos
-rb_vk_submit_infos_from_commands(Arena *arena, RB_VK_BackendCtx *backend, RB_CommandList *cmds, u32 count)
+rb_vk_submit_infos_from_commands(Arena *arena, RB_CommandList *cmds, u32 count)
 {
     u32 epilogue_count = 0;
     for(u32 i = 0; i < count; ++i){
         RB_VK_CommandList *cmd = RB_HANDLE_UNPACK(RB_VK_CommandList*, cmds[i]);
-        Assert(cmd->allocator->backend == backend, "Submitting a command buffer recorded on another device");
         cmd->is_submitted = true;
         if(cmd->has_epilogue){ epilogue_count += 1; }
     }
@@ -3539,22 +3603,24 @@ rb_vk_submit(RB_Device device, RB_SubmitDesc *desc)
         Assert(!cmd->acquired_swapchain_image, "A command buffer passed to rb_cmd_list_swapchain_frame_acquire must be submitted with rb_submit_and_present");
     }
     Scratch scratch = scratch_begin(0,0);
-    RB_VK_CommandListSubmitInfos cmd_list_infos = rb_vk_submit_infos_from_commands(scratch.arena, backend, desc->command_buffers, count);
+    RB_VK_CommandListSubmitInfos cmd_list_infos = rb_vk_submit_infos_from_commands(scratch.arena, desc->command_buffers, count);
 
-    RB_VK_TimelineSemaphore *completion = RB_HANDLE_UNPACK(RB_VK_TimelineSemaphore*, desc->completion.semaphore);
-    VkSemaphoreSubmitInfo signal_info = {0};
-    signal_info.sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-    signal_info.semaphore = completion->vk_semaphore;
-    signal_info.value     = desc->completion.value;
-    signal_info.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    VkSemaphoreSubmitInfo *wait_infos = push_array(scratch.arena, VkSemaphoreSubmitInfo, desc->wait_count);
+    for(u32 i = 0; i < desc->wait_count; ++i){
+        wait_infos[i] = rb_vk_semaphore_submit_info_from_timeline_point(desc->waits[i]);
+    }
+    VkSemaphoreSubmitInfo signal_info = rb_vk_semaphore_submit_info_from_timeline_point(desc->completion);
 
     VkSubmitInfo2 submit = {0};
     submit.sType                     = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    submit.waitSemaphoreInfoCount    = desc->wait_count;
+    submit.pWaitSemaphoreInfos       = wait_infos;
     submit.commandBufferInfoCount    = cast(u32)cmd_list_infos.count;
     submit.pCommandBufferInfos       = cmd_list_infos.data;
     submit.signalSemaphoreInfoCount  = 1;
     submit.pSignalSemaphoreInfos     = &signal_info;
-    RB_VK_CHECK(vk->vkQueueSubmit2(backend->device.graphics_queue, 1, &submit, VK_NULL_HANDLE));
+    RB_VK_Queue *queue = rb_vk_queue_from_index(&backend->device, desc->queue);
+    RB_VK_CHECK(vk->vkQueueSubmit2(queue->vk_queue, 1, &submit, VK_NULL_HANDLE));
     scratch_end(scratch);
 }
 
@@ -3565,7 +3631,9 @@ rb_vk_submit_and_present(RB_Device device, RB_SubmitDesc *desc)
     RB_VK_Procedures *vk = &backend->procedures;
     RB_VK_Swapchain *swapchain = &backend->swapchain;
     Assert(swapchain->image_acquired &&swapchain->acquiring_cmd && swapchain->present_context, "Presenting without an acquired swapchain image");
+    Assert(desc->queue == RB_QueueKind_General, "Presenting submits go to general queue 0, not queue {}", fmt_uint(desc->queue));
     RB_VK_PresentContext *context = swapchain->present_context;
+    VkQueue present_queue = backend->device.queues[RB_QueueKind_General].vk_queue;
 
     u32 count = desc->command_buffer_count;
     Assert(count > 0, "Presenting needs at least one command buffer");
@@ -3580,10 +3648,14 @@ rb_vk_submit_and_present(RB_Device device, RB_SubmitDesc *desc)
 #endif
 
     Scratch scratch = scratch_begin(0,0);
-    RB_VK_CommandListSubmitInfos cmd_list_infos = rb_vk_submit_infos_from_commands(scratch.arena, backend, desc->command_buffers, count);
+    RB_VK_CommandListSubmitInfos cmd_list_infos = rb_vk_submit_infos_from_commands(scratch.arena, desc->command_buffers, count);
 
-    RB_VK_TimelineSemaphore *completion = RB_HANDLE_UNPACK(RB_VK_TimelineSemaphore*, desc->completion.semaphore);
-    VkSemaphoreSubmitInfo wait_info = {
+    u32 wait_count = desc->wait_count + 1;
+    VkSemaphoreSubmitInfo *wait_infos = push_array(scratch.arena, VkSemaphoreSubmitInfo, wait_count);
+    for(u32 i = 0; i < desc->wait_count; ++i){
+        wait_infos[i] = rb_vk_semaphore_submit_info_from_timeline_point(desc->waits[i]);
+    }
+    wait_infos[desc->wait_count] = (VkSemaphoreSubmitInfo){
         .sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
         .semaphore = context->image_acquired_semaphore,
         .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
@@ -3595,12 +3667,7 @@ rb_vk_submit_and_present(RB_Device device, RB_SubmitDesc *desc)
             .semaphore = context->render_finished_semaphore,
             .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
         },
-        {
-            .sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
-            .semaphore = completion->vk_semaphore,
-            .value     = desc->completion.value,
-            .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-        },
+        rb_vk_semaphore_submit_info_from_timeline_point(desc->completion),
         {
             .sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
             .semaphore = backend->presentation_retirement_semaphore,
@@ -3613,13 +3680,17 @@ rb_vk_submit_and_present(RB_Device device, RB_SubmitDesc *desc)
     {
         VkSubmitInfo2 submit = {0};
         submit.sType                    = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
-        submit.waitSemaphoreInfoCount   = 1;
-        submit.pWaitSemaphoreInfos      = &wait_info;
+
+        submit.waitSemaphoreInfoCount   = wait_count;
+        submit.pWaitSemaphoreInfos      = wait_infos;
+
         submit.commandBufferInfoCount   = cast(u32)cmd_list_infos.count;
-        submit.pCommandBufferInfos      = cmd_list_infos.data;
+        submit.pCommandBufferInfos      =          cmd_list_infos.data;
+
         submit.signalSemaphoreInfoCount = ArrayCount(signal_infos);
         submit.pSignalSemaphoreInfos    = signal_infos;
-        RB_VK_CHECK(vk->vkQueueSubmit2(backend->device.graphics_queue, 1, &submit, VK_NULL_HANDLE));
+
+        RB_VK_CHECK(vk->vkQueueSubmit2(present_queue, 1, &submit, VK_NULL_HANDLE));
 
         RB_VK_CHECK(vk->vkResetFences(backend->device.vk_device, 1, &context->present_fence));
         VkSwapchainPresentFenceInfoKHR fence_info = {
@@ -3636,7 +3707,7 @@ rb_vk_submit_and_present(RB_Device device, RB_SubmitDesc *desc)
 	        .waitSemaphoreCount = 1,
 	        .pImageIndices = &swapchain->image_index,
 	    };
-	    VkResult present_result = vk->vkQueuePresentKHR(backend->device.graphics_queue, &presentInfo);
+	    VkResult present_result = vk->vkQueuePresentKHR(present_queue, &presentInfo);
 	    context->is_present_pending  = true;
 	    context->presented_swapchain = swapchain->swapchain;
 	    if(present_result == VK_ERROR_OUT_OF_DATE_KHR || present_result == VK_SUBOPTIMAL_KHR){

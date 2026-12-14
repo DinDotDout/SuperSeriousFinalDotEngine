@@ -905,7 +905,7 @@ dot_model_importer_init(DOT_ModelImporter *importer, RN_RenderCtx *renderer)
     RB_Device device = renderer->device;
     importer->renderer = renderer;
     for EACH_INDEX(i, DOT_BAKE_BATCH_COUNT){
-        importer->batch_command_allocator[i] = rb_cmd_allocator_create(device);
+        importer->batch_command_allocator[i] = rb_cmd_allocator_create(device, RB_QueueKind_General);
         importer->batch_staging[i]  = rb_gpu_arena_create(device, RB_MemoryKind_Staging,  dot_g_bake_staging_size_b);
         importer->batch_scratch[i]  = rb_gpu_arena_create(device, RB_MemoryKind_GpuOnly,  dot_g_bake_scratch_size_b);
         importer->batch_readback[i] = rb_gpu_arena_create(device, RB_MemoryKind_Readback, dot_g_bake_readback_size_b);

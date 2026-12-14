@@ -386,7 +386,7 @@ internal RB_PSO                  rb_pso_mesh_create(RB_Device device, String8 ts
 internal RB_PSO                  rb_pso_compute_create(RB_Device device, String8 cs_spirv)                              { return(RB(device)->pso_compute_create(device, cs_spirv)); }
 internal void                    rb_pso_destroy(RB_PSO pso)                                                             { RB(pso)->pso_destroy(pso); }
 
-internal RB_CommandAllocator     rb_cmd_allocator_create(RB_Device device)                                              { return(RB(device)->cmd_allocator_create(device)); }
+internal RB_CommandAllocator     rb_cmd_allocator_create(RB_Device device, u32 queue)                                   { return(RB(device)->cmd_allocator_create(device, queue)); }
 internal void                    rb_cmd_allocator_destroy(RB_CommandAllocator pool)                                     { RB(pool)->cmd_allocator_destroy(pool); }
 internal void                    rb_cmd_allocator_reset(RB_CommandAllocator pool)                                       { RB(pool)->cmd_allocator_reset(pool); }
 internal void                    rb_cmd_allocator_read_timestamps(RB_CommandAllocator pool)                             { RB(pool)->cmd_allocator_read_timestamps(pool); }

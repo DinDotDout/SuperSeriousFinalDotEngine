@@ -51,7 +51,7 @@ internal RB_PSO                  rb_null_pso_mesh_create(RB_Device device, Strin
 internal RB_PSO                  rb_null_pso_compute_create(RB_Device device, String8 cs_spirv){ return((RB_PSO){0}); }
 internal void                    rb_null_pso_destroy(RB_PSO pso){}
 
-internal RB_CommandAllocator     rb_null_cmd_allocator_create(RB_Device device){ return((RB_CommandAllocator){0}); }
+internal RB_CommandAllocator     rb_null_cmd_allocator_create(RB_Device device, u32 queue){ return((RB_CommandAllocator){0}); }
 internal void                    rb_null_cmd_allocator_destroy(RB_CommandAllocator pool){}
 internal void                    rb_null_cmd_allocator_reset(RB_CommandAllocator pool){}
 internal void                    rb_null_cmd_allocator_read_timestamps(RB_CommandAllocator pool){}

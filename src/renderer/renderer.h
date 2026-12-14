@@ -224,10 +224,11 @@ typedef struct RN_Resources
 ////////////////////////////////////////////////////////////////
 /// RN_FRAME_TYPES
 
+// One Tracy GPU context per queue that can write timestamps; the context id is the queue index
 typedef struct RN_Profile
 {
     u64 last_calibration_cpu_ns;
-    b8  enabled;
+    b8  has_queue_context[RB_QueueKind_Max];
     b8  supports_calibration;
 }RN_Profile;
 
@@ -251,6 +252,7 @@ typedef struct RN_FrameRecordCtx
 {
     RB_CommandList cmd;
     RN_FrameSlot    *frame_slot;
+    u32              queue; // RB_QueueKind + local index the cmd is submitted to, picks the Tracy GPU context
 
     b8 gpu_profile_enabled;
 

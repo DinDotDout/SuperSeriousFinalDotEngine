@@ -584,6 +584,19 @@ enum
 ////////////////////////////////////////////////////////////////
 /// RB_SUBMISSION
 
+enum { RB_QUEUE_PER_KIND_MAX = 8, RB_QUEUE_KIND_COUNT = 3 };
+
+// A queue is a kind plus a local index: RB_QueueKind_Compute + 1 is the second compute queue.
+// Each kind owns a block of RB_QUEUE_PER_KIND_MAX indices; kind / RB_QUEUE_PER_KIND_MAX is its block.
+// General queues do graphics, compute and copies, and general queue 0 presents
+typedef enum RB_QueueKind
+{
+    RB_QueueKind_General = 0,                         // graphics + compute
+    RB_QueueKind_Compute = RB_QUEUE_PER_KIND_MAX * 1,     // compute without graphics
+    RB_QueueKind_Copy    = RB_QUEUE_PER_KIND_MAX * 2, // transfer only
+    RB_QueueKind_Max     = RB_QUEUE_PER_KIND_MAX * RB_QUEUE_KIND_COUNT,
+}RB_QueueKind;
+
 typedef struct RB_TimelinePoint
 {
     RB_TimelineSemaphore semaphore;
@@ -605,6 +618,11 @@ typedef struct RB_SubmitDesc
 {
     RB_CommandList *command_buffers;
     u32 command_buffer_count;
+
+    RB_TimelinePoint *waits; // GPU waits before any command buffer runs, covering all stages; any queue's timeline
+    u32 wait_count;
+
+    u32 queue; // RB_QueueKind + local index, zero is general queue 0; any queue of the allocators' family
 
     RB_TimelinePoint completion;
 }RB_SubmitDesc;
@@ -670,6 +688,9 @@ typedef struct RB_DeviceDesc
     // bool             compute_queue;
     u32                timestamp_query_max; // Per command buffer; 0 disables rb_cmd_write_timestamp
     u32                frame_overlap;
+    u32                general_queue_count; // Requested counts, capped to what the GPU offers; general is at least 1
+    u32                compute_queue_count;
+    u32                copy_queue_count;
     RB_FormatKind      swapchain_format;
     RB_ColorSpaceKind  swapchain_color_space;
     RB_FormatKind      depth_format;
@@ -704,6 +725,15 @@ typedef struct RB_DeviceInfo
     b8  has_mesh_shaders;
     b8  has_descriptor_heap;
     b8  has_texture_compression_bc;
+
+    u32   general_queue_count;
+    u32   compute_queue_count;
+    u32   copy_queue_count;
+    u32x3 copy_texture_granularity; // Copy-queue texture copies align to these texel blocks, except at mip edges; zero = whole mips only
+
+    b8 has_general_queue_timestamps;
+    b8 has_compute_queue_timestamps;
+    b8 has_copy_queue_timestamps;
 }RB_DeviceInfo;
 
 ////////////////////////////////////////////////////////////////
@@ -778,7 +808,7 @@ X(  pso_mesh_create,                  RB_PSO,                 (RB_Device device,
 X(  pso_compute_create,               RB_PSO,                 (RB_Device device, String8 cs_spirv))\
 X(  pso_destroy,                      void,                   (RB_PSO pso))\
 \
-X(  cmd_allocator_create,              RB_CommandAllocator,   (RB_Device device))\
+X(  cmd_allocator_create,              RB_CommandAllocator,   (RB_Device device, u32 queue))\
 X(  cmd_allocator_destroy,             void,                  (RB_CommandAllocator pool))\
 X(  cmd_allocator_reset,               void,                  (RB_CommandAllocator pool))\
 X(  cmd_allocator_read_timestamps,     void,                  (RB_CommandAllocator pool))\

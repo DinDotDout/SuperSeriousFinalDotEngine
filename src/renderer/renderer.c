@@ -23,6 +23,9 @@ DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_device_permanent_memory_size_b, DOT_MB
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_device_transient_memory_size_b, DOT_KB(512));
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_timestamp_query_max, 64); // Per command buffer; 0 disables rb_cmd_list_write_timestamp
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_frame_overlap, 3);
+DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_general_queue_count, 1);
+DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_compute_queue_count, 0);
+DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_copy_queue_count, 0);
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_swapchain_format, RB_FormatKind_Bgra8_Srgb);
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_swapchain_color_space, RB_ColorSpaceKind_Srgb);
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_depth_stencil_format, RB_FormatKind_D32_Float);
@@ -38,8 +41,6 @@ DOT_SETTING(u32,"Shader", rn_g_shader_reload_poll_ms, 250);
 
 enum
 {
-    RN_PROFILE_GPU_CONTEXT_ID = 0,
-
     RN_TRACY_GPU_CONTEXT_TYPE_VULKAN      = 2,
     RN_TRACY_GPU_CONTEXT_TYPE_DIRECT3D12  = 4,
     RN_TRACY_GPU_CONTEXT_FLAG_CALIBRATION = 1 << 0,
@@ -104,6 +105,9 @@ rn_create(OS_NativeWindow native_window)
         .transient_memory_size = rn_g_device_transient_memory_size_b,
         .timestamp_query_max   = rn_g_timestamp_query_max,
         .frame_overlap         = rn_g_frame_overlap,
+        .general_queue_count   = rn_g_general_queue_count,
+        .compute_queue_count   = rn_g_compute_queue_count,
+        .copy_queue_count      = rn_g_copy_queue_count,
         .swapchain_format      = cast(RB_FormatKind) rn_g_swapchain_format,
         .swapchain_color_space = cast(RB_ColorSpaceKind) rn_g_swapchain_color_space,
         .depth_format          = cast(RB_FormatKind) rn_g_depth_stencil_format,
@@ -129,7 +133,7 @@ rn_create(OS_NativeWindow native_window)
     renderer->resources.data_heap    = rb_gpu_tlsf_heap_create(renderer->device, renderer->permanent_arena, rn_g_data_heap_size_b, rn_g_data_heap_block_max);
     for EACH_INDEX(i, renderer->frame_slot_count){
         renderer->frame_slots[i].frame_heap = rb_gpu_arena_create(renderer->device, RB_MemoryKind_CpuToGpu, rn_g_frame_heap_size_b);
-        renderer->frame_slots[i].frame_command_allocator = rb_cmd_allocator_create(renderer->device);
+        renderer->frame_slots[i].frame_command_allocator = rb_cmd_allocator_create(renderer->device, RB_QueueKind_General);
         renderer->frame_slots[i].timestamp_values = push_array(renderer->permanent_arena, u64, rn_g_timestamp_query_max);
     }
     renderer->uploads.pending_upload_mutex = mutex_alloc();
@@ -137,7 +141,7 @@ rn_create(OS_NativeWindow native_window)
     renderer->uploads.batch_count = rn_g_upload_batch_count;
     renderer->uploads.batches     = push_array(renderer->permanent_arena, RN_UploadBatch, rn_g_upload_batch_count);
     for(i64 i = 0; i < renderer->uploads.batch_count; ++i){
-        renderer->uploads.batches[i].pool    = rb_cmd_allocator_create(renderer->device);
+        renderer->uploads.batches[i].pool    = rb_cmd_allocator_create(renderer->device, RB_QueueKind_General);
         renderer->uploads.batches[i].staging = rb_gpu_arena_create(renderer->device, RB_MemoryKind_Staging, rn_g_upload_batch_staging_size_b);
     }
 
@@ -317,7 +321,7 @@ rn_gpu_profile_begin(RN_FrameRecordCtx *record, String8 name, SourceLocation loc
     if(record->gpu_profile_enabled){
         u64 srcloc = ___tracy_alloc_srcloc_name(location.line, location.file.cstr, cast(size_t)location.file.size, func.cstr, cast(size_t)func.size, cast(const char*)name.str, cast(size_t)name.size, 0);
         u16 query_id = rn_gpu_timestamp_write(record);
-        ___tracy_emit_gpu_zone_begin_alloc_serial((struct ___tracy_gpu_zone_begin_data){ .srcloc = srcloc, .queryId = query_id, .context = RN_PROFILE_GPU_CONTEXT_ID });
+        ___tracy_emit_gpu_zone_begin_alloc_serial((struct ___tracy_gpu_zone_begin_data){ .srcloc = srcloc, .queryId = query_id, .context = cast(u8)record->queue });
     }
 #endif
 }
@@ -328,7 +332,7 @@ rn_gpu_profile_end(RN_FrameRecordCtx *record)
 #if DOT_ENABLED(TRACY_ENABLE)
     if(record->gpu_profile_enabled){
         u16 query_id = rn_gpu_timestamp_write(record);
-        ___tracy_emit_gpu_zone_end_serial((struct ___tracy_gpu_zone_end_data){ .queryId = query_id, .context = RN_PROFILE_GPU_CONTEXT_ID });
+        ___tracy_emit_gpu_zone_end_serial((struct ___tracy_gpu_zone_end_data){ .queryId = query_id, .context = cast(u8)record->queue });
     }
 #endif
     rb_cmd_list_debug_label_end(record->cmd);
@@ -341,14 +345,18 @@ rn_gpu_profile_collect(RN_RenderCtx *renderer, RN_FrameSlot *frame_slot)
     rb_cmd_allocator_read_timestamps(frame_slot->frame_command_allocator);
     for(u32 i = 0; i < frame_slot->timestamp_count; ++i){
         u16 query_id = cast(u16)(frame_slot->slot_index * rn_g_timestamp_query_max + i);
-        ___tracy_emit_gpu_time_serial((struct ___tracy_gpu_time_data){ .gpuTime = cast(i64)frame_slot->timestamp_values[i], .queryId = query_id, .context = RN_PROFILE_GPU_CONTEXT_ID });
+        ___tracy_emit_gpu_time_serial((struct ___tracy_gpu_time_data){ .gpuTime = cast(i64)frame_slot->timestamp_values[i], .queryId = query_id, .context = RB_QueueKind_General });
     }
     if(renderer->profile.supports_calibration){
         RB_TimestampCalibration calibration = rb_timestamp_calibrate(renderer->device);
         if(calibration.valid && calibration.cpu_ns > renderer->profile.last_calibration_cpu_ns){
             i64 cpu_delta = cast(i64)(calibration.cpu_ns - renderer->profile.last_calibration_cpu_ns);
             renderer->profile.last_calibration_cpu_ns = calibration.cpu_ns;
-            ___tracy_emit_gpu_calibration_serial((struct ___tracy_gpu_calibration_data){ .gpuTime = cast(i64)calibration.gpu_ticks, .cpuDelta = cpu_delta, .context = RN_PROFILE_GPU_CONTEXT_ID });
+            for(u32 queue = 0; queue < RB_QueueKind_Max; ++queue){
+                if(renderer->profile.has_queue_context[queue]){
+                    ___tracy_emit_gpu_calibration_serial((struct ___tracy_gpu_calibration_data){ .gpuTime = cast(i64)calibration.gpu_ticks, .cpuDelta = cpu_delta, .context = cast(u8)queue });
+                }
+            }
         }
     }
 #else
@@ -360,6 +368,7 @@ rn_gpu_profile_collect(RN_RenderCtx *renderer, RN_FrameSlot *frame_slot)
 internal void
 rn_gpu_profile_init(RN_RenderCtx *renderer, RB_DeviceInfo *device_info)
 {
+    DOT_UNUSED(renderer, device_info);
 #if DOT_ENABLED(TRACY_ENABLE)
     b32 device_has_timestamps = device_info->timestamp_period_ns > 0.0f;
     if(!device_has_timestamps){
@@ -379,38 +388,69 @@ rn_gpu_profile_init(RN_RenderCtx *renderer, RB_DeviceInfo *device_info)
         return;
     }
 
-    i64 gpu_time = 0;
-    u8  flags    = 0;
+    u8 flags = 0;
     RB_TimestampCalibration calibration = rb_timestamp_calibrate(renderer->device);
     if(calibration.valid){
-        gpu_time = cast(i64)calibration.gpu_ticks;
-        flags    = RN_TRACY_GPU_CONTEXT_FLAG_CALIBRATION;
+        flags = RN_TRACY_GPU_CONTEXT_FLAG_CALIBRATION;
         renderer->profile.supports_calibration    = true;
         renderer->profile.last_calibration_cpu_ns = calibration.cpu_ns;
-    }else{
-        RN_FrameSlot *frame_slot = rn_frame_slot_current(renderer);
-        u64 timestamp = 0;
-        RB_CommandList cmd = rb_cmd_list_begin(frame_slot->frame_command_allocator);
-        rb_cmd_list_write_timestamp(cmd, &timestamp, RB_StageBit_AllCommands);
-        rb_cmd_list_end(cmd);
-        RB_TimelinePoint completion = rn_standalone_submit(renderer, cmd);
-        rb_timeline_wait(completion);
-        rb_cmd_allocator_read_timestamps(frame_slot->frame_command_allocator);
-        gpu_time = cast(i64)timestamp;
     }
 
-    ___tracy_emit_gpu_new_context_serial((struct ___tracy_gpu_new_context_data){
-        .gpuTime = gpu_time,
-        .period  = device_info->timestamp_period_ns,
-        .context = RN_PROFILE_GPU_CONTEXT_ID,
-        .flags   = flags,
-        .type    = context_type,
-    });
-    String8 context_name = str8("GPU");
-    ___tracy_emit_gpu_context_name_serial((struct ___tracy_gpu_context_name_data){ .context = RN_PROFILE_GPU_CONTEXT_ID, .name = cast(const char*)context_name.str, .len = cast(u16)context_name.size });
-    renderer->profile.enabled = true;
-#else
-    DOT_UNUSED(renderer, device_info);
+    u32 queue_counts[RB_QUEUE_KIND_COUNT] = {
+        [RB_QueueKind_General / RB_QUEUE_PER_KIND_MAX] = device_info->general_queue_count,
+        [RB_QueueKind_Compute / RB_QUEUE_PER_KIND_MAX] = device_info->compute_queue_count,
+        [RB_QueueKind_Copy    / RB_QUEUE_PER_KIND_MAX] = device_info->copy_queue_count,
+    };
+    b8 has_queue_timestamps[RB_QUEUE_KIND_COUNT] = {
+        [RB_QueueKind_General / RB_QUEUE_PER_KIND_MAX] = device_info->has_general_queue_timestamps,
+        [RB_QueueKind_Compute / RB_QUEUE_PER_KIND_MAX] = device_info->has_compute_queue_timestamps,
+        [RB_QueueKind_Copy    / RB_QUEUE_PER_KIND_MAX] = device_info->has_copy_queue_timestamps,
+    };
+    String8 queue_kind_names[RB_QUEUE_KIND_COUNT] = { str8_lit("General"), str8_lit("Compute"), str8_lit("Copy") };
+
+    Scratch scratch = scratch_begin(0,0);
+    for(u32 block = 0; block < RB_QUEUE_KIND_COUNT; ++block){
+        if(!has_queue_timestamps[block]){
+            continue;
+        }
+        for(u32 local_index = 0; local_index < queue_counts[block]; ++local_index){
+            u32 queue = block * RB_QUEUE_PER_KIND_MAX + local_index;
+
+            i64 gpu_time = 0;
+            if(calibration.valid){
+                gpu_time = cast(i64)calibration.gpu_ticks;
+            }else{
+                RB_CommandAllocator allocator = rb_cmd_allocator_create(renderer->device, queue);
+                RB_TimelineSemaphore timeline = rb_timeline_create(renderer->device, 0);
+                u64 timestamp = 0;
+                RB_CommandList cmd = rb_cmd_list_begin(allocator);
+                rb_cmd_list_write_timestamp(cmd, &timestamp, RB_StageBit_AllCommands);
+                rb_cmd_list_end(cmd);
+                RB_TimelinePoint completion = { timeline, 1 };
+                MUTEX_SCOPE(renderer->queue_submit_mutex)
+                {
+                    rb_submit(renderer->device, &(RB_SubmitDesc){ .command_buffers = &cmd, .command_buffer_count = 1, .queue = queue, .completion = completion });
+                }
+                rb_timeline_wait(completion);
+                rb_cmd_allocator_read_timestamps(allocator);
+                rb_cmd_allocator_destroy(allocator);
+                rb_timeline_destroy(timeline);
+                gpu_time = cast(i64)timestamp;
+            }
+
+            ___tracy_emit_gpu_new_context_serial((struct ___tracy_gpu_new_context_data){
+                .gpuTime = gpu_time,
+                .period  = device_info->timestamp_period_ns,
+                .context = cast(u8)queue,
+                .flags   = flags,
+                .type    = context_type,
+            });
+            String8 context_name = str8_fmt(scratch.arena, "GPU {} {}", fmt_str8(queue_kind_names[block]), fmt_uint(local_index));
+            ___tracy_emit_gpu_context_name_serial((struct ___tracy_gpu_context_name_data){ .context = cast(u8)queue, .name = cast(const char*)context_name.str, .len = cast(u16)context_name.size });
+            renderer->profile.has_queue_context[queue] = true;
+        }
+    }
+    scratch_end(scratch);
 #endif
 }
 
@@ -1058,6 +1098,7 @@ rn_frame_begin(RN_RenderCtx *renderer, i32x2 swapchain_extent)
     renderer->current_record = (RN_FrameRecordCtx){
         .cmd        = cmd,
         .frame_slot = frame_slot,
+        .queue      = RB_QueueKind_General,
     };
     rb_cmd_list_descriptor_heaps_set(cmd, renderer->resources.texture_descriptor_slots.texture_heap, renderer->sampler_descriptor_slots.sampler_heap);
     rb_swapchain_extent_set(renderer->device, swapchain_extent);
@@ -1067,7 +1108,7 @@ rn_frame_begin(RN_RenderCtx *renderer, i32x2 swapchain_extent)
     renderer->frame_render_targets.swapchain_view = frame.view;
     b32 swapchain_image_acquired = RB_HANDLE_VALID(frame.view);
     if(swapchain_image_acquired){
-        renderer->current_record.gpu_profile_enabled = renderer->profile.enabled;
+        renderer->current_record.gpu_profile_enabled = renderer->profile.has_queue_context[renderer->current_record.queue];
         rn_frame_targets_resize(renderer, frame.extent);
     }
     }
