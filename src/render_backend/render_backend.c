@@ -265,6 +265,38 @@ rb_texture_format_info_from_format(RB_FormatKind fmt)
 }
 
 // Uncompressed color formats only. 3 channels map to the 4 channel format, loaders pad rgb to rgba
+internal b32
+rb_texture_format_view_compatible(RB_FormatKind texture_format, RB_FormatKind view_format)
+{
+    if(texture_format == view_format){
+        return(true);
+    }
+    RB_TextureFormatInfo texture_info = rb_texture_format_info_from_format(texture_format);
+    RB_TextureFormatInfo view_info    = rb_texture_format_info_from_format(view_format);
+    RB_TextureFormatFlags depth_stencil_flags = RB_TextureFormatBit_Depth | RB_TextureFormatBit_Stencil;
+    b32 has_depth_stencil = DOT_BITS_ANY(texture_info.format_flags, depth_stencil_flags) || DOT_BITS_ANY(view_info.format_flags, depth_stencil_flags);
+    if(has_depth_stencil){
+        return(false);
+    }
+
+    b32 is_texture_compressed = DOT_BITS_MATCH(texture_info.format_flags, RB_TextureFormatBit_Compressed);
+    b32 is_view_compressed    = DOT_BITS_MATCH(view_info.format_flags, RB_TextureFormatBit_Compressed);
+    if(!is_texture_compressed && !is_view_compressed){
+        b32 has_same_texel_size = texture_info.block_size != 0 && texture_info.block_size == view_info.block_size;
+        return(has_same_texel_size);
+    }
+
+    b32 is_compressed_pair = (texture_format == RB_FormatKind_Astc_4X4_Srgb  && view_format == RB_FormatKind_Astc_4X4_Unorm)
+       || (texture_format == RB_FormatKind_Astc_4X4_Unorm && view_format == RB_FormatKind_Astc_4X4_Srgb)
+       || (texture_format == RB_FormatKind_Bc3_Srgb       && view_format == RB_FormatKind_Bc3_Unorm)
+       || (texture_format == RB_FormatKind_Bc3_Unorm      && view_format == RB_FormatKind_Bc3_Srgb)
+       || (texture_format == RB_FormatKind_Bc6h_UFloat    && view_format == RB_FormatKind_Bc6h_SFloat)
+       || (texture_format == RB_FormatKind_Bc6h_SFloat    && view_format == RB_FormatKind_Bc6h_UFloat)
+       || (texture_format == RB_FormatKind_Bc7_Srgb       && view_format == RB_FormatKind_Bc7_Unorm)
+       || (texture_format == RB_FormatKind_Bc7_Unorm      && view_format == RB_FormatKind_Bc7_Srgb);
+    return(is_compressed_pair);
+}
+
 internal RB_FormatKind
 rb_texture_format_from_info(RB_TextureFormatInfo info)
 {
@@ -337,11 +369,12 @@ internal RB_GpuAddress           rb_gpu_heap_address(RB_GpuHeap heap)           
 internal void *                  rb_gpu_heap_cpu_address(RB_GpuHeap heap)                                               { return(RB(heap)->gpu_heap_cpu_address(heap)); }
 internal void                    rb_gpu_heap_write(RB_GpuHeap heap, i64 offset, void *data, i64 size)                   { RB(heap)->gpu_heap_write(heap, offset, data, size); }
 
-internal void                    rb_texture_descriptor_write(RB_GpuHeap heap, u32 index, RB_Texture texture, RB_TextureDescriptorKind kind) { RB(heap)->texture_descriptor_write(heap, index, texture, kind); }
+internal void                    rb_texture_descriptor_write(RB_GpuHeap heap, u32 index, RB_Texture texture, RB_TextureDescriptorKind kind, RB_TextureDescriptorDesc *desc) { RB(heap)->texture_descriptor_write(heap, index, texture, kind, desc); }
 internal void                    rb_sampler_descriptor_write(RB_GpuHeap heap, u32 index, RB_SamplerDesc *desc)          { RB(heap)->sampler_descriptor_write(heap, index, desc); }
 
 internal RB_TextureHeap          rb_texture_heap_create(RB_Device device, i64 bytes)                                    { return(RB(device)->texture_heap_create(device, bytes)); }
 internal void                    rb_texture_heap_destroy(RB_TextureHeap heap)                                           { RB(heap)->texture_heap_destroy(heap); }
+internal b32                     rb_texture_format_supported(RB_Device device, RB_FormatKind format_kind, RB_TextureUsageFlags usage) { return(RB(device)->texture_format_supported(device, format_kind, usage)); }
 internal SizeAlign               rb_texture_size_align(RB_Device device, RB_TextureDesc *desc)                          { return(RB(device)->texture_size_align(device, desc)); }
 internal RB_Texture              rb_texture_create(RB_TextureDesc *desc, RB_TextureHeap heap, i64 offset)               { return(RB(heap)->texture_create(desc, heap, offset)); }
 internal void                    rb_texture_destroy(RB_Texture texture_handle)                                          { RB(texture_handle)->texture_destroy(texture_handle); }

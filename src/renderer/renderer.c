@@ -177,7 +177,8 @@ rn_create(OS_NativeWindow native_window)
     RB_TlsfAllocation null_texture_heap_allocation = {0};
     RB_Texture null_texture = rn_texture_handle_create(renderer, &null_texture_desc, null_texture_data, &null_texture_heap_allocation);
     Assert(RB_HANDLE_VALID(null_texture), "Could not create the null texture");
-    rb_texture_descriptor_write(texture_descriptor_slots->texture_heap, RN_NULL_TEXTURE_SLOT, null_texture, RB_TextureDescriptorKind_Sampled);
+    RB_TextureDescriptorDesc null_texture_descriptor_desc = {0};
+    rb_texture_descriptor_write(texture_descriptor_slots->texture_heap, RN_NULL_TEXTURE_SLOT, null_texture, RB_TextureDescriptorKind_Sampled, &null_texture_descriptor_desc);
     renderer->null_texture = (RN_Texture){ .handle = null_texture, .slot = RN_NULL_TEXTURE_SLOT, .heap_allocation = null_texture_heap_allocation };
     return(renderer);
 }
@@ -262,10 +263,11 @@ rn_render_view_destroy(RN_RenderCtx *renderer, RB_RenderView handle)
 RB_RenderView
 rn_render_view_create(RN_RenderCtx *renderer, RB_Texture texture, RB_RenderViewDesc desc)
 {
-    RB_RenderView view = rb_render_view_create(texture, desc);
-    if(RB_HANDLE_VALID(view)){
-        MUTEX_SCOPE(renderer->resources.mutex)
-        {
+    RB_RenderView view = {0};
+    MUTEX_SCOPE(renderer->resources.mutex)
+    {
+        view = rb_render_view_create(texture, desc);
+        if(RB_HANDLE_VALID(view)){
             rn_live_handles_add(&renderer->resources.live_render_views, view.h);
         }
     }
@@ -465,12 +467,14 @@ rn_frame_targets_resize(RN_RenderCtx *renderer, i32x2 extent)
     i64 heap_size           = output_color_offset + output_color_size_align.size;
     renderer->frame_render_targets.texture_heap = rb_texture_heap_create(renderer->device, heap_size);
 
-    renderer->frame_render_targets.depth_texture    = rb_texture_create(&depth_desc, renderer->frame_render_targets.texture_heap, depth_offset);
-    renderer->frame_render_targets.depth_view       = rb_render_view_create(renderer->frame_render_targets.depth_texture, (RB_RenderViewDesc){0});
-    renderer->frame_render_targets.depth_slot       = rn_texture_slot_alloc(renderer, renderer->frame_render_targets.depth_texture, RB_TextureDescriptorKind_Sampled);
-
-    renderer->frame_render_targets.output_color_texture       = rb_texture_create(&output_color_desc, renderer->frame_render_targets.texture_heap, output_color_offset);
-    renderer->frame_render_targets.output_color_view          = rb_render_view_create(renderer->frame_render_targets.output_color_texture, (RB_RenderViewDesc){0});
+    MUTEX_SCOPE(renderer->resources.mutex)
+    {
+        renderer->frame_render_targets.depth_texture        = rb_texture_create(&depth_desc, renderer->frame_render_targets.texture_heap, depth_offset);
+        renderer->frame_render_targets.depth_view           = rb_render_view_create(renderer->frame_render_targets.depth_texture, (RB_RenderViewDesc){0});
+        renderer->frame_render_targets.output_color_texture = rb_texture_create(&output_color_desc, renderer->frame_render_targets.texture_heap, output_color_offset);
+        renderer->frame_render_targets.output_color_view    = rb_render_view_create(renderer->frame_render_targets.output_color_texture, (RB_RenderViewDesc){0});
+    }
+    renderer->frame_render_targets.depth_slot        = rn_texture_slot_alloc(renderer, renderer->frame_render_targets.depth_texture, RB_TextureDescriptorKind_Sampled);
     renderer->frame_render_targets.output_color_slot = rn_texture_slot_alloc(renderer, renderer->frame_render_targets.output_color_texture, RB_TextureDescriptorKind_Sampled);
 
     RB_Texture targets[] = { renderer->frame_render_targets.depth_texture, renderer->frame_render_targets.output_color_texture };
@@ -755,7 +759,8 @@ rn_texture_slot_alloc(RN_RenderCtx *renderer, RB_Texture texture, RB_TextureDesc
             texture_descriptor_slots->first_unused_slot += 1;
         }
     }
-    rb_texture_descriptor_write(texture_descriptor_slots->texture_heap, slot, texture, kind);
+    RB_TextureDescriptorDesc descriptor_desc = {0};
+    rb_texture_descriptor_write(texture_descriptor_slots->texture_heap, slot, texture, kind, &descriptor_desc);
     return(slot);
 }
 

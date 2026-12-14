@@ -38,7 +38,7 @@
     X(vkEnumeratePhysicalDevices) \
     X(vkGetPhysicalDeviceCalibrateableTimeDomainsKHR) \
     X(vkGetPhysicalDeviceFeatures) \
-    X(vkGetPhysicalDeviceFormatProperties) \
+    X(vkGetPhysicalDeviceFormatProperties2) \
     X(vkGetPhysicalDeviceImageFormatProperties2) \
     X(vkGetPhysicalDeviceMemoryProperties2) \
     X(vkGetPhysicalDeviceProperties) \
@@ -243,6 +243,8 @@ typedef struct RB_VK_Device
     VkTimeDomainKHR host_time_domain;
     u32 texture_memory_type;
     u64 texture_heap_alignment;
+
+    VkFormatFeatureFlags2 optimal_tiling_format_features[RB_FormatKind_Count];
 }RB_VK_Device;
 
 ////////////////////////////////////////////////////////////////
@@ -280,6 +282,7 @@ struct RB_VK_GpuHeap{
             VkDescriptorPool vk_pool;
             VkDescriptorSet  vk_set;
             VkSampler       *vk_samplers;
+            VkImageView     *vk_image_views; // one per texture slot, replaced when the slot is rewritten
         }descriptor_set;
     };
 };
@@ -315,22 +318,25 @@ typedef struct RB_VK_DescriptorSetLayout
 ////////////////////////////////////////////////////////////////
 /// RB_VK_TEXTURE
 
+// image_info.pNext points at format_list, which points at view_formats: fill in place, don't copy
+typedef struct RB_VK_ImageCreateInfo
+{
+    VkImageCreateInfo           image_info;
+    VkImageFormatListCreateInfo format_list;
+    VkFormat                    view_formats[RB_FormatKind_Count];
+}RB_VK_ImageCreateInfo;
+
 typedef struct RB_VK_Texture RB_VK_Texture;
 struct RB_VK_Texture
 {
     RB_VK_Texture    *next;
     RB_VK_BackendCtx *backend;
     VkImage     vk_image;
-    VkImageView vk_image_view;
     VkExtent3D  vk_extent3d;
     VkImageViewType vk_view_type;
 
     VkFormat           vk_format;
     VkImageAspectFlags vk_aspect;
-    VkImageUsageFlags  vk_usage;
-
-    u8 mip_levels;
-    u16 array_layers;
 
     DOT_DebugName16(debug_name)
 };
@@ -350,18 +356,14 @@ struct RB_VK_PSO
 ////////////////////////////////////////////////////////////////
 /// RB_VK_RENDER_PASS
 
-typedef struct RB_VK_SwapchainImage RB_VK_SwapchainImage;
 typedef struct RB_VK_RenderView RB_VK_RenderView;
 struct RB_VK_RenderView
 {
     RB_VK_RenderView  *next; // free list; only meaningful once destroyed
     RB_VK_BackendCtx  *backend;
-    VkImage            vk_image;
     VkImageView        vk_image_view;
-    VkFormat           vk_format;
-    VkImageAspectFlags vk_aspect;
     VkExtent2D         extent;
-    RB_VK_SwapchainImage *swapchain_image; // NULL for texture views
+    b8                 is_swapchain_view;
 };
 
 ////////////////////////////////////////////////////////////////
@@ -416,12 +418,12 @@ typedef struct RB_VK_SwapchainDetails
     u32                           image_count;
 }RB_VK_SwapchainDetails;
 
-struct RB_VK_SwapchainImage
+typedef struct RB_VK_SwapchainImage
 {
     VkImage       vk_image;
     VkImageView   vk_image_view;
     VkImageLayout vk_layout; // GENERAL once acquired, PRESENT_SRC at present
-};
+}RB_VK_SwapchainImage;
 
 typedef struct RB_VK_PresentContext
 {

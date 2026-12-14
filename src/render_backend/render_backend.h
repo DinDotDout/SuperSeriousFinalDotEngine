@@ -53,6 +53,14 @@ typedef enum RB_TextureDescriptorKind
     RB_TextureDescriptorKind_Storage,
 }RB_TextureDescriptorKind;
 
+typedef enum RB_TextureAspectKind
+{
+    RB_TextureAspectKind_Auto, // color, or depth before stencil
+    RB_TextureAspectKind_Color,
+    RB_TextureAspectKind_Depth,
+    RB_TextureAspectKind_Stencil,
+}RB_TextureAspectKind;
+
 ReflectEnum(u32, RB_FormatKind,
 {
     RB_FormatKind_None,
@@ -165,6 +173,7 @@ typedef struct RB_TextureDesc
     u16 depth; // = 1;
     u16 array_layers; // = 1;
     u8 mip_levels; // = 1; // 0 will auto generate
+    b8 is_format_mutable; // descriptors may use any compatible format, at the cost of possibly losing compression
     String8 debug_name;
 }RB_TextureDesc;
 
@@ -182,8 +191,30 @@ typedef struct RB_RenderViewDesc
     u32 slice;
 }RB_RenderViewDesc;
 
+typedef struct RB_TextureDescriptorDesc
+{
+    RB_FormatKind        format_kind; // None keeps the texture's format
+    RB_TextureAspectKind aspect_kind;
+    u32 base_mip;
+    u32 mip_count;   // 0 = every remaining mip
+    u32 base_layer;
+    u32 layer_count; // 0 = every remaining layer
+}RB_TextureDescriptorDesc;
+
 ////////////////////////////////////////////////////////////////
 /// RB_SAMPLER
+
+typedef enum RB_CompareOpKind
+{
+    RB_CompareOpKind_Always,
+    RB_CompareOpKind_Never,
+    RB_CompareOpKind_Less,
+    RB_CompareOpKind_Equal,
+    RB_CompareOpKind_LessOrEqual,
+    RB_CompareOpKind_Greater,
+    RB_CompareOpKind_NotEqual,
+    RB_CompareOpKind_GreaterOrEqual,
+}RB_CompareOpKind;
 
 ReflectEnum(u32, RB_SamplerFilterKind,
 {
@@ -292,18 +323,6 @@ typedef struct RB_RasterState
 
     RB_FillModeKind fill_mode;
 }RB_RasterState;
-
-typedef enum RB_CompareOpKind
-{
-    RB_CompareOpKind_Always,
-    RB_CompareOpKind_Never,
-    RB_CompareOpKind_Less,
-    RB_CompareOpKind_Equal,
-    RB_CompareOpKind_LessOrEqual,
-    RB_CompareOpKind_Greater,
-    RB_CompareOpKind_NotEqual,
-    RB_CompareOpKind_GreaterOrEqual,
-}RB_CompareOpKind;
 
 typedef enum RB_StencilOpKind
 {
@@ -734,11 +753,12 @@ X(  gpu_heap_address,                 RB_GpuAddress,          (RB_GpuHeap heap))
 X(  gpu_heap_cpu_address,             void*,                  (RB_GpuHeap heap))\
 X(  gpu_heap_write,                   void,                   (RB_GpuHeap heap, i64 offset, void *data, i64 size))\
 \
-X(  texture_descriptor_write,         void,                   (RB_GpuHeap heap, u32 index, RB_Texture texture, RB_TextureDescriptorKind kind))\
+X(  texture_descriptor_write,         void,                   (RB_GpuHeap heap, u32 index, RB_Texture texture, RB_TextureDescriptorKind kind, RB_TextureDescriptorDesc *desc))\
 X(  sampler_descriptor_write,         void,                   (RB_GpuHeap heap, u32 index, RB_SamplerDesc *desc))\
 \
 X(  texture_heap_create,              RB_TextureHeap,         (RB_Device device, i64 bytes))\
 X(  texture_heap_destroy,             void,                   (RB_TextureHeap heap))\
+X(  texture_format_supported,         b32,                    (RB_Device device, RB_FormatKind format_kind, RB_TextureUsageFlags usage))\
 X(  texture_size_align,               SizeAlign,              (RB_Device device, RB_TextureDesc *desc))\
 X(  texture_create,                   RB_Texture,             (RB_TextureDesc *desc, RB_TextureHeap heap, i64 offset))\
 X(  texture_destroy,                  void,                   (RB_Texture texture_handle))\
@@ -810,6 +830,7 @@ internal RB_Device rb_device_create(RB_BackendKind kind, OS_NativeWindow window,
 
 internal RB_TextureFormatInfo   rb_texture_format_info_from_format(RB_FormatKind fmt);
 internal RB_FormatKind          rb_texture_format_from_info(RB_TextureFormatInfo info);
+internal b32                    rb_texture_format_view_compatible(RB_FormatKind texture_format, RB_FormatKind view_format);
 
 internal void rb_debug_message_default(RB_DebugMessage *msg, void *user_data);
 

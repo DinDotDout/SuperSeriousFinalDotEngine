@@ -1068,30 +1068,78 @@ rb_vk_image_usage_from_texture_usage(RB_FormatKind format, RB_TextureUsageFlags 
     return(image_usage);
 }
 
-internal VkImageCreateInfo
-rb_vk_image_create_info_from_texture_desc(RB_TextureDesc *desc)
+internal VkFormatFeatureFlags2
+rb_vk_format_features_from_image_usage(VkImageUsageFlags image_usage)
 {
-    b8 is_cube = desc->dimension_kind == RB_TextureDimensionKind_Cube || desc->dimension_kind == RB_TextureDimensionKind_CubeArray;
-    Assert(desc->array_layers >= 1, "Texture '{}' needs array_layers >= 1", fmt_str8(desc->debug_name));
-    Assert(desc->dimension_kind != RB_TextureDimensionKind_Cube || desc->array_layers == 6, "Cube texture '{}' needs array_layers == 6", fmt_str8(desc->debug_name));
-    Assert(!is_cube || desc->array_layers % 6 == 0, "Cube array texture '{}' needs array_layers to be a multiple of 6", fmt_str8(desc->debug_name));
-    Assert(!is_cube || desc->width == desc->height, "Cube texture '{}' needs square faces", fmt_str8(desc->debug_name));
-    Assert(desc->dimension_kind != RB_TextureDimensionKind_3D || desc->array_layers == 1, "3D texture '{}' can't have array layers", fmt_str8(desc->debug_name));
+    VkFormatFeatureFlags2 features = 0;
+    features |= DOT_BITS_MATCH(image_usage, VK_IMAGE_USAGE_SAMPLED_BIT)                  ? VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT : 0;
+    features |= DOT_BITS_MATCH(image_usage, VK_IMAGE_USAGE_STORAGE_BIT)                  ? VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT | VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT : 0;
+    features |= DOT_BITS_MATCH(image_usage, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)         ? VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT : 0;
+    features |= DOT_BITS_MATCH(image_usage, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) ? VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT : 0;
+    features |= DOT_BITS_MATCH(image_usage, VK_IMAGE_USAGE_TRANSFER_SRC_BIT)             ? VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT : 0;
+    features |= DOT_BITS_MATCH(image_usage, VK_IMAGE_USAGE_TRANSFER_DST_BIT)             ? VK_FORMAT_FEATURE_2_TRANSFER_DST_BIT : 0;
+    return(features);
+}
 
-    VkImageCreateInfo info = {0};
-    info.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    info.flags         = is_cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
-    info.imageType     = rb_vk_image_type_from_texture_dimension_kind(desc->dimension_kind);
-    info.format        = rb_vk_format_from_format_kind(desc->format_kind);
-    info.extent        = (VkExtent3D){desc->width, desc->height, desc->depth};
-    info.mipLevels     = desc->mip_levels;
-    info.arrayLayers   = desc->array_layers;
-    info.samples       = VK_SAMPLE_COUNT_1_BIT;
-    info.tiling        = VK_IMAGE_TILING_OPTIMAL;
-    info.usage         = rb_vk_image_usage_from_texture_usage(desc->format_kind, desc->texture_usage_flags);
-    info.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
-    info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    return(info);
+internal b32
+rb_vk_texture_format_supported(RB_Device device_h, RB_FormatKind format_kind, RB_TextureUsageFlags usage)
+{
+    RB_VK_BackendCtx *backend = RB_HANDLE_UNPACK(RB_VK_BackendCtx*, device_h);
+    VkImageUsageFlags     image_usage       = rb_vk_image_usage_from_texture_usage(format_kind, usage);
+    VkFormatFeatureFlags2 required_features = rb_vk_format_features_from_image_usage(image_usage);
+    VkFormatFeatureFlags2 features          = backend->device.optimal_tiling_format_features[format_kind];
+    b32 is_supported = DOT_BITS_MATCH(features, required_features);
+    return(is_supported);
+}
+
+internal void
+rb_vk_image_create_info_from_texture_desc(RB_VK_BackendCtx *backend, RB_TextureDesc *desc, RB_VK_ImageCreateInfo *create_info)
+{
+    MEMORY_ZERO_STRUCT(create_info);
+    b32 is_cube = desc->dimension_kind == RB_TextureDimensionKind_Cube || desc->dimension_kind == RB_TextureDimensionKind_CubeArray;
+
+    VkImageCreateInfo *info = &create_info->image_info;
+    info->sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    info->flags         = is_cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
+    info->imageType     = rb_vk_image_type_from_texture_dimension_kind(desc->dimension_kind);
+    info->format        = rb_vk_format_from_format_kind(desc->format_kind);
+    info->extent        = (VkExtent3D){desc->width, desc->height, desc->depth};
+    info->mipLevels     = desc->mip_levels;
+    info->arrayLayers   = desc->array_layers;
+    info->samples       = VK_SAMPLE_COUNT_1_BIT;
+    info->tiling        = VK_IMAGE_TILING_OPTIMAL;
+    info->usage         = rb_vk_image_usage_from_texture_usage(desc->format_kind, desc->texture_usage_flags);
+    info->sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
+    info->initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    VkFormatFeatureFlags2 sampled_features = VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT;
+    VkFormatFeatureFlags2 storage_features = rb_vk_format_features_from_image_usage(VK_IMAGE_USAGE_STORAGE_BIT);
+    b32 has_storage_usage = DOT_BITS_MATCH(info->usage, VK_IMAGE_USAGE_STORAGE_BIT);
+    u32 view_format_count = 0;
+    create_info->view_formats[view_format_count++] = info->format;
+    if(desc->is_format_mutable){
+        for EACH_NON_ZERO_ENUM_VAL(RB_FormatKind, view_format){
+            b32 is_other_compatible_format = view_format != desc->format_kind && rb_texture_format_view_compatible(desc->format_kind, view_format);
+            if(!is_other_compatible_format){
+                continue;
+            }
+            VkFormatFeatureFlags2 view_features = backend->device.optimal_tiling_format_features[view_format];
+            b32 is_sampleable = DOT_BITS_MATCH(view_features, sampled_features);
+            b32 is_storable   = has_storage_usage && DOT_BITS_MATCH(view_features, storage_features);
+            if(!is_sampleable && !is_storable){
+                continue;
+            }
+            create_info->view_formats[view_format_count++] = rb_vk_format_from_format_kind(view_format);
+        }
+    }
+
+    if(view_format_count > 1){
+        create_info->format_list.sType           = VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO;
+        create_info->format_list.viewFormatCount = view_format_count;
+        create_info->format_list.pViewFormats    = create_info->view_formats;
+        info->flags |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
+        info->pNext  = &create_info->format_list;
+    }
 }
 
 internal RB_Texture
@@ -1103,50 +1151,23 @@ rb_vk_texture_create(RB_TextureDesc *desc, RB_TextureHeap heap_h, i64 offset)
     RB_VK_BackendCtx *backend = heap->backend;
     RB_VK_Procedures *vk = &backend->procedures;
 
-    RB_VK_Texture *texture = NULL;
-    MUTEX_SCOPE(backend->texture_mutex){
-        texture = SLL_STACK_POP_Z(backend->texture_free);
-        if(!texture){
-            texture = push_struct_no_zero(backend->permanent_arena, RB_VK_Texture);
-        }
+    RB_VK_Texture *texture = SLL_STACK_POP_Z(backend->texture_free);
+    if(!texture){
+        texture = push_struct_no_zero(backend->permanent_arena, RB_VK_Texture);
     }
-    VkImageCreateInfo image_create_info = rb_vk_image_create_info_from_texture_desc(desc);
+    RB_VK_ImageCreateInfo image_create_info;
+    rb_vk_image_create_info_from_texture_desc(backend, desc, &image_create_info);
     texture->backend            = backend;
-    texture->vk_extent3d        = image_create_info.extent;
-    texture->mip_levels         = desc->mip_levels;
-    texture->array_layers       = desc->array_layers;
-    texture->vk_format          = image_create_info.format;
+    texture->vk_extent3d        = image_create_info.image_info.extent;
+    texture->vk_format          = image_create_info.image_info.format;
     texture->vk_aspect          = rb_vk_aspect_from_format(desc->format_kind);
-    texture->vk_usage           = image_create_info.usage;
     texture->vk_view_type       = rb_vk_image_view_type_from_texture_dimension_kind(desc->dimension_kind);
     DOT_DebugNameSet(texture->debug_name, desc->debug_name);
 
     VkDevice vk_device = backend->device.vk_device;
-    RB_VK_CHECK(vk->vkCreateImage(vk_device, &image_create_info, NULL, &texture->vk_image));
+    RB_VK_CHECK(vk->vkCreateImage(vk_device, &image_create_info.image_info, NULL, &texture->vk_image));
     RB_VK_CHECK(vk->vkBindImageMemory(vk_device, texture->vk_image, heap->vk_memory, cast(u64)offset));
     rb_vk_resource_set_name(backend, VK_OBJECT_TYPE_IMAGE, cast(u64)texture->vk_image, desc->debug_name);
-
-    VkImageAspectFlags aspect_mask = texture->vk_aspect;
-    if(aspect_mask & VK_IMAGE_ASPECT_DEPTH_BIT){ aspect_mask = VK_IMAGE_ASPECT_DEPTH_BIT; }
-
-    RB_VK_CHECK(vk->vkCreateImageView(
-        vk_device,
-        &(VkImageViewCreateInfo){
-            .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-            .image = texture->vk_image,
-            .viewType = rb_vk_image_view_type_from_texture_dimension_kind(desc->dimension_kind),
-            .format = texture->vk_format,
-            .subresourceRange = {
-                .baseMipLevel = 0,
-                .levelCount = texture->mip_levels,
-                .baseArrayLayer = 0,
-                .layerCount = texture->array_layers,
-                .aspectMask = aspect_mask,
-            }
-        },
-        NULL,
-        &texture->vk_image_view));
-    rb_vk_resource_set_name(backend, VK_OBJECT_TYPE_IMAGE_VIEW, cast(u64)texture->vk_image_view, desc->debug_name);
 
     RB_Texture h = RB_HANDLE_PACK(RB_Texture, RB_BackendKind_Vk, texture);
     return(h);
@@ -1336,7 +1357,9 @@ rb_vk_descriptor_set_heap_create(RB_VK_GpuHeap *heap)
     Assert(heap->size > 0 && heap->size <= cast(i64) max_count, "Descriptor heap of {} slots exceeds the device's {}", fmt_int(heap->size), fmt_uint(max_count));
     u32 count = cast(u32) heap->size;
 
-    if(!textures){
+    if(textures){
+        heap->descriptor_set.vk_image_views = push_array(backend->permanent_arena, VkImageView, cast(u64) count);
+    }else{
         heap->descriptor_set.vk_samplers = push_array(backend->permanent_arena, VkSampler, cast(u64) count);
     }
 
@@ -1377,7 +1400,11 @@ rb_vk_descriptor_set_heap_destroy(RB_VK_GpuHeap *heap)
 {
     VkDevice vk_device = heap->backend->device.vk_device;
     RB_VK_Procedures *vk = &heap->backend->procedures;
-    if(heap->memory_kind == RB_MemoryKind_SamplerDescriptorHeap){
+    if(heap->memory_kind == RB_MemoryKind_TextureDescriptorHeap){
+        for(i64 i = 0; i < heap->size; ++i){
+            vk->vkDestroyImageView(vk_device, heap->descriptor_set.vk_image_views[i], NULL);
+        }
+    }else{
         for(i64 i = 0; i < heap->size; ++i){
             vk->vkDestroySampler(vk_device, heap->descriptor_set.vk_samplers[i], NULL);
         }
@@ -1399,11 +1426,34 @@ rb_vk_descriptor_set_bind(RB_VK_CommandList *cmd, RB_VK_GpuHeap *heap, u32 set_i
     vk->vkCmdBindDescriptorSets2(cmd->vk_cmd, &bind_info);
 }
 
-internal VkImageViewCreateInfo
-rb_vk_texture_descriptor_view_info(RB_VK_Texture *texture, b32 storage, VkImageViewUsageCreateInfo *view_usage)
+internal VkImageAspectFlags
+rb_vk_aspect_from_texture_aspect_kind(RB_VK_Texture *texture, RB_TextureAspectKind aspect_kind)
 {
-    VkImageAspectFlags aspect = texture->vk_aspect;
-    if(aspect & VK_IMAGE_ASPECT_DEPTH_BIT){ aspect = VK_IMAGE_ASPECT_DEPTH_BIT; }
+    VkImageAspectFlags aspect = 0;
+    switch(aspect_kind){
+    case RB_TextureAspectKind_Auto:{
+        if(texture->vk_aspect & VK_IMAGE_ASPECT_DEPTH_BIT){
+            aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+        }else if(texture->vk_aspect & VK_IMAGE_ASPECT_STENCIL_BIT){
+            aspect = VK_IMAGE_ASPECT_STENCIL_BIT;
+        }else{
+            aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+        }
+    }break;
+    case RB_TextureAspectKind_Color:   aspect = VK_IMAGE_ASPECT_COLOR_BIT;   break;
+    case RB_TextureAspectKind_Depth:   aspect = VK_IMAGE_ASPECT_DEPTH_BIT;   break;
+    case RB_TextureAspectKind_Stencil: aspect = VK_IMAGE_ASPECT_STENCIL_BIT; break;
+    }
+    return(aspect);
+}
+
+internal VkImageViewCreateInfo
+rb_vk_texture_descriptor_view_info(RB_VK_Texture *texture, b32 storage, RB_TextureDescriptorDesc *desc, VkImageViewUsageCreateInfo *view_usage)
+{
+    VkFormat view_format = texture->vk_format;
+    if(desc->format_kind != RB_FormatKind_None){
+        view_format = rb_vk_format_from_format_kind(desc->format_kind);
+    }
 
     *view_usage = (VkImageViewUsageCreateInfo){0};
     view_usage->sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO;
@@ -1414,24 +1464,37 @@ rb_vk_texture_descriptor_view_info(RB_VK_Texture *texture, b32 storage, VkImageV
     view_info.pNext                           = view_usage;
     view_info.image                           = texture->vk_image;
     view_info.viewType                        = texture->vk_view_type;
-    view_info.format                          = texture->vk_format;
-    view_info.subresourceRange.aspectMask     = aspect;
-    view_info.subresourceRange.levelCount     = VK_REMAINING_MIP_LEVELS;
-    view_info.subresourceRange.layerCount     = VK_REMAINING_ARRAY_LAYERS;
+    view_info.format                          = view_format;
+    view_info.subresourceRange.aspectMask     = rb_vk_aspect_from_texture_aspect_kind(texture, desc->aspect_kind);
+    view_info.subresourceRange.baseMipLevel   = desc->base_mip;
+    view_info.subresourceRange.levelCount     = desc->mip_count ? desc->mip_count : VK_REMAINING_MIP_LEVELS;
+    view_info.subresourceRange.baseArrayLayer = desc->base_layer;
+    view_info.subresourceRange.layerCount     = desc->layer_count ? desc->layer_count : VK_REMAINING_ARRAY_LAYERS;
     return(view_info);
 }
 
 internal void
-rb_vk_descriptor_set_texture_write(RB_GpuHeap heap_h, u32 index, RB_VK_Texture *texture, b32 storage)
+rb_vk_descriptor_set_texture_write(RB_GpuHeap heap_h, u32 index, RB_VK_Texture *texture, b32 storage, VkImageViewCreateInfo *view_info)
 {
     RB_VK_GpuHeap *heap = RB_HANDLE_UNPACK(RB_VK_GpuHeap*, heap_h);
     Assert(heap && heap->memory_kind == RB_MemoryKind_TextureDescriptorHeap, "Descriptor written into a heap of the wrong memory kind");
     Assert(index < cast(u64) heap->size, "Descriptor index {} out of range", fmt_uint(index));
     RB_VK_BackendCtx *backend = heap->backend;
     RB_VK_Procedures *vk = &backend->procedures;
+    VkDevice vk_device = backend->device.vk_device;
+
+    // A descriptor set can only reference a VkImageView object, so the fallback keeps one per slot; the caller
+    // only rewrites a slot once the GPU is done with its old descriptor
+    VkImageView *slot_view = &heap->descriptor_set.vk_image_views[index];
+    if(*slot_view){
+        vk->vkDestroyImageView(vk_device, *slot_view, NULL);
+    }
+    RB_VK_CHECK(vk->vkCreateImageView(vk_device, view_info, NULL, slot_view));
+    String8 texture_debug_name = DOT_DebugNameGet(texture->debug_name);
+    rb_vk_resource_set_name(backend, VK_OBJECT_TYPE_IMAGE_VIEW, cast(u64)*slot_view, texture_debug_name);
 
     VkDescriptorImageInfo image_info = {0};
-    image_info.imageView   = texture->vk_image_view;
+    image_info.imageView   = *slot_view;
     image_info.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
 
     VkWriteDescriptorSet write = {0};
@@ -1473,21 +1536,20 @@ rb_vk_descriptor_set_sampler_write(RB_GpuHeap heap_h, u32 index, RB_SamplerDesc 
 }
 
 internal void
-rb_vk_texture_descriptor_write(RB_GpuHeap heap, u32 index, RB_Texture texture_h, RB_TextureDescriptorKind kind)
+rb_vk_texture_descriptor_write(RB_GpuHeap heap, u32 index, RB_Texture texture_h, RB_TextureDescriptorKind kind, RB_TextureDescriptorDesc *desc)
 {
     RB_VK_Texture    *texture = RB_HANDLE_UNPACK(RB_VK_Texture*, texture_h);
     RB_VK_BackendCtx *backend = texture->backend;
     RB_VK_Procedures *vk = &backend->procedures;
     b32 storage = kind == RB_TextureDescriptorKind_Storage;
-    Assert(!storage || (texture->vk_usage & VK_IMAGE_USAGE_STORAGE_BIT), "Texture '{}' needs RB_TextureUsageBit_Compute to be a storage texture", fmt_cstr(texture->debug_name.buff));
-
-    if(!backend->device.has_descriptor_heap){
-        rb_vk_descriptor_set_texture_write(heap, index, texture, storage);
-        return;
-    }
 
     VkImageViewUsageCreateInfo view_usage;
-    VkImageViewCreateInfo view_info = rb_vk_texture_descriptor_view_info(texture, storage, &view_usage);
+    VkImageViewCreateInfo view_info = rb_vk_texture_descriptor_view_info(texture, storage, desc, &view_usage);
+
+    if(!backend->device.has_descriptor_heap){
+        rb_vk_descriptor_set_texture_write(heap, index, texture, storage, &view_info);
+        return;
+    }
 
     VkImageDescriptorInfoEXT image_info = {0};
     image_info.sType  = VK_STRUCTURE_TYPE_IMAGE_DESCRIPTOR_INFO_EXT;
@@ -1865,12 +1927,8 @@ rb_vk_texture_destroy(RB_Texture handle)
     RB_VK_Procedures *vk = &backend->procedures;
 
     VkDevice device = backend->device.vk_device;
-    vk->vkDestroyImageView(device, texture->vk_image_view, NULL);
     vk->vkDestroyImage(device, texture->vk_image, NULL);
-
-    MUTEX_SCOPE(backend->texture_mutex){
-        SLL_STACK_PUSH(backend->texture_free, texture);
-    }
+    SLL_STACK_PUSH(backend->texture_free, texture);
 }
 
 internal void
@@ -1973,13 +2031,10 @@ rb_vk_swapchain_create(RB_VK_BackendCtx *backend)
             ));
 
             RB_VK_RenderView *view = &swapchain->render_views[i];
-            view->backend         = backend;
-            view->vk_image        = swapchain_images[i].vk_image;
-            view->vk_image_view   = swapchain_images[i].vk_image_view;
-            view->vk_format       = swapchain->image_format;
-            view->vk_aspect       = VK_IMAGE_ASPECT_COLOR_BIT;
-            view->extent          = swapchain->extent;
-            view->swapchain_image = &swapchain_images[i];
+            view->backend           = backend;
+            view->vk_image_view     = swapchain_images[i].vk_image_view;
+            view->extent            = swapchain->extent;
+            view->is_swapchain_view = true;
         }
     }
 
@@ -2319,6 +2374,17 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
             log_warning("textureCompressionBC unsupported, baked textures stay uncompressed");
         }
 
+        for(u32 format_kind = RB_FormatKind_None + 1; format_kind < RB_FormatKind_Count; ++format_kind){
+            VkFormatProperties3 format_properties3 = {0};
+            format_properties3.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3;
+            VkFormatProperties2 format_properties2 = {0};
+            format_properties2.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2;
+            format_properties2.pNext = &format_properties3;
+            VkFormat vk_format = rb_vk_format_from_format_kind(cast(RB_FormatKind)format_kind);
+            vk->vkGetPhysicalDeviceFormatProperties2(device->vk_gpu, vk_format, &format_properties2);
+            device->optimal_tiling_format_features[format_kind] = format_properties3.optimalTilingFeatures;
+        }
+
         VkDeviceCreateInfo device_create_info = {
             .sType                   = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
             .pQueueCreateInfos       = queue_infos,
@@ -2383,10 +2449,9 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
 
     {
         VkFormat preferred = rb_vk_format_from_format_kind(desc->depth_format);
-        VkFormatProperties props = {0};
-        vk->vkGetPhysicalDeviceFormatProperties(backend->device.vk_gpu, preferred, &props);
-        VkFormatFeatureFlags need = VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
-        if(DOT_BITS_MATCH(props.optimalTilingFeatures, need)){
+        VkFormatFeatureFlags2 features = backend->device.optimal_tiling_format_features[desc->depth_format];
+        VkFormatFeatureFlags2 need     = VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT;
+        if(DOT_BITS_MATCH(features, need)){
             backend->depth_format = preferred;
         }else{
             log_warning("Depth format {} unsupported, falling back to D16_UNORM", fmt_str8(rfl_string8_from_enum(RB_FormatKind, desc->depth_format)));
@@ -2396,10 +2461,9 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
 
     {
         VkFormat preferred = rb_vk_format_from_format_kind(desc->output_color_format);
-        VkFormatProperties props = {0};
-        vk->vkGetPhysicalDeviceFormatProperties(backend->device.vk_gpu, preferred, &props);
-        VkFormatFeatureFlags need = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
-        if(DOT_BITS_MATCH(props.optimalTilingFeatures, need)){
+        VkFormatFeatureFlags2 features = backend->device.optimal_tiling_format_features[desc->output_color_format];
+        VkFormatFeatureFlags2 need     = VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BLEND_BIT | VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT;
+        if(DOT_BITS_MATCH(features, need)){
             backend->output_color_format = preferred;
         }else{
             log_warning("Output color format {} unsupported, falling back to Rgba16_Float", fmt_str8(rfl_string8_from_enum(RB_FormatKind, desc->output_color_format)));
@@ -2496,20 +2560,14 @@ rb_vk_render_view_create(RB_Texture texture_h, RB_RenderViewDesc desc)
     RB_VK_Texture    *texture = RB_HANDLE_UNPACK(RB_VK_Texture*, texture_h);
     RB_VK_BackendCtx *backend = texture->backend;
     RB_VK_Procedures *vk = &backend->procedures;
-    Assert(texture->vk_usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT),
-        "Texture '{}' isn't renderable - create it with RB_TextureUsageBit_RenderTarget or a depth/stencil format", fmt_cstr(texture->debug_name.buff));
-    Assert(desc.mip_level < texture->mip_levels, "Render view mip {} out of range", fmt_uint(desc.mip_level));
-    Assert(desc.slice < texture->array_layers, "Render view slice {} out of range", fmt_uint(desc.slice));
 
     RB_VK_RenderView *view = SLL_STACK_POP_Z(backend->render_view_free);
     if(!view){
         view = push_struct_no_zero(backend->permanent_arena, RB_VK_RenderView);
     }
-    view->backend   = backend;
-    view->vk_image  = texture->vk_image;
-    view->vk_format = texture->vk_format;
-    view->vk_aspect = texture->vk_aspect;
-    view->extent    = (VkExtent2D){
+    view->backend           = backend;
+    view->is_swapchain_view = false;
+    view->extent            = (VkExtent2D){
         DOT_MAX(1u, texture->vk_extent3d.width  >> desc.mip_level),
         DOT_MAX(1u, texture->vk_extent3d.height >> desc.mip_level),
     };
@@ -2536,7 +2594,7 @@ rb_vk_render_view_destroy(RB_RenderView handle)
     if(!RB_HANDLE_VALID(handle)){ return; }
     RB_VK_RenderView *view = RB_HANDLE_UNPACK(RB_VK_RenderView*, handle);
 
-    Assert(!view->swapchain_image, "Swapchain render views are owned by the backend");
+    Assert(!view->is_swapchain_view, "Swapchain render views are owned by the backend");
     RB_VK_BackendCtx *backend = view->backend;
     RB_VK_Procedures *vk = &backend->procedures;
     vk->vkDestroyImageView(backend->device.vk_device, view->vk_image_view, NULL);
@@ -2989,7 +3047,6 @@ rb_vk_cmd_list_render_pass_begin(RB_CommandList cmd_list_h, RB_RenderingDesc *de
         if(!RB_HANDLE_VALID(att->view)){ break; }
 
         RB_VK_RenderView *view = RB_HANDLE_UNPACK(RB_VK_RenderView*, att->view);
-        Assert(!view->swapchain_image || view->swapchain_image->vk_layout == VK_IMAGE_LAYOUT_GENERAL, "Rendering to a swapchain image that wasn't acquired");
 
         color_infos[color_attachement_count].sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
         color_infos[color_attachement_count].imageView   = view->vk_image_view;
@@ -3475,11 +3532,13 @@ rb_vk_texture_size_align(RB_Device device, RB_TextureDesc *desc)
 {
     RB_VK_BackendCtx *backend = RB_HANDLE_UNPACK(RB_VK_BackendCtx*, device);
     RB_VK_Procedures *vk = &backend->procedures;
-    VkImageCreateInfo image_create_info = rb_vk_image_create_info_from_texture_desc(desc);
+
+    RB_VK_ImageCreateInfo image_create_info;
+    rb_vk_image_create_info_from_texture_desc(backend, desc, &image_create_info);
 
     VkDeviceImageMemoryRequirements device_image_reqs = {0};
     device_image_reqs.sType       = VK_STRUCTURE_TYPE_DEVICE_IMAGE_MEMORY_REQUIREMENTS;
-    device_image_reqs.pCreateInfo = &image_create_info;
+    device_image_reqs.pCreateInfo = &image_create_info.image_info;
 
     VkMemoryRequirements2 mem_reqs2 = {0};
     mem_reqs2.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2;
@@ -3948,8 +4007,6 @@ rb_vk_texture_copy_region(RB_VK_Texture *texture, RB_GpuRange memory, RB_Texture
     u32 mip_w = DOT_MAX(1u, texture->vk_extent3d.width  >> copy.mip_level);
     u32 mip_h = DOT_MAX(1u, texture->vk_extent3d.height >> copy.mip_level);
     u32 mip_d = DOT_MAX(1u, texture->vk_extent3d.depth  >> copy.mip_level);
-    Assert(copy.mip_level < texture->mip_levels, "Texture copy mip {} out of range", fmt_uint(copy.mip_level));
-    Assert(copy.slice < texture->array_layers, "Texture copy slice {} out of range", fmt_uint(copy.slice));
 
     VkDeviceMemoryImageCopyKHR region = {
         .sType                           = VK_STRUCTURE_TYPE_DEVICE_MEMORY_IMAGE_COPY_KHR,
@@ -4023,7 +4080,6 @@ rb_vk_cmd_list_copy_texture_to_memory(RB_CommandList cmd_list_h, RB_Texture src,
 {
     RB_VK_CommandList *cmd = RB_HANDLE_UNPACK(RB_VK_CommandList*, cmd_list_h);
     RB_VK_Texture *texture = RB_HANDLE_UNPACK(RB_VK_Texture*, src);
-    Assert(texture->vk_usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT, "Texture '{}' can't be copied from (depth/stencil textures have no transfer usage)", fmt_cstr(texture->debug_name.buff));
 
     VkDeviceMemoryImageCopyKHR region = rb_vk_texture_copy_region(texture, dst, copy);
     region.imageLayout = VK_IMAGE_LAYOUT_GENERAL;

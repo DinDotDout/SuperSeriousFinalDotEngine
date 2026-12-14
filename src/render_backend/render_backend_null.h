@@ -34,11 +34,12 @@ internal RB_GpuAddress           rb_null_gpu_heap_address(RB_GpuHeap heap){ retu
 internal void*                   rb_null_gpu_heap_cpu_address(RB_GpuHeap heap){ return(NULL); }
 internal void                    rb_null_gpu_heap_write(RB_GpuHeap heap, i64 offset, void *data, i64 size){}
 
-internal void                    rb_null_texture_descriptor_write(RB_GpuHeap heap, u32 index, RB_Texture texture, RB_TextureDescriptorKind kind){}
+internal void                    rb_null_texture_descriptor_write(RB_GpuHeap heap, u32 index, RB_Texture texture, RB_TextureDescriptorKind kind, RB_TextureDescriptorDesc *desc){}
 internal void                    rb_null_sampler_descriptor_write(RB_GpuHeap heap, u32 index, RB_SamplerDesc *desc){}
 
 internal RB_TextureHeap          rb_null_texture_heap_create(RB_Device device, i64 bytes){ return((RB_TextureHeap){0}); }
 internal void                    rb_null_texture_heap_destroy(RB_TextureHeap heap){}
+internal b32                     rb_null_texture_format_supported(RB_Device device, RB_FormatKind format_kind, RB_TextureUsageFlags usage){ return(false); }
 internal SizeAlign               rb_null_texture_size_align(RB_Device device, RB_TextureDesc *desc){ return((SizeAlign){0}); }
 internal RB_Texture              rb_null_texture_create(RB_TextureDesc *desc, RB_TextureHeap heap, i64 offset){ return((RB_Texture){0}); }
 internal void                    rb_null_texture_destroy(RB_Texture texture_handle){}
