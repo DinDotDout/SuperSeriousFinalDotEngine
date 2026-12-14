@@ -53,6 +53,7 @@ internal void                    rb_null_pso_destroy(RB_PSO pso){}
 internal RB_CommandAllocator     rb_null_cmd_allocator_create(RB_Device device){ return((RB_CommandAllocator){0}); }
 internal void                    rb_null_cmd_allocator_destroy(RB_CommandAllocator pool){}
 internal void                    rb_null_cmd_allocator_reset(RB_CommandAllocator pool){}
+internal void                    rb_null_cmd_allocator_read_timestamps(RB_CommandAllocator pool){}
 internal RB_CommandList          rb_null_cmd_list_begin(RB_CommandAllocator pool){ return((RB_CommandList){0}); }
 internal void                    rb_null_cmd_list_end(RB_CommandList cmd){}
 
@@ -66,7 +67,7 @@ internal void                    rb_null_cmd_list_copy_memory(RB_CommandList cmd
 internal void                    rb_null_cmd_list_copy_memory_to_texture(RB_CommandList cmd, RB_GpuRange src, RB_Texture dst, RB_TextureCopyDesc copy){}
 internal void                    rb_null_cmd_list_copy_texture_to_memory(RB_CommandList cmd, RB_Texture src, RB_GpuRange dst, RB_TextureCopyDesc copy){}
 
-internal void                    rb_null_cmd_list_write_timestamp(RB_CommandList cmd, RB_GpuAddress dst, RB_StageFlags stage){}
+internal void                    rb_null_cmd_list_write_timestamp(RB_CommandList cmd, u64 *dst, RB_StageFlags stage){}
 internal void                    rb_null_cmd_list_debug_label_begin(RB_CommandList cmd, String8 name){}
 internal void                    rb_null_cmd_list_debug_label_end(RB_CommandList cmd){}
 

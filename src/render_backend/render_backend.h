@@ -753,6 +753,7 @@ X(  pso_destroy,                      void,                   (RB_PSO pso))\
 X(  cmd_allocator_create,              RB_CommandAllocator,   (RB_Device device))\
 X(  cmd_allocator_destroy,             void,                  (RB_CommandAllocator pool))\
 X(  cmd_allocator_reset,               void,                  (RB_CommandAllocator pool))\
+X(  cmd_allocator_read_timestamps,     void,                  (RB_CommandAllocator pool))\
 X(  cmd_list_begin,                    RB_CommandList,        (RB_CommandAllocator pool))\
 X(  cmd_list_end,                      void,                  (RB_CommandList cmd))\
 \
@@ -766,7 +767,7 @@ X(  cmd_list_copy_memory,                  void,              (RB_CommandList cm
 X(  cmd_list_copy_memory_to_texture,       void,              (RB_CommandList cmd, RB_GpuRange src, RB_Texture dst, RB_TextureCopyDesc copy))\
 X(  cmd_list_copy_texture_to_memory,       void,              (RB_CommandList cmd, RB_Texture src, RB_GpuRange dst, RB_TextureCopyDesc copy))\
 \
-X(  cmd_list_write_timestamp,              void,              (RB_CommandList cmd, RB_GpuAddress dst, RB_StageFlags stage))\
+X(  cmd_list_write_timestamp,              void,              (RB_CommandList cmd, u64 *dst, RB_StageFlags stage))\
 X(  cmd_list_debug_label_begin,            void,              (RB_CommandList cmd, String8 name))\
 X(  cmd_list_debug_label_end,              void,              (RB_CommandList cmd))\
 \

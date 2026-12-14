@@ -356,6 +356,7 @@ internal void                    rb_pso_destroy(RB_PSO pso)                     
 internal RB_CommandAllocator     rb_cmd_allocator_create(RB_Device device)                                              { return(RB(device)->cmd_allocator_create(device)); }
 internal void                    rb_cmd_allocator_destroy(RB_CommandAllocator pool)                                     { RB(pool)->cmd_allocator_destroy(pool); }
 internal void                    rb_cmd_allocator_reset(RB_CommandAllocator pool)                                       { RB(pool)->cmd_allocator_reset(pool); }
+internal void                    rb_cmd_allocator_read_timestamps(RB_CommandAllocator pool)                             { RB(pool)->cmd_allocator_read_timestamps(pool); }
 internal RB_CommandList          rb_cmd_list_begin(RB_CommandAllocator pool)                                            { return(RB(pool)->cmd_list_begin(pool)); }
 internal void                    rb_cmd_list_end(RB_CommandList cmd)                                                    { RB(cmd)->cmd_list_end(cmd); }
 
@@ -369,7 +370,7 @@ internal void                    rb_cmd_list_copy_memory(RB_CommandList cmd, RB_
 internal void                    rb_cmd_list_copy_memory_to_texture(RB_CommandList cmd, RB_GpuRange src, RB_Texture dst, RB_TextureCopyDesc copy) { RB(cmd)->cmd_list_copy_memory_to_texture(cmd, src, dst, copy); }
 internal void                    rb_cmd_list_copy_texture_to_memory(RB_CommandList cmd, RB_Texture src, RB_GpuRange dst, RB_TextureCopyDesc copy) { RB(cmd)->cmd_list_copy_texture_to_memory(cmd, src, dst, copy); }
 
-internal void                    rb_cmd_list_write_timestamp(RB_CommandList cmd, RB_GpuAddress dst, RB_StageFlags stage)   { RB(cmd)->cmd_list_write_timestamp(cmd, dst, stage); }
+internal void                    rb_cmd_list_write_timestamp(RB_CommandList cmd, u64 *dst, RB_StageFlags stage)            { RB(cmd)->cmd_list_write_timestamp(cmd, dst, stage); }
 internal void                    rb_cmd_list_debug_label_begin(RB_CommandList cmd, String8 name)                           { RB(cmd)->cmd_list_debug_label_begin(cmd, name); }
 internal void                    rb_cmd_list_debug_label_end(RB_CommandList cmd)                                           { RB(cmd)->cmd_list_debug_label_end(cmd); }
 

@@ -242,8 +242,8 @@ typedef struct RN_FrameSlot
     RB_CommandAllocator frame_command_allocator;
     RB_TimelinePoint pending_completion;
 
-    RB_GpuArena timestamp_heap; // readback, one u64 per GPU profile timestamp written this frame
-    u32         timestamp_count;
+    u64 *timestamp_values; // rn_g_timestamp_query_max, filled by rb_cmd_allocator_read_timestamps
+    u32  timestamp_count;
 }RN_FrameSlot;
 
 // Recording into the frame's command buffer, made by rn_frame_begin and handed to the passes

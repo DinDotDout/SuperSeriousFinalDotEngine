@@ -91,8 +91,6 @@
     X(vkCmdCopyImageToMemoryKHR) \
     X(vkCmdCopyMemoryKHR) \
     X(vkCmdCopyMemoryToImageKHR) \
-    X(vkCmdCopyQueryPoolResults) \
-    X(vkCmdCopyQueryPoolResultsToMemoryKHR) \
     X(vkCmdDispatch) \
     X(vkCmdDispatchIndirect) \
     X(vkCmdDispatchIndirect2KHR) \
@@ -159,6 +157,7 @@
     X(vkGetDeviceBufferMemoryRequirements) \
     X(vkGetDeviceImageMemoryRequirements) \
     X(vkGetDeviceQueue) \
+    X(vkGetQueryPoolResults) \
     X(vkGetSemaphoreCounterValue) \
     X(vkGetSwapchainImagesKHR) \
     X(vkMapMemory) \
@@ -377,17 +376,17 @@ struct RB_VK_CommandList
     RB_VK_CommandAllocator *allocator;
     VkCommandBuffer         vk_cmd;
 
-    // Timestamp copies and present transition, submitted after every list of
+    // Swapchain present transition, submitted after every list of
     // the submit; allocated on first need, kept across resets
     VkCommandBuffer epilogue_vk_cmd;
     b8              has_epilogue;
 
-    VkQueryPool    timestamp_pool;
-    RB_GpuAddress *timestamp_dsts;
-    u32            timestamp_count;
+    VkQueryPool timestamp_pool;
+    u64       **timestamp_dsts; // CPU destinations, filled by rb_cmd_allocator_read_timestamps
+    u32         timestamp_count;
 
     b8 acquired_swapchain_image;
-    b8 is_ended;
+    b8 is_submitted;
 };
 
 struct RB_VK_CommandAllocator

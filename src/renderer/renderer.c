@@ -128,9 +128,7 @@ rn_create(OS_NativeWindow native_window)
     for EACH_INDEX(i, renderer->frame_slot_count){
         renderer->frame_slots[i].frame_heap = rb_gpu_arena_create(renderer->device, RB_MemoryKind_CpuToGpu, rn_g_frame_heap_size_b);
         renderer->frame_slots[i].frame_command_allocator = rb_cmd_allocator_create(renderer->device);
-        if(rn_g_timestamp_query_max){
-            renderer->frame_slots[i].timestamp_heap = rb_gpu_arena_create(renderer->device, RB_MemoryKind_Readback, rn_g_timestamp_query_max * sizeof(u64));
-        }
+        renderer->frame_slots[i].timestamp_values = push_array(renderer->permanent_arena, u64, rn_g_timestamp_query_max);
     }
     renderer->uploads.pending_upload_mutex = mutex_alloc();
 
@@ -196,9 +194,6 @@ rn_destroy(RN_RenderCtx *renderer)
     for EACH_INDEX(i, renderer->frame_slot_count){
         rb_gpu_arena_destroy(&renderer->frame_slots[i].frame_heap);
         rb_cmd_allocator_destroy(renderer->frame_slots[i].frame_command_allocator);
-        if(rn_g_timestamp_query_max){
-            rb_gpu_arena_destroy(&renderer->frame_slots[i].timestamp_heap);
-        }
     }
     rb_gpu_tlsf_heap_destroy(&renderer->resources.data_heap);
     rb_gpu_heap_destroy(renderer->resources.texture_descriptor_slots.texture_heap);
@@ -305,7 +300,7 @@ rn_gpu_timestamp_write(RN_FrameRecordCtx *record)
     RN_FrameSlot *frame_slot = record->frame_slot;
     Assert(frame_slot->timestamp_count < rn_g_timestamp_query_max, "More than {} GPU profile timestamps in one frame, raise rn_g_timestamp_query_max", fmt_uint(rn_g_timestamp_query_max));
     u32 index = frame_slot->timestamp_count++;
-    rb_cmd_list_write_timestamp(record->cmd, frame_slot->timestamp_heap.gpu_base + index * sizeof(u64), RB_StageBit_AllCommands);
+    rb_cmd_list_write_timestamp(record->cmd, &frame_slot->timestamp_values[index], RB_StageBit_AllCommands);
     return(cast(u16)(frame_slot->slot_index * rn_g_timestamp_query_max + index));
 }
 
@@ -339,10 +334,10 @@ internal void
 rn_gpu_profile_collect(RN_RenderCtx *renderer, RN_FrameSlot *frame_slot)
 {
 #if DOT_ENABLED(TRACY_ENABLE)
-    u64 *values = cast(u64*)frame_slot->timestamp_heap.cpu_base;
+    rb_cmd_allocator_read_timestamps(frame_slot->frame_command_allocator);
     for(u32 i = 0; i < frame_slot->timestamp_count; ++i){
         u16 query_id = cast(u16)(frame_slot->slot_index * rn_g_timestamp_query_max + i);
-        ___tracy_emit_gpu_time_serial((struct ___tracy_gpu_time_data){ .gpuTime = cast(i64)values[i], .queryId = query_id, .context = RN_PROFILE_GPU_CONTEXT_ID });
+        ___tracy_emit_gpu_time_serial((struct ___tracy_gpu_time_data){ .gpuTime = cast(i64)frame_slot->timestamp_values[i], .queryId = query_id, .context = RN_PROFILE_GPU_CONTEXT_ID });
     }
     if(renderer->profile.supports_calibration){
         RB_TimestampCalibration calibration = rb_timestamp_calibrate(renderer->device);
@@ -389,14 +384,15 @@ rn_gpu_profile_init(RN_RenderCtx *renderer, RB_DeviceInfo *device_info)
         renderer->profile.supports_calibration    = true;
         renderer->profile.last_calibration_cpu_ns = calibration.cpu_ns;
     }else{
-        RB_GpuArena  *heap       = &renderer->frame_slots[0].timestamp_heap;
         RN_FrameSlot *frame_slot = rn_frame_slot_current(renderer);
+        u64 timestamp = 0;
         RB_CommandList cmd = rb_cmd_list_begin(frame_slot->frame_command_allocator);
-        rb_cmd_list_write_timestamp(cmd, heap->gpu_base, RB_StageBit_AllCommands);
+        rb_cmd_list_write_timestamp(cmd, &timestamp, RB_StageBit_AllCommands);
         rb_cmd_list_end(cmd);
         RB_TimelinePoint completion = rn_standalone_submit(renderer, cmd);
         rb_timeline_wait(completion);
-        gpu_time = *cast(i64*)heap->cpu_base;
+        rb_cmd_allocator_read_timestamps(frame_slot->frame_command_allocator);
+        gpu_time = cast(i64)timestamp;
     }
 
     ___tracy_emit_gpu_new_context_serial((struct ___tracy_gpu_new_context_data){

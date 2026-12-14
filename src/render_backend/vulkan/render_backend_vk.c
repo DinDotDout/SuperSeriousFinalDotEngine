@@ -2739,30 +2739,29 @@ internal void
 rb_vk_cmd_allocator_reset(RB_CommandAllocator pool_h)
 {
     RB_VK_CommandAllocator *pool = RB_HANDLE_UNPACK(RB_VK_CommandAllocator*, pool_h);
-    RB_VK_Procedures  *vk   = &pool->backend->procedures;
+    RB_VK_Procedures  *vk = &pool->backend->procedures;
+    for(RB_VK_CommandList *cmd = pool->first; cmd; cmd = cmd->next){
+        Assert(!cmd->acquired_swapchain_image, "An acquired swapchain image must be presented before resetting its command allocator");
+        cmd->timestamp_count = 0;
+        cmd->is_submitted    = false;
+    }
     RB_VK_CHECK(vk->vkResetCommandPool(pool->backend->device.vk_device, pool->vk_pool, 0));
     pool->next_free = pool->first;
 }
 
 internal void
-rb_vk_timestamps_copy(VkCommandBuffer vk_cmd, RB_VK_CommandList *owner)
+rb_vk_cmd_allocator_read_timestamps(RB_CommandAllocator pool_h)
 {
-    RB_VK_BackendCtx *backend = owner->allocator->backend;
-    RB_VK_Procedures *vk = &backend->procedures;
-    for(u32 i = 0; i < owner->timestamp_count; ++i){
-        VkQueryResultFlags result_flags = VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT;
-        if(!backend->device.has_device_address_commands){
-            VkDeviceSize offset = 0;
-            VkBuffer vk_buffer = rb_vk_buffer_from_gpu_address(backend, owner->timestamp_dsts[i], &offset);
-            vk->vkCmdCopyQueryPoolResults(vk_cmd, owner->timestamp_pool, i, 1, vk_buffer, offset, sizeof(u64), result_flags);
-            continue;
+    RB_VK_CommandAllocator *pool = RB_HANDLE_UNPACK(RB_VK_CommandAllocator*, pool_h);
+    RB_VK_Procedures *vk = &pool->backend->procedures;
+    VkDevice device = pool->backend->device.vk_device;
+    for(RB_VK_CommandList *cmd = pool->first; cmd; cmd = cmd->next){
+        if(!cmd->is_submitted){ continue; }
+        for(u32 i = 0; i < cmd->timestamp_count; ++i){
+            VkResult result = vk->vkGetQueryPoolResults(device, cmd->timestamp_pool, i, 1, sizeof(u64), cmd->timestamp_dsts[i], sizeof(u64), VK_QUERY_RESULT_64_BIT);
+            Assert(result == VK_SUCCESS, "Timestamps read before their submit completed");
         }
-        VkStridedDeviceAddressRangeKHR dst_range = {0};
-        dst_range.address = owner->timestamp_dsts[i];
-        dst_range.size    = sizeof(u64);
-        dst_range.stride  = sizeof(u64);
-        vk->vkCmdCopyQueryPoolResultsToMemoryKHR(vk_cmd, owner->timestamp_pool, i, 1, &dst_range, VK_ADDRESS_COMMAND_FULLY_BOUND_BIT_KHR,
-            result_flags);
+        cmd->timestamp_count = 0;
     }
 }
 
@@ -2791,7 +2790,7 @@ rb_vk_cmd_list_begin(RB_CommandAllocator pool_h)
             query_info.queryType  = VK_QUERY_TYPE_TIMESTAMP;
             query_info.queryCount = backend->device.timestamp_query_count;
             RB_VK_CHECK(vk->vkCreateQueryPool(device, &query_info, NULL, &cmd->timestamp_pool));
-            cmd->timestamp_dsts = push_array(backend->permanent_arena, RB_GpuAddress, backend->device.timestamp_query_count);
+            cmd->timestamp_dsts = push_array(backend->permanent_arena, u64*, backend->device.timestamp_query_count);
         }
         SLL_QUEUE_PUSH(pool->first, pool->last, cmd);
     }
@@ -2807,7 +2806,7 @@ rb_vk_cmd_list_begin(RB_CommandAllocator pool_h)
     cmd->timestamp_count          = 0;
     cmd->has_epilogue             = false;
     cmd->acquired_swapchain_image = false;
-    cmd->is_ended                 = false;
+    cmd->is_submitted             = false;
 
     RB_CommandList h = RB_HANDLE_PACK(RB_CommandList, RB_BackendKind_Vk, cmd);
     return(h);
@@ -2819,11 +2818,9 @@ rb_vk_cmd_list_end(RB_CommandList cmd_list_h)
     RB_VK_CommandList *cmd     = RB_HANDLE_UNPACK(RB_VK_CommandList*, cmd_list_h);
     RB_VK_BackendCtx    *backend = cmd->allocator->backend;
     RB_VK_Procedures    *vk      = &backend->procedures;
-    Assert(!cmd->is_ended, "Command buffer already ended");
     RB_VK_CHECK(vk->vkEndCommandBuffer(cmd->vk_cmd));
 
-    b32 has_timestamps = cmd->timestamp_count > 0;
-    if(has_timestamps || cmd->acquired_swapchain_image){
+    if(cmd->acquired_swapchain_image){
         if(!cmd->epilogue_vk_cmd){
             VkCommandBufferAllocateInfo alloc_info = {0};
             alloc_info.sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -2838,32 +2835,14 @@ rb_vk_cmd_list_end(RB_CommandList cmd_list_h)
         begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         RB_VK_CHECK(vk->vkBeginCommandBuffer(cmd->epilogue_vk_cmd, &begin_info));
 
-        if(has_timestamps){
-            rb_vk_timestamps_copy(cmd->epilogue_vk_cmd, cmd);
-            VkMemoryBarrier2 barrier = {0};
-            barrier.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-            barrier.srcStageMask  = VK_PIPELINE_STAGE_2_COPY_BIT;
-            barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-            barrier.dstStageMask  = VK_PIPELINE_STAGE_2_HOST_BIT;
-            barrier.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
-            VkDependencyInfo dep_info = {0};
-            dep_info.sType              = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-            dep_info.memoryBarrierCount = 1;
-            dep_info.pMemoryBarriers    = &barrier;
-            vk->vkCmdPipelineBarrier2(cmd->epilogue_vk_cmd, &dep_info);
-        }
-
-        if(cmd->acquired_swapchain_image){
-            RB_VK_Swapchain      *swapchain       = &backend->swapchain;
-            RB_VK_SwapchainImage *swapchain_image = &swapchain->swapchain_images[swapchain->image_index];
-            rb_vk_image_transition(vk, cmd->epilogue_vk_cmd, swapchain_image->vk_image, VK_IMAGE_ASPECT_COLOR_BIT, swapchain_image->vk_layout, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
-            swapchain_image->vk_layout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-        }
+        RB_VK_Swapchain      *swapchain       = &backend->swapchain;
+        RB_VK_SwapchainImage *swapchain_image = &swapchain->swapchain_images[swapchain->image_index];
+        rb_vk_image_transition(vk, cmd->epilogue_vk_cmd, swapchain_image->vk_image, VK_IMAGE_ASPECT_COLOR_BIT, swapchain_image->vk_layout, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        swapchain_image->vk_layout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 
         RB_VK_CHECK(vk->vkEndCommandBuffer(cmd->epilogue_vk_cmd));
         cmd->has_epilogue = true;
     }
-    cmd->is_ended = true;
 }
 
 internal VkPipelineStageFlags2
@@ -3265,14 +3244,13 @@ rb_vk_cmd_list_dispatch_indirect(RB_CommandList cmd_list_h, RB_GpuAddress root, 
 }
 
 internal void
-rb_vk_cmd_list_write_timestamp(RB_CommandList cmd_list_h, RB_GpuAddress dst, RB_StageFlags stage)
+rb_vk_cmd_list_write_timestamp(RB_CommandList cmd_list_h, u64 *dst, RB_StageFlags stage)
 {
     RB_VK_CommandList *cmd = RB_HANDLE_UNPACK(RB_VK_CommandList*, cmd_list_h);
     if(!cmd->timestamp_pool){ return; }
     RB_VK_Device *device = &cmd->allocator->backend->device;
     RB_VK_Procedures *vk = &cmd->allocator->backend->procedures;
     Assert(cmd->timestamp_count < device->timestamp_query_count, "More than RB_DeviceDesc.timestamp_query_max ({}) timestamps in one command buffer", fmt_uint(device->timestamp_query_count));
-    Assert((dst & 7) == 0, "Timestamp destination must be 8-byte aligned");
 
     cmd->timestamp_dsts[cmd->timestamp_count] = dst;
     vk->vkCmdWriteTimestamp2(cmd->vk_cmd, rb_vk_pipeline_stage_flags2_from_rb_stage(stage), cmd->timestamp_pool, cmd->timestamp_count);
@@ -3310,7 +3288,7 @@ rb_vk_submit_infos_from_commands(Arena *arena, RB_VK_BackendCtx *backend, RB_Com
     for(u32 i = 0; i < count; ++i){
         RB_VK_CommandList *cmd = RB_HANDLE_UNPACK(RB_VK_CommandList*, cmds[i]);
         Assert(cmd->allocator->backend == backend, "Submitting a command buffer recorded on another device");
-        Assert(cmd->is_ended, "Command buffer {} submitted without rb_cmd_list_end", fmt_uint(i));
+        cmd->is_submitted = true;
         if(cmd->has_epilogue){ epilogue_count += 1; }
     }
 
