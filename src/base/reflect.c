@@ -762,12 +762,13 @@ rfl_register_tag_defs(Arena *arena)
 {
     hm_init(arena, &rfl_g_registry->tag_defs, rfl_bucket_count(LINKER_SECTION_COUNT(RFL_TagDef)), hm_hasheq_string8);
     for EACH_LINKER_SECTION_ITEM(RFL_TagDef, def){
-        RFL_TagDef **def_slot = hm_get_or_create(arena, &rfl_g_registry->tag_defs, def->name);
-        if(*def_slot && (*def_slot)->args_type->canonical == def->args_type->canonical){
+        RFL_TagDef **def_slot     = hm_get_or_create(arena, &rfl_g_registry->tag_defs, def->name);
+        RFL_TagDef  *existing_def = *def_slot;
+        if(existing_def && existing_def->args_type->canonical == def->args_type->canonical){
             continue;
         }
-        if(*def_slot){
-            SourceLocation previous = (*def_slot)->location;
+        if(existing_def){
+            SourceLocation previous = existing_def->location;
             FatalErrorAt(def->location, "ReflectTag {}: already defined at {}:{}", fmt_str8(def->name), fmt_str8(previous.file), fmt_uint(previous.line));
         }
         *def_slot = def;
