@@ -31,7 +31,6 @@ rn_shadow_init(RN_RenderCtx *renderer, RN_ShadowModule *shadow)
         .topology               = RB_PrimitiveTopologyKind_TriangleList,
         .raster_state.cull_mode = RB_CullModeKind_None,
         .depth_format           = RN_FormatKind_DepthStencil,
-        .debug_name             = str8("Sun shadow"),
     };
     shadow->pso = rn_pso_graphics_create(renderer, &pso);
 }

@@ -1891,19 +1891,20 @@ rb_vk_pipeline_raster_create(RB_VK_BackendCtx *backend, VkPipelineShaderStageCre
     return(vk_pipeline);
 }
 
+// The entry point name must stay null terminated while the pipeline is created
 internal VkPipelineShaderStageCreateInfo
-rb_vk_shader_stage_info(VkShaderStageFlagBits stage, VkShaderModule module)
+rb_vk_shader_stage_info(VkShaderStageFlagBits stage, VkShaderModule module, String8 entry_point)
 {
     VkPipelineShaderStageCreateInfo info = {0};
     info.sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     info.stage  = stage;
     info.module = module;
-    info.pName  = "main";
+    info.pName  = entry_point.size ? entry_point.cstr : "main";
     return(info);
 }
 
 internal RB_PSO
-rb_vk_pso_graphics_create(RB_Device device, String8 vs_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc)
+rb_vk_pso_graphics_create(RB_Device device, RB_PSOGraphicsDesc *desc)
 {
     RB_VK_BackendCtx *backend = RB_HANDLE_UNPACK(RB_VK_BackendCtx*, device);
     RB_VK_Procedures *vk = &backend->procedures;
@@ -1913,11 +1914,11 @@ rb_vk_pso_graphics_create(RB_Device device, String8 vs_spirv, String8 fs_spirv, 
     VkShaderModule modules[2] = {0};
     VkPipelineShaderStageCreateInfo stages[2];
     u32 stage_count = 0;
-    modules[stage_count] = rb_vk_shader_module_create(backend, vs_spirv);
-    stages[stage_count]  = rb_vk_shader_stage_info(VK_SHADER_STAGE_VERTEX_BIT, modules[stage_count]); ++stage_count;
-    if(fs_spirv.size){
-        modules[stage_count] = rb_vk_shader_module_create(backend, fs_spirv);
-        stages[stage_count]  = rb_vk_shader_stage_info(VK_SHADER_STAGE_FRAGMENT_BIT, modules[stage_count]); ++stage_count;
+    modules[stage_count] = rb_vk_shader_module_create(backend, desc->vertex.code);
+    stages[stage_count]  = rb_vk_shader_stage_info(VK_SHADER_STAGE_VERTEX_BIT, modules[stage_count], desc->vertex.entry_point); ++stage_count;
+    if(desc->fragment.code.size){
+        modules[stage_count] = rb_vk_shader_module_create(backend, desc->fragment.code);
+        stages[stage_count]  = rb_vk_shader_stage_info(VK_SHADER_STAGE_FRAGMENT_BIT, modules[stage_count], desc->fragment.entry_point); ++stage_count;
     }
 
     pipeline->vk_pipeline = rb_vk_pipeline_raster_create(backend, stages, stage_count, false, desc);
@@ -1930,7 +1931,7 @@ rb_vk_pso_graphics_create(RB_Device device, String8 vs_spirv, String8 fs_spirv, 
 }
 
 internal RB_PSO
-rb_vk_pso_mesh_create(RB_Device device, String8 ts_spirv, String8 ms_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc)
+rb_vk_pso_mesh_create(RB_Device device, RB_PSOMeshDesc *desc)
 {
     RB_VK_BackendCtx *backend = RB_HANDLE_UNPACK(RB_VK_BackendCtx*, device);
     RB_VK_Procedures *vk = &backend->procedures;
@@ -1941,18 +1942,24 @@ rb_vk_pso_mesh_create(RB_Device device, String8 ts_spirv, String8 ms_spirv, Stri
     VkShaderModule modules[3] = {0};
     VkPipelineShaderStageCreateInfo stages[3];
     u32 stage_count = 0;
-    if(ts_spirv.size){
-        modules[stage_count] = rb_vk_shader_module_create(backend, ts_spirv);
-        stages[stage_count]  = rb_vk_shader_stage_info(VK_SHADER_STAGE_TASK_BIT_EXT, modules[stage_count]); ++stage_count;
+    if(desc->task.code.size){
+        modules[stage_count] = rb_vk_shader_module_create(backend, desc->task.code);
+        stages[stage_count]  = rb_vk_shader_stage_info(VK_SHADER_STAGE_TASK_BIT_EXT, modules[stage_count], desc->task.entry_point); ++stage_count;
     }
-    modules[stage_count] = rb_vk_shader_module_create(backend, ms_spirv);
-    stages[stage_count]  = rb_vk_shader_stage_info(VK_SHADER_STAGE_MESH_BIT_EXT, modules[stage_count]); ++stage_count;
-    if(fs_spirv.size){
-        modules[stage_count] = rb_vk_shader_module_create(backend, fs_spirv);
-        stages[stage_count]  = rb_vk_shader_stage_info(VK_SHADER_STAGE_FRAGMENT_BIT, modules[stage_count]); ++stage_count;
+    modules[stage_count] = rb_vk_shader_module_create(backend, desc->mesh.code);
+    stages[stage_count]  = rb_vk_shader_stage_info(VK_SHADER_STAGE_MESH_BIT_EXT, modules[stage_count], desc->mesh.entry_point); ++stage_count;
+    if(desc->fragment.code.size){
+        modules[stage_count] = rb_vk_shader_module_create(backend, desc->fragment.code);
+        stages[stage_count]  = rb_vk_shader_stage_info(VK_SHADER_STAGE_FRAGMENT_BIT, modules[stage_count], desc->fragment.entry_point); ++stage_count;
     }
 
-    pipeline->vk_pipeline = rb_vk_pipeline_raster_create(backend, stages, stage_count, true, desc);
+    RB_PSOGraphicsDesc raster_desc = {0};
+    raster_desc.raster_state   = desc->raster_state;
+    raster_desc.depth_format   = desc->depth_format;
+    raster_desc.stencil_format = desc->stencil_format;
+    raster_desc.debug_name     = desc->debug_name;
+    MEMORY_COPY(raster_desc.color_targets, desc->color_targets, sizeof(desc->color_targets));
+    pipeline->vk_pipeline = rb_vk_pipeline_raster_create(backend, stages, stage_count, true, &raster_desc);
 
     for(u32 i = 0; i < stage_count; ++i){
         vk->vkDestroyShaderModule(backend->device.vk_device, modules[i], NULL);
@@ -1962,14 +1969,14 @@ rb_vk_pso_mesh_create(RB_Device device, String8 ts_spirv, String8 ms_spirv, Stri
 }
 
 internal RB_PSO
-rb_vk_pso_compute_create(RB_Device device, String8 cs_spirv)
+rb_vk_pso_compute_create(RB_Device device, RB_PSOComputeDesc *desc)
 {
     RB_VK_BackendCtx *backend = RB_HANDLE_UNPACK(RB_VK_BackendCtx*, device);
     RB_VK_Procedures *vk = &backend->procedures;
     RB_VK_PSO *pipeline = rb_vk_pso_alloc(backend);
     pipeline->vk_bind_point = VK_PIPELINE_BIND_POINT_COMPUTE;
 
-    VkShaderModule module = rb_vk_shader_module_create(backend, cs_spirv);
+    VkShaderModule module = rb_vk_shader_module_create(backend, desc->compute.code);
     VkPipelineCreateFlags2CreateInfo flags_info = {0};
     flags_info.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO;
     flags_info.flags = rb_vk_pipeline_create_flags(backend);
@@ -1978,8 +1985,9 @@ rb_vk_pso_compute_create(RB_Device device, String8 cs_spirv)
     pipeline_info.sType  = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
     pipeline_info.pNext  = &flags_info;
     pipeline_info.layout = rb_vk_pipeline_layout(backend);
-    pipeline_info.stage  = rb_vk_shader_stage_info(VK_SHADER_STAGE_COMPUTE_BIT, module);
+    pipeline_info.stage  = rb_vk_shader_stage_info(VK_SHADER_STAGE_COMPUTE_BIT, module, desc->compute.entry_point);
     RB_VK_CHECK(vk->vkCreateComputePipelines(backend->device.vk_device, VK_NULL_HANDLE, 1, &pipeline_info, NULL, &pipeline->vk_pipeline));
+    rb_vk_resource_set_name(backend, VK_OBJECT_TYPE_PIPELINE, cast(u64)pipeline->vk_pipeline, desc->debug_name);
     vk->vkDestroyShaderModule(backend->device.vk_device, module, NULL);
     RB_PSO h = RB_HANDLE_PACK(RB_PSO, RB_BackendKind_Vk, pipeline);
     return(h);

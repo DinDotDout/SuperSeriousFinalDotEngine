@@ -14,7 +14,6 @@ rn_tonemap_init(RN_RenderCtx *renderer, RN_TonemapModule *tonemap)
         .topology               = RB_PrimitiveTopologyKind_TriangleList,
         .raster_state.cull_mode = RB_CullModeKind_None,
         .color_targets          = { {.format = RN_FormatKind_SwapchainColor} },
-        .debug_name             = str8("Tonemap"),
     };
     tonemap->pso = rn_pso_graphics_create(renderer, &pso);
 }

@@ -437,8 +437,19 @@ typedef struct RB_ColorTargetDesc
     RB_BlendState blend;
 }RB_ColorTargetDesc;
 
+// Code is SPIR-V on Vulkan; empty code omits an optional stage
+typedef struct RB_ShaderStage
+{
+    String8 code;
+    String8 entry_point;      // Empty is main
+    u32x3   threadgroup_size; // Compute, task and mesh; must match the compiled numthreads
+}RB_ShaderStage;
+
 typedef struct RB_PSOGraphicsDesc
 {
+    RB_ShaderStage vertex;
+    RB_ShaderStage fragment; // Empty for depth-only rasterization
+
     RB_PrimitiveTopologyKind topology;
     RB_RasterState       raster_state;
 
@@ -448,6 +459,27 @@ typedef struct RB_PSOGraphicsDesc
     RB_FormatKind stencil_format; // Invalid = no stencil attachment
     String8 debug_name;
 }RB_PSOGraphicsDesc;
+
+typedef struct RB_PSOMeshDesc
+{
+    RB_ShaderStage task;     // Empty launches mesh workgroups directly
+    RB_ShaderStage mesh;
+    RB_ShaderStage fragment; // Empty for depth-only rasterization
+
+    RB_RasterState       raster_state;
+
+    RB_ColorTargetDesc   color_targets[RB_IMAGE_OUTPUTS_MAX];
+
+    RB_FormatKind depth_format;   // Invalid = no depth attachment
+    RB_FormatKind stencil_format; // Invalid = no stencil attachment
+    String8 debug_name;
+}RB_PSOMeshDesc;
+
+typedef struct RB_PSOComputeDesc
+{
+    RB_ShaderStage compute;
+    String8 debug_name;
+}RB_PSOComputeDesc;
 
 ////////////////////////////////////////////////////////////////
 /// RB_RENDER_PASS
@@ -808,9 +840,9 @@ X(  texture_destroy,                  void,                   (RB_Texture textur
 X(  render_view_create,               RB_RenderView,          (RB_Texture texture, RB_RenderViewDesc desc))\
 X(  render_view_destroy,              void,                   (RB_RenderView view))\
 \
-X(  pso_graphics_create,              RB_PSO,                 (RB_Device device, String8 vs_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc))\
-X(  pso_mesh_create,                  RB_PSO,                 (RB_Device device, String8 ts_spirv, String8 ms_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc))\
-X(  pso_compute_create,               RB_PSO,                 (RB_Device device, String8 cs_spirv))\
+X(  pso_graphics_create,              RB_PSO,                 (RB_Device device, RB_PSOGraphicsDesc *desc))\
+X(  pso_mesh_create,                  RB_PSO,                 (RB_Device device, RB_PSOMeshDesc *desc))\
+X(  pso_compute_create,               RB_PSO,                 (RB_Device device, RB_PSOComputeDesc *desc))\
 X(  pso_destroy,                      void,                   (RB_PSO pso))\
 \
 X(  cmd_allocator_create,              RB_CommandAllocator,   (RB_Device device, u32 queue))\

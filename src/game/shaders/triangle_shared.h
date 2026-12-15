@@ -26,7 +26,6 @@ global read_only RN_PSOGraphicsDesc dot_triangle_pso_descs[DOT_TrianglePSOKind_C
         .topology      = RB_PrimitiveTopologyKind_TriangleList,
         .color_targets = { {.format = RN_FormatKind_OutputColor} },
         .depth_format  = RN_FormatKind_DepthStencil,
-        .debug_name    = str8_lit("Triangle"),
     },
     [DOT_TrianglePSOKind_Cube] = {
         .vs_path                = ShaderPathGame("triangle.vert"),
@@ -35,7 +34,6 @@ global read_only RN_PSOGraphicsDesc dot_triangle_pso_descs[DOT_TrianglePSOKind_C
         .raster_state.cull_mode = RB_CullModeKind_Back,
         .color_targets          = { {.format = RN_FormatKind_OutputColor} },
         .depth_format           = RN_FormatKind_DepthStencil,
-        .debug_name             = str8_lit("Cube"),
     },
 };
 #endif // !DOT_SHADER_CODE

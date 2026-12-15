@@ -3,6 +3,7 @@
 
 DOT_SETTING(b32,"Bake", dot_g_bake_bc7_three_subsets, false);
 DOT_SETTING(b32,"Bake", dot_g_bake_report_bc5_quality, false);
+DOT_SETTING(u32,"Bake", dot_g_bake_shader_optimization_level, RN_ShaderOptimizationLevel_Maximal); // independent of the build, bakes run at full speed in debug too
 DOT_BOOT_SETTING(u32,"Bake", dot_g_bake_staging_size_b, DOT_MB(64));   // per bake batch
 DOT_BOOT_SETTING(u32,"Bake", dot_g_bake_scratch_size_b, DOT_MB(128));  // per bake batch
 DOT_BOOT_SETTING(u32,"Bake", dot_g_bake_readback_size_b, DOT_MB(64));  // per bake batch
@@ -300,21 +301,35 @@ dot_mesh_bake(DOT_ModelBakeCtx *ctx, cgltf_primitive *primitive)
 ////////////////////////////////////////////////////////////////
 /// DOT_TEXTURE_ENCODE_FUNCTIONS
 
+internal RN_PSO
+dot_bake_pso_compute_create(RN_RenderCtx *renderer, String8 cs_path, String8 entry)
+{
+    RN_PSOComputeDesc desc = {
+        .cs_path      = cs_path,
+        .entry        = entry,
+        .optimization = cast(RN_ShaderOptimizationLevel)dot_g_bake_shader_optimization_level,
+    };
+    RN_PSO pso = rn_pso_compute_create(renderer, &desc);
+    return(pso);
+}
+
 internal void
 dot_texture_encode_psos_init(RN_RenderCtx *renderer, DOT_TextureEncodePSOs *psos, bool compress)
 {
+    String8 mip_downsample_path = ShaderPathEngine("mip_downsample.comp");
     psos->compress       = compress;
-    psos->mip_downsample = rn_pso_compute_create(renderer, &(RN_PSOComputeDesc){ .cs_path = ShaderPathEngine("mip_downsample.comp") });
+    psos->mip_downsample = dot_bake_pso_compute_create(renderer, mip_downsample_path, str8());
     Assert(RB_HANDLE_VALID(psos->mip_downsample), "Could not create the mip downsample PSO");
     if(!compress){
         return;
     }
     String8 bc7_path = ShaderPathEngine("bc7_encode.comp");
-    psos->bc7_try_mode_456 = rn_pso_compute_create(renderer, &(RN_PSOComputeDesc){ .cs_path = bc7_path, .entry = str8("TryMode456CS") });
-    psos->bc7_try_mode_137 = rn_pso_compute_create(renderer, &(RN_PSOComputeDesc){ .cs_path = bc7_path, .entry = str8("TryMode137CS") });
-    psos->bc7_try_mode_02  = rn_pso_compute_create(renderer, &(RN_PSOComputeDesc){ .cs_path = bc7_path, .entry = str8("TryMode02CS") });
-    psos->bc7_encode_block = rn_pso_compute_create(renderer, &(RN_PSOComputeDesc){ .cs_path = bc7_path, .entry = str8("EncodeBlockCS") });
-    psos->bc5_encode       = rn_pso_compute_create(renderer, &(RN_PSOComputeDesc){ .cs_path = ShaderPathEngine("bc5_encode.comp") });
+    String8 bc5_path = ShaderPathEngine("bc5_encode.comp");
+    psos->bc7_try_mode_456 = dot_bake_pso_compute_create(renderer, bc7_path, str8("TryMode456CS"));
+    psos->bc7_try_mode_137 = dot_bake_pso_compute_create(renderer, bc7_path, str8("TryMode137CS"));
+    psos->bc7_try_mode_02  = dot_bake_pso_compute_create(renderer, bc7_path, str8("TryMode02CS"));
+    psos->bc7_encode_block = dot_bake_pso_compute_create(renderer, bc7_path, str8("EncodeBlockCS"));
+    psos->bc5_encode       = dot_bake_pso_compute_create(renderer, bc5_path, str8());
     Assert(RB_HANDLE_VALID(psos->bc7_try_mode_456) && RB_HANDLE_VALID(psos->bc7_try_mode_137)
             && RB_HANDLE_VALID(psos->bc7_try_mode_02)  && RB_HANDLE_VALID(psos->bc7_encode_block)
             && RB_HANDLE_VALID(psos->bc5_encode), "Could not create the BC encode PSOs");

@@ -11,7 +11,6 @@ rn_opaque_init(RN_RenderCtx *renderer, RN_OpaqueModule *opaque)
         .raster_state.cull_mode = RB_CullModeKind_Back,
         .color_targets          = { {.format = RN_FormatKind_OutputColor} },
         .depth_format           = RN_FormatKind_DepthStencil,
-        .debug_name             = str8("Model"),
     };
     opaque->pso = rn_pso_graphics_create(renderer, &pso);
 }

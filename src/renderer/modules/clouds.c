@@ -98,7 +98,6 @@ rn_clouds_init(RN_RenderCtx *renderer, RN_CloudsModule *clouds)
                 .alpha_blend_op = RB_BlendOpKind_Add,
             },
         } },
-        .debug_name             = str8("Clouds"),
     };
     clouds->pso = rn_pso_graphics_create(renderer, &pso);
 

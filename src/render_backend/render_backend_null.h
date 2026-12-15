@@ -46,9 +46,9 @@ internal void                    rb_null_texture_destroy(RB_Texture texture_hand
 internal RB_RenderView           rb_null_render_view_create(RB_Texture texture, RB_RenderViewDesc desc){ return((RB_RenderView){0}); }
 internal void                    rb_null_render_view_destroy(RB_RenderView view){}
 
-internal RB_PSO                  rb_null_pso_graphics_create(RB_Device device, String8 vs_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc){ return((RB_PSO){0}); }
-internal RB_PSO                  rb_null_pso_mesh_create(RB_Device device, String8 ts_spirv, String8 ms_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc){ return((RB_PSO){0}); }
-internal RB_PSO                  rb_null_pso_compute_create(RB_Device device, String8 cs_spirv){ return((RB_PSO){0}); }
+internal RB_PSO                  rb_null_pso_graphics_create(RB_Device device, RB_PSOGraphicsDesc *desc){ return((RB_PSO){0}); }
+internal RB_PSO                  rb_null_pso_mesh_create(RB_Device device, RB_PSOMeshDesc *desc){ return((RB_PSO){0}); }
+internal RB_PSO                  rb_null_pso_compute_create(RB_Device device, RB_PSOComputeDesc *desc){ return((RB_PSO){0}); }
 internal void                    rb_null_pso_destroy(RB_PSO pso){}
 
 internal RB_CommandAllocator     rb_null_cmd_allocator_create(RB_Device device, u32 queue){ return((RB_CommandAllocator){0}); }

@@ -48,8 +48,9 @@ enum
 internal u32            rn_frame_slot_index(RN_RenderCtx *renderer);
 internal RN_FrameSlot  *rn_frame_slot_current(RN_RenderCtx *renderer);
 internal void           rn_gpu_profile_init(RN_RenderCtx *renderer, RB_DeviceInfo *device_info);
-internal RN_ShaderCompileResult rn_shader_spirv_get_or_compile(RN_RenderCtx *renderer, RB_ShaderStageKind stage_kind, String8 path, String8 entry_point);
-internal u64            rn_shader_sources_modified_ns(RN_RenderCtx *renderer, RB_ShaderStageKind stage_kind, String8 path, String8 entry_point);
+internal RN_ShaderDesc  rn_shader_desc_make(RN_RenderCtx *renderer, RB_ShaderStageKind stage_kind, String8 path, String8 entry_point, u32x3 threadgroup_size, RN_ShaderOptimizationLevel optimization);
+internal RN_ShaderCompileResult rn_shader_spirv_get_or_compile(RN_RenderCtx *renderer, const RN_ShaderDesc *desc);
+internal u64            rn_shader_sources_modified_ns(RN_RenderCtx *renderer, const RN_ShaderDesc *desc);
 internal void           rn_frame_targets_resize(RN_RenderCtx *renderer, i32x2 extent);
 internal void           rn_frame_targets_destroy(RN_RenderCtx *renderer);
 internal RN_LiveHandles rn_live_handles_create(Arena *arena, i64 capacity);
@@ -919,8 +920,24 @@ rn_pso_graphics_resolve(RN_RenderCtx *renderer, RN_PSOGraphicsDesc *pso)
     }
     pso_desc.depth_format   = rn_format_resolve(renderer, pso->depth_format);
     pso_desc.stencil_format = rn_format_resolve(renderer, pso->stencil_format);
-    pso_desc.debug_name     = pso->debug_name;
     return(pso_desc);
+}
+
+// path:entry for each stage, the name pipelines get in tools and logs
+internal String8
+rn_pso_slot_name(Arena *arena, RN_PSOSlot *slot)
+{
+    String8 name = {0};
+    if(slot->kind == RN_PSOKind_Graphics && slot->graphics.fs_path.size){
+        name = str8_fmt(arena, "{}:main {}:main", fmt_str8(slot->graphics.vs_path), fmt_str8(slot->graphics.fs_path));
+    }else if(slot->kind == RN_PSOKind_Graphics){
+        name = str8_fmt(arena, "{}:main", fmt_str8(slot->graphics.vs_path));
+    }else if(slot->kind == RN_PSOKind_Compute && slot->compute.entry.size){
+        name = str8_fmt(arena, "{}:{}", fmt_str8(slot->compute.cs_path), fmt_str8(slot->compute.entry));
+    }else if(slot->kind == RN_PSOKind_Compute){
+        name = str8_fmt(arena, "{}:main", fmt_str8(slot->compute.cs_path));
+    }
+    return(name);
 }
 
 // With only_if_up_to_date, a stage whose recompile failed leaves the result empty instead of
@@ -929,25 +946,43 @@ internal RB_PSO
 rn_pso_slot_build(RN_RenderCtx *renderer, RN_PSOSlot *slot, b32 only_if_up_to_date)
 {
     RB_PSO pso = {0};
+    u32x3 no_threadgroup_size = {0};
+    Scratch s = scratch_begin(1, &renderer->permanent_arena);
+    String8 name = rn_pso_slot_name(s.arena, slot);
     if(slot->kind == RN_PSOKind_Graphics){
         RN_PSOGraphicsDesc *graphics = &slot->graphics;
-        RN_ShaderCompileResult vs = rn_shader_spirv_get_or_compile(renderer, RB_ShaderStageKind_Vertex, graphics->vs_path, str8());
+        RN_ShaderDesc vs_desc = rn_shader_desc_make(renderer, RB_ShaderStageKind_Vertex, graphics->vs_path, str8(), no_threadgroup_size, graphics->optimization);
+        RN_ShaderCompileResult vs = rn_shader_spirv_get_or_compile(renderer, &vs_desc);
         RN_ShaderCompileResult fs = { .up_to_date = true };
         if(graphics->fs_path.size){
-            fs = rn_shader_spirv_get_or_compile(renderer, RB_ShaderStageKind_Fragment, graphics->fs_path, str8());
+            RN_ShaderDesc fs_desc = rn_shader_desc_make(renderer, RB_ShaderStageKind_Fragment, graphics->fs_path, str8(), no_threadgroup_size, graphics->optimization);
+            fs = rn_shader_spirv_get_or_compile(renderer, &fs_desc);
         }
         b32 stages_up_to_date = vs.up_to_date && fs.up_to_date;
         if(stages_up_to_date || !only_if_up_to_date){
             RB_PSOGraphicsDesc pso_desc = rn_pso_graphics_resolve(renderer, graphics);
-            pso = rb_pso_graphics_create(renderer->device, vs.spirv, fs.spirv, &pso_desc);
+            pso_desc.vertex.code   = vs.spirv;
+            pso_desc.fragment.code = fs.spirv;
+            pso_desc.debug_name    = name;
+            pso = rb_pso_graphics_create(renderer->device, &pso_desc);
         }
     }else if(slot->kind == RN_PSOKind_Compute){
         RN_PSOComputeDesc *compute = &slot->compute;
-        RN_ShaderCompileResult cs = rn_shader_spirv_get_or_compile(renderer, RB_ShaderStageKind_Compute, compute->cs_path, compute->entry);
+        RN_ShaderDesc cs_desc = rn_shader_desc_make(renderer, RB_ShaderStageKind_Compute, compute->cs_path, compute->entry, compute->threadgroup_size, compute->optimization);
+        RN_ShaderCompileResult cs = rn_shader_spirv_get_or_compile(renderer, &cs_desc);
         if(cs.spirv.size && (cs.up_to_date || !only_if_up_to_date)){
-            pso = rb_pso_compute_create(renderer->device, cs.spirv);
+            RB_PSOComputeDesc pso_desc = {
+                .compute = {
+                    .code             = cs.spirv,
+                    .entry_point      = compute->entry,
+                    .threadgroup_size = cs_desc.threadgroup_size,
+                },
+                .debug_name = name,
+            };
+            pso = rb_pso_compute_create(renderer->device, &pso_desc);
         }
     }
+    scratch_end(s);
     return(pso);
 }
 
@@ -956,28 +991,20 @@ rn_pso_slot_sources_modified_ns(RN_RenderCtx *renderer, RN_PSOSlot *slot, i64 mo
 {
     modified_ns[0] = 0;
     modified_ns[1] = 0;
+    u32x3 no_threadgroup_size = {0};
     if(slot->kind == RN_PSOKind_Graphics){
         RN_PSOGraphicsDesc *graphics = &slot->graphics;
-        modified_ns[0] = cast(i64)rn_shader_sources_modified_ns(renderer, RB_ShaderStageKind_Vertex, graphics->vs_path, str8());
+        RN_ShaderDesc vs_desc = rn_shader_desc_make(renderer, RB_ShaderStageKind_Vertex, graphics->vs_path, str8(), no_threadgroup_size, graphics->optimization);
+        modified_ns[0] = cast(i64)rn_shader_sources_modified_ns(renderer, &vs_desc);
         if(graphics->fs_path.size){
-            modified_ns[1] = cast(i64)rn_shader_sources_modified_ns(renderer, RB_ShaderStageKind_Fragment, graphics->fs_path, str8());
+            RN_ShaderDesc fs_desc = rn_shader_desc_make(renderer, RB_ShaderStageKind_Fragment, graphics->fs_path, str8(), no_threadgroup_size, graphics->optimization);
+            modified_ns[1] = cast(i64)rn_shader_sources_modified_ns(renderer, &fs_desc);
         }
     }else if(slot->kind == RN_PSOKind_Compute){
         RN_PSOComputeDesc *compute = &slot->compute;
-        modified_ns[0] = cast(i64)rn_shader_sources_modified_ns(renderer, RB_ShaderStageKind_Compute, compute->cs_path, compute->entry);
+        RN_ShaderDesc cs_desc = rn_shader_desc_make(renderer, RB_ShaderStageKind_Compute, compute->cs_path, compute->entry, compute->threadgroup_size, compute->optimization);
+        modified_ns[0] = cast(i64)rn_shader_sources_modified_ns(renderer, &cs_desc);
     }
-}
-
-internal String8
-rn_pso_slot_name(RN_PSOSlot *slot)
-{
-    String8 name = {0};
-    if(slot->kind == RN_PSOKind_Graphics){
-        name = slot->graphics.debug_name;
-    }else if(slot->kind == RN_PSOKind_Compute){
-        name = slot->compute.cs_path;
-    }
-    return(name);
 }
 
 internal RN_PSOSlot *
@@ -1030,19 +1057,22 @@ rn_shader_reload_poll(RN_RenderCtx *renderer)
 
         RB_PSO rebuilt = rn_pso_slot_build(renderer, slot, true);
         rn_pso_slot_sources_modified_ns(renderer, slot, slot->sources_modified_ns);
-        String8 name = rn_pso_slot_name(slot);
-        if(!RB_HANDLE_VALID(rebuilt)){
+        Scratch s = scratch_begin(1, &renderer->permanent_arena);
+        String8 name = rn_pso_slot_name(s.arena, slot);
+        b32 rebuild_failed = !RB_HANDLE_VALID(rebuilt);
+        if(rebuild_failed){
             log_warning("Keeping pipeline {}, its shaders failed to rebuild", fmt_str8(name));
-            continue;
-        }
-        if(RB_HANDLE_VALID(slot->pso)){
-            MUTEX_SCOPE(renderer->resources.mutex)
-            {
-                rb_delete_queue_defer_pso(&renderer->resources.delete_queue, slot->pso);
+        }else{
+            if(RB_HANDLE_VALID(slot->pso)){
+                MUTEX_SCOPE(renderer->resources.mutex)
+                {
+                    rb_delete_queue_defer_pso(&renderer->resources.delete_queue, slot->pso);
+                }
             }
+            slot->pso = rebuilt;
+            log_info("Reloaded pipeline {}", fmt_str8(name));
         }
-        slot->pso = rebuilt;
-        log_info("Reloaded pipeline {}", fmt_str8(name));
+        scratch_end(s);
     }
 #else
     DOT_UNUSED(renderer);
@@ -1065,6 +1095,7 @@ rn_pso_compute_create(RN_RenderCtx *renderer, RN_PSOComputeDesc *pso)
 {
     RN_PSOSlot *slot = rn_pso_slot_alloc(renderer);
     slot->kind            = RN_PSOKind_Compute;
+    slot->compute         = *pso;
     slot->compute.cs_path = str8_copy(renderer->permanent_arena, pso->cs_path);
     slot->compute.entry   = str8_copy(renderer->permanent_arena, pso->entry);
     return(rn_pso_slot_add(renderer, slot));
@@ -1185,15 +1216,25 @@ rn_live_resources_destroy(RN_RenderCtx *renderer)
 }
 
 internal RN_ShaderDesc
-rn_shader_desc_make(RN_RenderCtx *renderer, RB_ShaderStageKind stage_kind, String8 path, String8 entry_point)
+rn_shader_desc_make(RN_RenderCtx *renderer, RB_ShaderStageKind stage_kind, String8 path, String8 entry_point, u32x3 threadgroup_size, RN_ShaderOptimizationLevel optimization)
 {
     Assert(stage_kind < RB_ShaderStageKind_Count);
+    RN_ShaderOptimizationLevel resolved_optimization = optimization;
+    if(optimization == RN_ShaderOptimizationLevel_Default){
+        resolved_optimization = cast(RN_ShaderOptimizationLevel)rn_g_shader_optimization_level;
+    }
+    u32x3 resolved_threadgroup_size = {
+        .x = DOT_MAX(threadgroup_size.x, 1),
+        .y = DOT_MAX(threadgroup_size.y, 1),
+        .z = DOT_MAX(threadgroup_size.z, 1),
+    };
     RN_ShaderDesc desc = {
-        .stage_kind  = stage_kind,
-        .path        = path,
-        .entry_point = entry_point,
-        .options     = {
-            .optimization        = cast(RN_ShaderOptimizationLevel)rn_g_shader_optimization_level,
+        .stage_kind       = stage_kind,
+        .path             = path,
+        .entry_point      = entry_point,
+        .threadgroup_size = resolved_threadgroup_size,
+        .options          = {
+            .optimization        = resolved_optimization,
             .debug_info          = cast(RN_ShaderDebugInfoLevel)rn_g_shader_debug_info_level,
             .floating_point_kind = cast(RN_ShaderFloatingPointModeKind)rn_g_shader_floating_point_mode,
             .compile_flags       = rn_g_shader_warnings_as_errors ? RN_ShaderCompileBit_WarningsAsErrors : 0,
@@ -1206,31 +1247,29 @@ rn_shader_desc_make(RN_RenderCtx *renderer, RB_ShaderStageKind stage_kind, Strin
 }
 
 internal u64
-rn_shader_sources_modified_ns(RN_RenderCtx *renderer, RB_ShaderStageKind stage_kind, String8 path, String8 entry_point)
+rn_shader_sources_modified_ns(RN_RenderCtx *renderer, const RN_ShaderDesc *desc)
 {
-    RN_ShaderDesc desc = rn_shader_desc_make(renderer, stage_kind, path, entry_point);
-    u64 hash = rn_shader_cache_hash(&desc);
+    u64 hash = rn_shader_cache_hash(desc);
     Scratch s = scratch_begin(1, &renderer->permanent_arena);
     RN_ShaderCachePaths paths = rn_shader_cache_paths_from_hash(s.arena, hash);
-    u64 modified_ns = rn_shader_cache_sources_modified_ns(&desc, &paths);
+    u64 modified_ns = rn_shader_cache_sources_modified_ns(desc, &paths);
     scratch_end(s);
     return(modified_ns);
 }
 
 internal RN_ShaderCompileResult
-rn_shader_spirv_get_or_compile(RN_RenderCtx *renderer, RB_ShaderStageKind stage_kind, String8 path, String8 entry_point)
+rn_shader_spirv_get_or_compile(RN_RenderCtx *renderer, const RN_ShaderDesc *desc)
 {
-    RN_ShaderDesc desc = rn_shader_desc_make(renderer, stage_kind, path, entry_point);
-    u64 hash = rn_shader_cache_hash(&desc);
+    u64 hash = rn_shader_cache_hash(desc);
     RN_ShaderCachePaths paths = rn_shader_cache_paths_from_hash(renderer->permanent_arena, hash);
 
-    b32 need_recompile = rn_shader_cache_is_stale(&desc, &paths);
+    b32 need_recompile = rn_shader_cache_is_stale(desc, &paths);
     b32 compilation_success = false;
     if(need_recompile){
-        log_info("Recompiling {} {}", fmt_str8(path), fmt_str8(entry_point));
-        DOT_PROFILE_BLOCK("Shader compile"){ compilation_success = rn_shader_compile_from_path(renderer->slang, &desc, &paths); }
+        log_info("Recompiling {} {}", fmt_str8(desc->path), fmt_str8(desc->entry_point));
+        DOT_PROFILE_BLOCK("Shader compile"){ compilation_success = rn_shader_compile_from_path(renderer->slang, desc, &paths); }
         if(!compilation_success){
-            log_warning("Failed to compile shader {} {}", fmt_str8(path), fmt_str8(entry_point));
+            log_warning("Failed to compile shader {} {}", fmt_str8(desc->path), fmt_str8(desc->entry_point));
         }
     }
 
@@ -1240,10 +1279,10 @@ rn_shader_spirv_get_or_compile(RN_RenderCtx *renderer, RB_ShaderStageKind stage_
     b32 should_reload_spirv = (need_recompile && compilation_success) || spirv_not_loaded;
     if(should_reload_spirv){
         cached->compiled_path = paths.spirv_path;
-        cached->path = path;
+        cached->path = desc->path;
         cached->byte_code = os_read_entire_file(renderer->permanent_arena, paths.spirv_path);
         if(cached->byte_code.size == 0){
-            log_warning("Failed to read shader {} compilation {}", fmt_str8(path), fmt_str8(paths.spirv_path));
+            log_warning("Failed to read shader {} compilation {}", fmt_str8(desc->path), fmt_str8(paths.spirv_path));
         }
     }
     RN_ShaderCompileResult result = {

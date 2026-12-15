@@ -381,9 +381,9 @@ internal void                    rb_texture_destroy(RB_Texture texture_handle)  
 internal RB_RenderView           rb_render_view_create(RB_Texture texture, RB_RenderViewDesc desc)                      { return(RB(texture)->render_view_create(texture, desc)); }
 internal void                    rb_render_view_destroy(RB_RenderView view)                                             { RB(view)->render_view_destroy(view); }
 
-internal RB_PSO                  rb_pso_graphics_create(RB_Device device, String8 vs_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc)                   { return(RB(device)->pso_graphics_create(device, vs_spirv, fs_spirv, desc)); }
-internal RB_PSO                  rb_pso_mesh_create(RB_Device device, String8 ts_spirv, String8 ms_spirv, String8 fs_spirv, RB_PSOGraphicsDesc *desc) { return(RB(device)->pso_mesh_create(device, ts_spirv, ms_spirv, fs_spirv, desc)); }
-internal RB_PSO                  rb_pso_compute_create(RB_Device device, String8 cs_spirv)                              { return(RB(device)->pso_compute_create(device, cs_spirv)); }
+internal RB_PSO                  rb_pso_graphics_create(RB_Device device, RB_PSOGraphicsDesc *desc)                   { return(RB(device)->pso_graphics_create(device, desc)); }
+internal RB_PSO                  rb_pso_mesh_create(RB_Device device, RB_PSOMeshDesc *desc)                           { return(RB(device)->pso_mesh_create(device, desc)); }
+internal RB_PSO                  rb_pso_compute_create(RB_Device device, RB_PSOComputeDesc *desc)                     { return(RB(device)->pso_compute_create(device, desc)); }
 internal void                    rb_pso_destroy(RB_PSO pso)                                                             { RB(pso)->pso_destroy(pso); }
 
 internal RB_CommandAllocator     rb_cmd_allocator_create(RB_Device device, u32 queue)                                   { return(RB(device)->cmd_allocator_create(device, queue)); }

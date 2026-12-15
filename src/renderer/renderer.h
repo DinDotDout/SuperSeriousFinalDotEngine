@@ -153,13 +153,16 @@ typedef struct RN_PSOGraphicsDesc
     RN_FormatKind      depth_format;
     RN_FormatKind      stencil_format;
 
-    String8 debug_name;
+    RN_ShaderOptimizationLevel optimization;
 }RN_PSOGraphicsDesc;
 
 typedef struct RN_PSOComputeDesc
 {
     String8 cs_path;
     String8 entry;
+    u32x3   threadgroup_size; // A zero component is 1
+
+    RN_ShaderOptimizationLevel optimization;
 }RN_PSOComputeDesc;
 
 // Points at the pso field of its RN_PSOSlot, stays valid when the pso is rebuilt

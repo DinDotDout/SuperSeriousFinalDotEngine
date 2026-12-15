@@ -2,7 +2,11 @@ internal u64
 rn_shader_cache_hash(const RN_ShaderDesc *desc)
 {
     RN_ShaderCacheKey key = {
+        .cache_version       = RN_SHADER_CACHE_VERSION,
         .stage_kind          = cast(u32)desc->stage_kind,
+        .threadgroup_size_x  = desc->threadgroup_size.x,
+        .threadgroup_size_y  = desc->threadgroup_size.y,
+        .threadgroup_size_z  = desc->threadgroup_size.z,
         .optimization        = cast(u32)desc->options.optimization,
         .debug_info          = cast(u32)desc->options.debug_info,
         .floating_point_kind = cast(u32)desc->options.floating_point_kind,
@@ -162,8 +166,8 @@ rn_slang_stage_from_shader_stage_kind(RB_ShaderStageKind kind)
 }
 
 global read_only SlangOptimizationLevel rn_slang_optimization_level_table[RN_ShaderOptimizationLevel_Count] = {
-    [RN_ShaderOptimizationLevel_None]    = SLANG_OPTIMIZATION_LEVEL_NONE,
     [RN_ShaderOptimizationLevel_Default] = SLANG_OPTIMIZATION_LEVEL_DEFAULT,
+    [RN_ShaderOptimizationLevel_None]    = SLANG_OPTIMIZATION_LEVEL_NONE,
     [RN_ShaderOptimizationLevel_High]    = SLANG_OPTIMIZATION_LEVEL_HIGH,
     [RN_ShaderOptimizationLevel_Maximal] = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
 };
@@ -239,6 +243,20 @@ rn_shader_compile_from_path(RN_Slang *slang, const RN_ShaderDesc *desc, const RN
     SlangCompileRequest *request = slang->spCreateCompileRequest(slang->session);
     int target = slang->spAddCodeGenTarget(request, SLANG_SPIRV);
     slang->spAddPreprocessorDefine(request, "DOT_SHADER_CODE", "1");
+
+    const char *entry_name_args[] = { "-fvk-use-entrypoint-name" };
+    if(slang->spProcessCommandLineArguments(request, entry_name_args, ArrayCount(entry_name_args)) < 0){
+        log_warning("Slang rejected -fvk-use-entrypoint-name");
+    }
+
+    Scratch s = scratch_begin(0, 0);
+    String8 threadgroup_size_x = str8_fmt(s.arena, "{}", fmt_uint(desc->threadgroup_size.x));
+    String8 threadgroup_size_y = str8_fmt(s.arena, "{}", fmt_uint(desc->threadgroup_size.y));
+    String8 threadgroup_size_z = str8_fmt(s.arena, "{}", fmt_uint(desc->threadgroup_size.z));
+    slang->spAddPreprocessorDefine(request, "DOT_THREADGROUP_SIZE_X", threadgroup_size_x.cstr);
+    slang->spAddPreprocessorDefine(request, "DOT_THREADGROUP_SIZE_Y", threadgroup_size_y.cstr);
+    slang->spAddPreprocessorDefine(request, "DOT_THREADGROUP_SIZE_Z", threadgroup_size_z.cstr);
+
     if(options->compile_flags & RN_ShaderCompileBit_MutableDescriptorSet){
         const char *bindless_args[] = { "-bindless-space-index", DOT_STR(RN_BINDLESS_TEXTURE_SET) };
         if(slang->spProcessCommandLineArguments(request, bindless_args, ArrayCount(bindless_args)) < 0){
@@ -278,5 +296,6 @@ rn_shader_compile_from_path(RN_Slang *slang, const RN_ShaderDesc *desc, const RN
         result = rn_shader_cache_deps_write(slang, request, paths->deps_path);
     }
     slang->spDestroyCompileRequest(request);
+    scratch_end(s);
     return result;
 }

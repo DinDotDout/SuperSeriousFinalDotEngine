@@ -414,7 +414,6 @@ dot_ui_render_init(DOT_UICtx *ctx, RN_RenderCtx *renderer)
                 .blend_op      = RB_BlendOpKind_Add,
             },
         } },
-        .debug_name             = str8("Nuklear"),
     };
     ctx->pso = rn_pso_graphics_create(renderer, &pso);
 

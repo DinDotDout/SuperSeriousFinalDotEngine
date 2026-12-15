@@ -153,10 +153,11 @@ X(const void*,          spGetEntryPointCode,           (SlangCompileRequest *req
 ////////////////////////////////////////////////////////////////
 /// RN_SHADER_COMPILE
 
+// On a pipeline, Default reads the Shader optimization setting; as the setting it is the compiler's default
 typedef enum RN_ShaderOptimizationLevel
 {
-    RN_ShaderOptimizationLevel_None,
     RN_ShaderOptimizationLevel_Default,
+    RN_ShaderOptimizationLevel_None,
     RN_ShaderOptimizationLevel_High,
     RN_ShaderOptimizationLevel_Maximal,
     RN_ShaderOptimizationLevel_Count,
@@ -199,7 +200,8 @@ typedef struct RN_ShaderDesc
 {
     RB_ShaderStageKind      stage_kind;
     String8                 path;
-    String8                 entry_point;
+    String8                 entry_point; // Empty defaults to main
+    u32x3                   threadgroup_size; // Seen by the shader as DOT_THREADGROUP_SIZE_X/Y/Z
     RN_ShaderCompileOptions options;
 }RN_ShaderDesc;
 
@@ -233,10 +235,20 @@ typedef struct RN_ShaderCachedData{
     String8 byte_code;
 }RN_ShaderCachedData;
 
+// Bumped when the compile itself changes, so SPIR-V cached under an older compile is not reused
+enum
+{
+    RN_SHADER_CACHE_VERSION = 1,
+};
+
 // Hashed before the path and entry bytes. All u32 so there is no padding
 typedef struct RN_ShaderCacheKey
 {
+    u32 cache_version;
     u32 stage_kind;
+    u32 threadgroup_size_x;
+    u32 threadgroup_size_y;
+    u32 threadgroup_size_z;
     u32 optimization;
     u32 debug_info;
     u32 floating_point_kind;
