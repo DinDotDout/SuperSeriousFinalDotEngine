@@ -10,8 +10,10 @@ assets/glTF-Sample-Assets*
 src/third_party/tracy/tracy
 src/third_party/tracy/tracy.tar.gz
 src/third_party/tracy/viewer/
+src/third_party/tracy/*/*.rdi
 scripts/nob
 scripts/nob.old
 *.pdb
 vulkan_tags
 generated_protocols
+/claude/
