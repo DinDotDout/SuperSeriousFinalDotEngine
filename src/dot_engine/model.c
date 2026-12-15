@@ -156,19 +156,18 @@ dot_model_store_load_dotm(DOT_ModelStore *store, String8 baked_path)
                 continue;
             }
             RB_Texture handle = dot_model_store_add_texture(store, entry);
-            RN_UploadTextureRegion regions[DOT_MODEL_FILE_MAX_MIPS] = {0};
             for(u32 mip = 0; mip < entry->mip_count; ++mip){
-                regions[mip].copy = (RB_TextureCopyDesc){ .mip_level = mip };
-                regions[mip].size = cast(i64)entry->mip_sizes[mip];
-            }
-            rn_upload_texture_reserve(renderer, handle, regions, entry->mip_count);
-            for(u32 mip = 0; mip < entry->mip_count; ++mip){
-                String8 mip_read = os_file_read_at(file, entry->data_offset + entry->mip_offsets[mip], regions[mip].staging, entry->mip_sizes[mip]);
+                RN_UploadTextureRegion region = {
+                    .copy = { .mip_level = mip },
+                    .size = cast(i64)entry->mip_sizes[mip],
+                };
+                rn_upload_texture_reserve(renderer, handle, &region, 1);
+                String8 mip_read = os_file_read_at(file, entry->data_offset + entry->mip_offsets[mip], region.staging, entry->mip_sizes[mip]);
                 if(mip_read.size != cast(i64)entry->mip_sizes[mip]){
                     log_warning("Could not read mip {} of texture {} of {}", fmt_uint(mip), fmt_uint(i), fmt_str8(baked_path));
                 }
+                rn_upload_commit(renderer);
             }
-            rn_upload_commit(renderer);
             textures_uploaded += 1;
         }
     }

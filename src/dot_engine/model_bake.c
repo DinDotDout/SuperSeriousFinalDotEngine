@@ -669,16 +669,15 @@ dot_bake_batch_readback_to_file_and_store(DOT_ModelBakeCtx *ctx, DOT_BakeBatch *
         if(!hm_get(&ctx->store->textures, texture->data_hash)){
             RN_RenderCtx *renderer = ctx->renderer;
             RB_Texture handle = dot_model_store_add_texture(ctx->store, texture);
-            RN_UploadTextureRegion regions[DOT_MODEL_FILE_MAX_MIPS] = {0};
             for(u32 mip = 0; mip < texture->mip_count; ++mip){
-                regions[mip].copy = (RB_TextureCopyDesc){ .mip_level = mip };
-                regions[mip].size = cast(i64)texture->mip_sizes[mip];
+                RN_UploadTextureRegion region = {
+                    .copy = { .mip_level = mip },
+                    .size = cast(i64)texture->mip_sizes[mip],
+                };
+                rn_upload_texture_reserve(renderer, handle, &region, 1);
+                MEMORY_COPY(region.staging, recorded->readback_data + texture->mip_offsets[mip], cast(u64)region.size);
+                rn_upload_commit(renderer);
             }
-            rn_upload_texture_reserve(renderer, handle, regions, texture->mip_count);
-            for(u32 mip = 0; mip < texture->mip_count; ++mip){
-                MEMORY_COPY(regions[mip].staging, recorded->readback_data + texture->mip_offsets[mip], cast(u64)regions[mip].size);
-            }
-            rn_upload_commit(renderer);
         }
     }
     batch->texture_count = 0;
