@@ -40,8 +40,7 @@ static const FlagEntry g_flag_table[] = {
     { "-cl",             "Use MSVC compiler",                             .writes = { {&g_target.compiler, CompilerKind_Msvc} } },
 
     { "-debug",          "Debug build with sanitizers",                   .writes = { {&g_target.opt, OptimizationLevelKind_Debug} } },
-    { "-release",        "Release build with debug info",                 .writes = { {&g_target.opt, OptimizationLevelKind_Release} } },
-    { "-final",          "Optimized final build",                         .writes = { {&g_target.opt, OptimizationLevelKind_Final} } },
+    { "-release",        "Optimized release build",                       .writes = { {&g_target.opt, OptimizationLevelKind_Release} } },
 
     { "-asan",           "Use asan",                                      .writes = { {&g_target.asan, true} } },
     { "-unity",          "Build third party in the same TU",              .writes = { {&g_unity_build, true} } },
@@ -50,7 +49,7 @@ static const FlagEntry g_flag_table[] = {
     { "-profile",        "Link the vendored Tracy client",                .writes = { {&g_profile, true} } },
     { "-build_cpp_deps", "Rebuild the vendored C++ libraries, then exit", .writes = { {&g_build_cpp_deps, true} } },
     { "-gen_wayland",    "Regenerate the Wayland protocol code, then exit", .writes = { {&g_gen_wayland, true} } },
-    { "-hot_reload",     "Build the engine and game as a reloadable module behind a host exe (not with -final)", .writes = { {&g_hot_reload, true} } },
+    { "-hot_reload",     "Build the engine and game as a reloadable module behind a host exe (not with -release)", .writes = { {&g_hot_reload, true} } },
     { "-engine_module_only",    "With -hot_reload: rebuild only the engine module",  .writes = { {&g_engine_module_only, true} } },
 };
 
@@ -148,10 +147,10 @@ main(int argc, char **argv)
         download_all(downloads, NOB_ARRAY_LEN(downloads));
     }
 
-    if(g_target.opt == OptimizationLevelKind_Final){
+    if(g_target.opt == OptimizationLevelKind_Release){
         g_unity_build = true;
         if(g_hot_reload){
-            nob_log(NOB_WARNING, "-hot_reload is ignored in -final builds, the engine is the exe");
+            nob_log(NOB_WARNING, "-hot_reload is ignored in -release builds, the engine is the exe");
             g_hot_reload = false;
         }
     }

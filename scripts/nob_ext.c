@@ -34,7 +34,6 @@ typedef enum
 {
     OptimizationLevelKind_Debug,
     OptimizationLevelKind_Release,
-    OptimizationLevelKind_Final,
 }OptimizationLevelKind;
 
 typedef uint32_t b32;
@@ -500,8 +499,7 @@ append_compile_flags(Nob_Cmd *cmd, const Target *target, const Exe *exe, bool wa
         }
         switch(target->opt){
             case OptimizationLevelKind_Debug:   nob_cmd_append(cmd, "/Od", "/Zi", "/MTd"); break; // static debug CRT, the debug CRT dlls only ship with Visual Studio
-            case OptimizationLevelKind_Release: nob_cmd_append(cmd, "/O2", "/Zi", "/MD"); break;             // dll CRT (vcruntime140.dll + ucrtbase.dll)
-            case OptimizationLevelKind_Final:   nob_cmd_append(cmd, "/O2", "/DNDEBUG", "/GL", "/MT"); break; // /GL whole program optimization
+            case OptimizationLevelKind_Release: nob_cmd_append(cmd, "/O2", "/DNDEBUG", "/GL", "/MT"); break; // /GL whole program optimization
         }
     }break;
     case CompilerKind_Clang:{
@@ -510,8 +508,7 @@ append_compile_flags(Nob_Cmd *cmd, const Target *target, const Exe *exe, bool wa
         }
         switch(target->opt){
             case OptimizationLevelKind_Debug:   nob_cmd_append(cmd, "-O0", "-g"); break;
-            case OptimizationLevelKind_Release: nob_cmd_append(cmd, "-O2", "-g"); break;
-            case OptimizationLevelKind_Final:   nob_cmd_append(cmd, "-O3", "-DNDEBUG", "-Wno-unused-but-set-variable"); break;
+            case OptimizationLevelKind_Release: nob_cmd_append(cmd, "-O3", "-DNDEBUG", "-Wno-unused-but-set-variable"); break;
         }
         if(target->asan && target->opt == OptimizationLevelKind_Debug){
             nob_cmd_append(cmd, "-fsanitize=address,undefined", "-fsanitize-recover=address,undefined");
@@ -545,7 +542,7 @@ append_link_flags(Nob_Cmd *cmd, const Target *target, const Exe *exe, const char
         if(shared){
             nob_cmd_append(cmd, "/LD");
         }
-        if(target->opt != OptimizationLevelKind_Final){
+        if(target->opt != OptimizationLevelKind_Release){
             nob_cmd_append(cmd, "/Zi");
         }
         nob_cmd_append(cmd, "/link"); // everything after this goes to link.exe, keep it last
