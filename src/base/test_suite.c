@@ -4,8 +4,7 @@ dot_test_suites_print()
     log_report("Total suites: {}\n", fmt_uint(LINKER_SECTION_COUNT(DOT_Test)));
     b8 succeeded = true;
     for EACH_LINKER_SECTION_ITEM(DOT_Test, test){
-        SourceLocation location = SourceLocationGet(test->location);
-        log_report(" Suite name: {} at {}:{}\n", fmt_cstr(test->name), fmt_str8(location.file), fmt_uint(location.line));
+        log_report(" Suite name: {} at {}:{}\n", fmt_cstr(test->name), fmt_str8(test->location.file), fmt_uint(test->location.line));
     }
     return succeeded;
 }

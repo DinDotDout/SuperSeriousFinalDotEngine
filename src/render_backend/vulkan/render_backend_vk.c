@@ -1545,7 +1545,7 @@ rb_vk_texture_descriptor_view_info(RB_VK_Texture *texture, b32 storage, RB_Textu
 }
 
 internal void
-rb_vk_descriptor_set_texture_write(RB_GpuHeap heap_h, u32 index, RB_VK_Texture *texture, b32 storage, VkImageViewCreateInfo *view_info)
+rb_vk_descriptor_set_texture_write(RB_GpuHeap heap_h, u32 index, b32 storage, VkImageViewCreateInfo *view_info, String8 texture_debug_name)
 {
     RB_VK_GpuHeap *heap = RB_HANDLE_UNPACK(RB_VK_GpuHeap*, heap_h);
     Assert(heap && heap->memory_kind == RB_MemoryKind_TextureDescriptorHeap, "Descriptor written into a heap of the wrong memory kind");
@@ -1561,7 +1561,6 @@ rb_vk_descriptor_set_texture_write(RB_GpuHeap heap_h, u32 index, RB_VK_Texture *
         vk->vkDestroyImageView(vk_device, *slot_view, NULL);
     }
     RB_VK_CHECK(vk->vkCreateImageView(vk_device, view_info, NULL, slot_view));
-    String8 texture_debug_name = DOT_DebugNameGet(texture->debug_name);
     rb_vk_resource_set_name(backend, VK_OBJECT_TYPE_IMAGE_VIEW, cast(u64)*slot_view, texture_debug_name);
 
     VkDescriptorImageInfo image_info = {0};
@@ -1623,7 +1622,8 @@ rb_vk_texture_descriptor_write(RB_GpuHeap heap, u32 index, RB_Texture texture_h,
     VkImageViewCreateInfo view_info = rb_vk_texture_descriptor_view_info(texture, storage, desc, &view_usage);
 
     if(!backend->device.has_descriptor_heap){
-        rb_vk_descriptor_set_texture_write(heap, index, texture, storage, &view_info);
+        String8 texture_debug_name = DOT_DebugNameGet(texture->debug_name);
+        rb_vk_descriptor_set_texture_write(heap, index, storage, &view_info, texture_debug_name);
         return;
     }
 

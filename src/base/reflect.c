@@ -767,7 +767,7 @@ rfl_register_tag_defs(Arena *arena)
             continue;
         }
         if(*def_slot){
-            SourceLocation previous = SourceLocationGet((*def_slot)->location);
+            SourceLocation previous = (*def_slot)->location;
             FatalErrorAt(def->location, "ReflectTag {}: already defined at {}:{}", fmt_str8(def->name), fmt_str8(previous.file), fmt_uint(previous.line));
         }
         *def_slot = def;
@@ -836,7 +836,7 @@ rfl_types_register(void)
             continue;
         }
         if(*type_slot){
-            SourceLocation previous = SourceLocationGet((*type_slot)->location);
+            SourceLocation previous = (*type_slot)->location;
             FatalErrorAt(type->location, "Reflect {}: already reflected at {}:{}", fmt_str8(type->name), fmt_str8(previous.file), fmt_uint(previous.line));
         }
         *type_slot      = type;
@@ -898,7 +898,7 @@ rfl_types_register(void)
             continue;
         }
         if(constant->value_resolved){
-            SourceLocation previous = SourceLocationGet(constant->def->location);
+            SourceLocation previous = constant->def->location;
             FatalErrorAt(def->location, "ReflectConst {}: already defined at {}:{}", fmt_str8(def->name), fmt_str8(previous.file), fmt_uint(previous.line));
         }
         constant->def   = def;
@@ -1494,7 +1494,7 @@ DOT_TEST_SUITE(rfl_tests)
         .body  = str8_lit("{ f32 x, y; }"),
         .size  = sizeof(f32x2),
         .align = AlignOf(f32x2),
-        SourceLocationInit(location)
+        .location = SourceLocationLit(),
     };
     DOT_TEST_CHECK(test, "duplicate canonical", rfl_test_f32x2_other_tu.canonical == reflect_type(f32x2));
     DOT_TEST_CHECK(test, "duplicate skipped",   rfl_test_f32x2_other_tu.canonical != &rfl_test_f32x2_other_tu);
@@ -1503,7 +1503,7 @@ DOT_TEST_SUITE(rfl_tests)
     LINKER_SECTION_ITEM(RFL_ConstDef) rfl_test_scale_other_tu = {
         .name  = str8_lit("RFL_TEST_SCALE"),
         .value = RFL_TEST_SCALE,
-        SourceLocationInit(location)
+        .location = SourceLocationLit(),
     };
     String8 scale_name = str8("RFL_TEST_SCALE");
     RFL_Const *scale = hm_get(&rfl_g_registry->consts, scale_name);

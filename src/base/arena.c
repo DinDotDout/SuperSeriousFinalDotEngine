@@ -59,7 +59,6 @@ arena_realloc(Arena *arena, void *ptr, u64 old_size, u64 new_size)
 internal void
 arena__destroy(Arena *arena, SourceLocation location)
 {
-    DOT_UNUSED(location);
     if(arena){
         if(DOT_ENABLED(DOT_TRACK_ARENAS)){
             base_arena_untrack(arena);
@@ -77,7 +76,6 @@ arena__destroy(Arena *arena, SourceLocation location)
 internal void *
 arena__push(Arena *arena, u64 alloc_size, u64 alignment, b32 should_zero, SourceLocation location)
 {
-    DOT_UNUSED(location);
     // NOTE: zero size is valid so we can construct objects / arrays without
     // spreading a bunch of if statements on user code if make a 0 size array
     // (by error), then another array and try to write through first we will

@@ -1,7 +1,6 @@
 internal i64
 array_bounds_check(i64 elem_idx, i64 capacity, SourceLocation location)
 {
-    DOT_UNUSED(location);
     if(elem_idx >= capacity){
         FatalErrorAt(location, "Array idx {} out of max capacity {}", fmt_uint(elem_idx), fmt_uint(capacity));
     }

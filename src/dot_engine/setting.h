@@ -16,7 +16,7 @@ struct alignas(16) DOT_Setting
     void     *data;
     b8        boot_only;
 
-    SourceLocationField(location)
+    SourceLocation location;
 
     DOT_Setting *next;
 };
@@ -53,7 +53,7 @@ LINKER_SECTION_DECLARE(DOT_Setting);
         .type_def     = rfl_type_def(T), \
         .data         = &(var), \
         .boot_only    = (is_boot_only), \
-        SourceLocationInit(location) \
+        .location     = SourceLocationLit(), \
     }
 
 #define DOT_SETTING(T, scope, var, ...)      DOT_SETTING_(false, T, scope, var, __VA_ARGS__)

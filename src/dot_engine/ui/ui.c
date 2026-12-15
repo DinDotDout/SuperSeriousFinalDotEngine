@@ -23,9 +23,9 @@ typedef void DOT_UIViewFn(DOT_UICtx *ctx, char *label, RFL_Any v);
 
 typedef struct alignas(16) DOT_UIView
 {
-    RFL_Type     *type;
-    DOT_UIViewFn *fn;
-    SourceLocationField(location)
+    RFL_Type       *type;
+    DOT_UIViewFn   *fn;
+    SourceLocation  location;
 }DOT_UIView;
 
 LINKER_SECTION_DECLARE(DOT_UIView);
@@ -34,7 +34,7 @@ LINKER_SECTION_DECLARE(DOT_UIView);
     LINKER_SECTION_ITEM(DOT_UIView) dot_ui_g_view_##T = { \
         .type = rfl_type_def(T), \
         .fn   = (view_fn), \
-        SourceLocationInit(location) \
+        .location = SourceLocationLit(), \
     }
 
 typedef struct DOT_UIVertex
@@ -93,12 +93,12 @@ dot_ui_views_init(DOT_UICtx *ctx, Arena *arena)
     hm_init(arena, &ctx->views, DOT_UI_VIEW_BUCKETS_MAX, hm_hasheq_string8);
     for EACH_LINKER_SECTION_ITEM(DOT_UIView, view){
         DOT_UIView **view_slot = hm_get_or_create(arena, &ctx->views, view->type->name);
-        b32 same_view = *view_slot && source_location_equal(SourceLocationGet((*view_slot)->location), SourceLocationGet(view->location));
+        b32 same_view = *view_slot && source_location_equal((*view_slot)->location, view->location);
         if(same_view){
             continue;
         }
         if(*view_slot){
-            SourceLocation existing = SourceLocationGet((*view_slot)->location);
+            SourceLocation existing = (*view_slot)->location;
             FatalErrorAt(view->location, "ReflectUIView {}: already has a view at {}:{}", fmt_str8(view->type->name), fmt_str8(existing.file), fmt_uint(existing.line));
         }
         *view_slot = view;

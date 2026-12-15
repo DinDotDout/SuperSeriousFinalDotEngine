@@ -18,9 +18,8 @@
 
 ////////////////////////////////////////////////////////////////
 //
-// Source location, kept in debug and release, empty in final (NDEBUG)
+// Source location
 
-// #define DOT_FILE_LINE2   (__FILE__ ": " DOT_STR(__LINE__))
 #define DOT_FILE_LINE   str8_lit(__FILE__ ": " DOT_STR(__LINE__))
 #define DOT_FUNC        str8_make((u8 *)__func__, sizeof(__func__) - 1)
 
@@ -30,17 +29,15 @@ struct SourceLocation
     u32     line;
 };
 
-#if DOT_SOURCE_LOCATION
-#   define SourceLocation()            ((SourceLocation){ .file = str8_lit(__FILE__), .line = __LINE__ })
-#   define SourceLocationField(field)  SourceLocation field;
-#   define SourceLocationInit(field)   .field = { .file = str8_lit(__FILE__), .line = __LINE__ },
-#   define SourceLocationGet(field)    (field)
-#else
-#   define SourceLocation()            ((SourceLocation){ .file = str8_lit(), .line = 0 })
-#   define SourceLocationField(field)
-#   define SourceLocationInit(field)
-#   define SourceLocationGet(field)     SourceLocation()
-#endif
+#define SourceLocationLit()     { .file = str8_lit(__FILE__), .line = __LINE__ }
+#define SourceLocation()        source_location_make((String8)str8_lit(__FILE__), __LINE__)
+
+internal inline SourceLocation
+source_location_make(String8 file, u32 line)
+{
+    SourceLocation result = { .file = file, .line = line };
+    return(result);
+}
 
 internal inline b32
 source_location_equal(SourceLocation a, SourceLocation b)
@@ -85,13 +82,13 @@ internal void log__stacktrace_item(OS_StacktraceItem *item);
 #define log_at(severity, location, condition, fmt, ...) log_write_args((severity), (location), (condition), (fmt), FMT_ARGS(__VA_ARGS__))
 
 #define log_report(fmt, ...)                   log_report_args((fmt), FMT_ARGS(__VA_ARGS__))
-#define log_error_at(location, fmt, ...)       log_at(LOG_SeverityKind_Error,   SourceLocationGet(location), str8(), fmt, __VA_ARGS__)
+#define log_error_at(location, fmt, ...)       log_at(LOG_SeverityKind_Error,   location, str8(), fmt, __VA_ARGS__)
 #define log_error(fmt, ...)                    log_error_at(SourceLocation(), fmt, __VA_ARGS__)
 
 #if DOT_DEBUG
-#   define log_debug_at(location, fmt, ...)    log_at(LOG_SeverityKind_Debug,   SourceLocationGet(location), str8(), fmt, __VA_ARGS__)
-#   define log_info_at(location, fmt, ...)     log_at(LOG_SeverityKind_Info,    SourceLocationGet(location), str8(), fmt, __VA_ARGS__)
-#   define log_warning_at(location, fmt, ...)  log_at(LOG_SeverityKind_Warning, SourceLocationGet(location), str8(), fmt, __VA_ARGS__)
+#   define log_debug_at(location, fmt, ...)    log_at(LOG_SeverityKind_Debug,   location, str8(), fmt, __VA_ARGS__)
+#   define log_info_at(location, fmt, ...)     log_at(LOG_SeverityKind_Info,    location, str8(), fmt, __VA_ARGS__)
+#   define log_warning_at(location, fmt, ...)  log_at(LOG_SeverityKind_Warning, location, str8(), fmt, __VA_ARGS__)
 
 #   define log_warning_once(...) \
     do{ \
@@ -102,9 +99,9 @@ internal void log__stacktrace_item(OS_StacktraceItem *item);
         } \
     }while(0)
 #else
-#   define log_debug_at(location, ...)         do{ DOT_UNUSED(__VA_ARGS__); }while(0)
-#   define log_info_at(location, ...)          do{ DOT_UNUSED(__VA_ARGS__); }while(0)
-#   define log_warning_at(location, ...)       do{ DOT_UNUSED(__VA_ARGS__); }while(0)
+#   define log_debug_at(location, ...)         do{ DOT_UNUSED(location, __VA_ARGS__); }while(0)
+#   define log_info_at(location, ...)          do{ DOT_UNUSED(location, __VA_ARGS__); }while(0)
+#   define log_warning_at(location, ...)       do{ DOT_UNUSED(location, __VA_ARGS__); }while(0)
 #   define log_warning_once(...)               do{ DOT_UNUSED(__VA_ARGS__); }while(0)
 #endif // !DOT_DEBUG
 
@@ -118,7 +115,7 @@ internal void log__stacktrace_item(OS_StacktraceItem *item);
 
 #define FatalErrorAt(location, fmt, ...) \
 do{ \
-    log_at(LOG_SeverityKind_Fatal, SourceLocationGet(location), str8(), fmt, __VA_ARGS__); \
+    log_at(LOG_SeverityKind_Fatal, location, str8(), fmt, __VA_ARGS__); \
     log_stacktrace(); \
     if(os_debugger_attached()){ \
         DEBUG_BREAK; \
@@ -133,7 +130,7 @@ do{ \
 #   define AssertAt(location, cond, ...) \
     do{ \
         if(!(cond)){ \
-            log_at(LOG_SeverityKind_Assert, SourceLocationGet(location), (String8)str8_lit(#cond), "" __VA_ARGS__); \
+            log_at(LOG_SeverityKind_Assert, location, (String8)str8_lit(#cond), "" __VA_ARGS__); \
             log_stacktrace(); \
             if(os_debugger_attached()){ \
                 DEBUG_BREAK; \
@@ -141,7 +138,7 @@ do{ \
         } \
     }while(0)
 #else
-#   define AssertAt(location, cond, ...)  do{ DOT_UNUSED(cond); }while(0)
+#   define AssertAt(location, cond, ...)  do{ DOT_UNUSED(location, cond); }while(0)
 #endif // !DOT_DEBUG
 
 #define Assert(cond, ...)       AssertAt(SourceLocation(), cond, __VA_ARGS__)
@@ -172,7 +169,7 @@ typedef struct DOT_DebugName8
 #   define DOT_DebugName32(field)
 #   define DOT_DebugName16(field)
 #   define DOT_DebugName8(field)
-#   define DOT_DebugNameSet(buff, str8)     (void) str8
+#   define DOT_DebugNameSet(field, str8)    DOT_UNUSED(str8)
 #   define DOT_DebugNameGet(field)          (str8())
 #endif
 

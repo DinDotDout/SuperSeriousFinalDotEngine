@@ -14,7 +14,7 @@ internal const PluginInitFn plugin_init_stub_pfn    = plugin_init_stub;
 internal const PluginEndFn plugin_end_stub_pfn      = plugin_end_stub;
 struct alignas(16) Plugin{
     const char *name;
-    SourceLocationField(location)
+    SourceLocation location;
     void *user_data;
     PluginInitFn init;
     PluginEndFn end;
@@ -24,7 +24,7 @@ LINKER_SECTION_DECLARE(Plugin);
 #define PLUGIN_REGISTER(n, ...) \
     LINKER_SECTION_ITEM(Plugin) const dot_g_plugin_##n = { \
         .name = #n, \
-        SourceLocationInit(location) \
+        .location = SourceLocationLit(), \
         .init = plugin_init_stub_pfn, \
         .end = plugin_end_stub_pfn, \
         __VA_ARGS__ \

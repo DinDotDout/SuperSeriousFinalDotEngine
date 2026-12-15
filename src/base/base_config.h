@@ -66,15 +66,6 @@
 #   define DOT_TESTS DOT_DEBUG
 #endif
 
-// SourceLocation carries file and line
-#ifndef DOT_SOURCE_LOCATION
-#   define DOT_SOURCE_LOCATION DOT_DEBUG
-#endif
-
-#if DOT_DEBUG && !DOT_SOURCE_LOCATION
-#   error "Debug logs and asserts print source locations: DOT_SOURCE_LOCATION must stay on while DOT_DEBUG is on"
-#endif
-
 // Allocations are tracked with their source location
 #ifndef DOT_DEBUG_ALLOCATORS
 #   define DOT_DEBUG_ALLOCATORS 0

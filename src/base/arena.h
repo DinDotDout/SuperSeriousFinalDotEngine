@@ -54,7 +54,7 @@ typedef struct ArenaInitParams
     String8 name;
 
     // Debug
-    SourceLocationField(location)
+    SourceLocation location;
 }ArenaInitParams;
 
 internal Arena *arena__create(ArenaInitParams *);
@@ -77,7 +77,7 @@ internal String8    arena_to_string(Arena *arena);
         .commit_size       = ARENA_DEFAULT_COMMIT_SIZE, \
         .large_pages        = false, \
         .name               = DOT_FILE_LINE, \
-        SourceLocationInit(location) \
+        .location           = SourceLocation(), \
         __VA_ARGS__ \
     } \
 )

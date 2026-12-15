@@ -5,9 +5,9 @@ typedef struct RFL_Type RFL_Type;
 
 typedef struct alignas(16) RFL_TagDef
 {
-    String8   name;
-    RFL_Type *args_type;
-    SourceLocationField(location)
+    String8         name;
+    RFL_Type       *args_type;
+    SourceLocation  location;
 }RFL_TagDef;
 
 typedef struct RFL_Tag
@@ -77,7 +77,7 @@ struct alignas(16) RFL_Type
     RFL_Tag          *tags;
 
     String8           body;
-    SourceLocationField(location)
+    SourceLocation    location;
     RFL_ResolveState  resolve_state;
     RFL_Type         *canonical;
 };
@@ -90,9 +90,9 @@ typedef struct RFL_Any
 
 typedef struct alignas(16) RFL_ConstDef
 {
-    String8  name;
-    i64      value;
-    SourceLocationField(location)
+    String8         name;
+    i64             value;
+    SourceLocation  location;
 }RFL_ConstDef;
 
 typedef struct RFL_Const
@@ -131,7 +131,7 @@ LINKER_SECTION_DECLARE(RFL_TagDef);
         .size  = sizeof(T), \
         .align = AlignOf(T), \
         .base  = (base_type), \
-        SourceLocationInit(location) \
+        .location = SourceLocationLit(), \
     }
 
 ////////////////////////////////
@@ -160,14 +160,14 @@ LINKER_SECTION_DECLARE(RFL_TagDef);
     LINKER_SECTION_ITEM(RFL_ConstDef) rfl_g_const_##c = { \
         .name  = str8_lit(#c), \
         .value = cast(i64)(c), \
-        SourceLocationInit(location) \
+        .location = SourceLocationLit(), \
     }
 
 #define ReflectTag(tag_name, ArgsT) \
     LINKER_SECTION_ITEM(RFL_TagDef) rfl_g_tag_##tag_name = { \
         .name      = str8_lit(#tag_name), \
         .args_type = rfl_type_def(ArgsT), \
-        SourceLocationInit(location) \
+        .location  = SourceLocationLit(), \
     }
 
 #define rfl(name, ...)      rfl_##name(__VA_ARGS__)

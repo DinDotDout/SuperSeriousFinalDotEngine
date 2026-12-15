@@ -12,8 +12,8 @@ typedef struct alignas(16) DOT_Test
     u32 test_fn_count;
     DOT_TestResults (*test_fn)(void);
 
-    char   *name;
-    SourceLocationField(location)
+    char           *name;
+    SourceLocation  location;
 }DOT_Test;
 
 LINKER_SECTION_DECLARE(DOT_Test);
@@ -42,7 +42,7 @@ do{ \
        LINKER_SECTION_ITEM(DOT_Test) const dot_g_test_##fn = { \
            .name = #fn, \
            .test_fn = fn, \
-           SourceLocationInit(location) \
+           .location = SourceLocationLit(), \
        }; \
        internal inline DOT_TestResults fn()
 #else
