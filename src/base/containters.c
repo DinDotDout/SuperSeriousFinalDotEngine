@@ -15,7 +15,7 @@ raw_buffer_get(u8 raw_buffer[], u32 elem_idx, u32 elem_size)
 }
 
 // All struct pointers share one representation in C, so checking one covers every list node type
-StaticAssert(sizeof(struct PtrReplaceProbe *) == sizeof(void *), "ptr_replace assumes struct pointers are void* sized");
+StaticAssert(sizeof(SourceLocation*) == sizeof(void *), "ptr_replace assumes struct pointers are void* sized");
 
 // dst points at a pointer slot: stores src there and returns what it held. memcpy keeps it free of
 // void** type punning

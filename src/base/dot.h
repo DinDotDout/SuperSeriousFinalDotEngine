@@ -308,12 +308,12 @@
 // This accepts expressions that will run before and after a scope block once
 
 #define DEFER_LOOP(before, after) \
-    for(int _once_defer_ = 0; _once_defer_ == 0;) \
-        for(before; _once_defer_++ == 0; after)
+    for(int DOT_CONCAT(_once_defer_, __LINE__) = 0; DOT_CONCAT(_once_defer_, __LINE__) == 0;) \
+        for(before; DOT_CONCAT(_once_defer_, __LINE__)++ == 0; after)
 
 #define DEFER_LOOP_COND(before, cond, after) \
-    for(int _once_cond_defer_ = 0; _once_cond_defer_ == 0;) \
-        for(before; _once_cond_defer_++ == 0 && (cond); after)
+    for(int DOT_CONCAT(_once_cond_defer_, __LINE__) = 0; DOT_CONCAT(_once_cond_defer_, __LINE__) == 0;) \
+        for(before; DOT_CONCAT(_once_cond_defer_, __LINE__)++ == 0 && (cond); after)
 
 ////////////////////////////////////////////////////////////////
 //

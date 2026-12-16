@@ -2367,7 +2367,7 @@ rb_vk_procedures_load_device(RB_VK_Procedures *procedures, VkDevice device)
 }
 
 internal RB_Device
-rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
+rb_vk_device_create(OS_NativeWindow window, const RB_DeviceDesc *desc)
 {
     Scratch s = scratch_begin(0,0);
     Arena *backend_arena = arena_create(
@@ -2381,8 +2381,8 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
     backend->native_window = window;
     backend->desc = *desc;
 
-    RB_Device device = RB_HANDLE_PACK(RB_Device, RB_BackendKind_Vk, backend);
-    rb_vk_debug_message_proc_set(device, desc->debug_message_proc, desc->debug_message_user_data);
+    RB_Device device_h = RB_HANDLE_PACK(RB_Device, RB_BackendKind_Vk, backend);
+    rb_vk_debug_message_proc_set(device_h, desc->debug_message_proc, desc->debug_message_user_data);
 
     if(desc->bindless_layout.texture_set == desc->bindless_layout.sampler_set){
         FatalError(
@@ -2718,7 +2718,7 @@ rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc)
     }
 
     scratch_end(s);
-    return(device);
+    return(device_h);
 }
 
 internal RB_DeviceInfo

@@ -223,7 +223,6 @@ os_commit(void *ptr, u64 size)
     void *result = VirtualAlloc(ptr, size, MEM_COMMIT, PAGE_READWRITE);
     if(DOT_UNLIKELY(result == NULL)){
         FatalError("Failed to commit memory (error={})", fmt_uint(GetLastError()));
-        return(false);
     }
     return(true);
 }

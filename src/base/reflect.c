@@ -1338,7 +1338,7 @@ DOT_TEST_SUITE(rfl_tests)
         });
 
     ReflectEnum(i8, RFL_TestSmall, {
-        RFL_TestSmall_Wrap = 200,
+        RFL_TestSmall_Wrap = 123,
         });
 
     typedef u16 RFL_TestAlias;
@@ -1454,6 +1454,7 @@ DOT_TEST_SUITE(rfl_tests)
 
     RFL_TestUnsigned unsigned_max = cast(RFL_TestUnsigned)RFL_TestUnsigned_Max;
     RFL_TestSmall    small_wrap   = cast(RFL_TestSmall)RFL_TestSmall_Wrap;
+
     DOT_TEST_CHECK(test, "enum unsigned var",   str8_equal(rfl_string8_from_enum(RFL_TestUnsigned, unsigned_max), str8("RFL_TestUnsigned_Max")));
     DOT_TEST_CHECK(test, "enum unsigned const", str8_equal(rfl_string8_from_enum(RFL_TestUnsigned, RFL_TestUnsigned_Max), str8("RFL_TestUnsigned_Max")));
     DOT_TEST_CHECK(test, "enum small var",      str8_equal(rfl_string8_from_enum(RFL_TestSmall, small_wrap), str8("RFL_TestSmall_Wrap")));

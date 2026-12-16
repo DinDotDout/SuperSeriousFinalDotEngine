@@ -556,6 +556,6 @@ struct RB_VK_BackendCtx
 RB_ProcedureXList
 #undef X
 
-internal RB_Device rb_vk_device_create(OS_NativeWindow window, RB_DeviceDesc *desc);
+internal RB_Device rb_vk_device_create(OS_NativeWindow window, const RB_DeviceDesc *desc);
 
 #endif // !RB_VK_H

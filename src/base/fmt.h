@@ -146,7 +146,7 @@ typedef struct FMT_Arg
     FMT_ArgKind kind;
     u8          source_size;
     union{
-        char    *cstr;
+        const char *cstr;
         String8  str8;
 
         i64      int_value;
@@ -164,7 +164,7 @@ typedef struct FMT_Arg
         u32x2    u32x2_value;
         u32x3    u32x3_value;
 
-        void    *ptr;
+        const void  *ptr;
 
         FMT_Custom  custom;
     };
@@ -222,7 +222,7 @@ struct FMT_Args
 /// BUFFER
 
 internal FMT_Buffer    fmt_buffer_from_memory(void *memory, i64 capacity);
-internal void          fmt_buffer_write(FMT_Buffer *buffer, void *src, i64 size);
+internal void          fmt_buffer_write(FMT_Buffer *buffer, const void *src, i64 size);
 internal void          fmt_buffer_fill(FMT_Buffer *buffer, u8 c, i64 count);
 internal void          fmt_buffer_write_char(FMT_Buffer *buffer, u8 c);
 internal void          fmt_buffer_write_cstr(FMT_Buffer *buffer, char *cstr);

@@ -24,7 +24,7 @@ fmt_buffer_from_memory(void *memory, i64 capacity)
 }
 
 internal void
-fmt_buffer_write(FMT_Buffer *buffer, void *src, i64 size)
+fmt_buffer_write(FMT_Buffer *buffer, const void *src, i64 size)
 {
     buffer->needed_size += size;
     i64 room      = buffer->capacity - buffer->size;
@@ -335,7 +335,7 @@ fmt_render_arg(FMT_Buffer *buffer, FMT_Arg arg, FMT_Spec spec)
     }break;
 
     case FMT_ArgKind_CStr:{
-        char *cstr = arg.cstr ? arg.cstr : "(null)";
+        const char *cstr = arg.cstr ? arg.cstr : "(null)";
         i64 size = cast(i64)strlen(cstr);
         if(spec.precision >= 0){
             size = DOT_MIN(size, spec.precision);
