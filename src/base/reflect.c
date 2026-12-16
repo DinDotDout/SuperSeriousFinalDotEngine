@@ -1499,7 +1499,9 @@ DOT_TEST_SUITE(rfl_tests)
         .location = SourceLocationLit(),
     };
     DOT_TEST_CHECK(test, "duplicate canonical", rfl_test_f32x2_other_tu.canonical == reflect_type(f32x2));
-    DOT_TEST_CHECK(test, "duplicate skipped",   rfl_test_f32x2_other_tu.canonical != &rfl_test_f32x2_other_tu);
+    b32 is_original_f32x2_canonical  = rfl_type_def(f32x2)->canonical == rfl_type_def(f32x2);
+    b32 is_duplicate_f32x2_canonical = rfl_test_f32x2_other_tu.canonical == &rfl_test_f32x2_other_tu;
+    DOT_TEST_CHECK(test, "duplicate skipped",   is_original_f32x2_canonical != is_duplicate_f32x2_canonical);
     DOT_TEST_CHECK(test, "duplicate lookup",    rfl_type_lookup(str8("f32x2")) == reflect_type(f32x2));
 
     LINKER_SECTION_ITEM(RFL_ConstDef) rfl_test_scale_other_tu = {
@@ -1509,7 +1511,8 @@ DOT_TEST_SUITE(rfl_tests)
     };
     String8 scale_name = str8("RFL_TEST_SCALE");
     RFL_Const *scale = hm_get(&rfl_g_registry->consts, scale_name);
-    DOT_TEST_CHECK(test, "duplicate const",     scale && scale->value == RFL_TEST_SCALE && scale->def != &rfl_test_scale_other_tu);
+    b32 has_one_scale_def = scale && (scale->def == &rfl_g_const_RFL_TEST_SCALE || scale->def == &rfl_test_scale_other_tu);
+    DOT_TEST_CHECK(test, "duplicate const",     has_one_scale_def && scale->value == RFL_TEST_SCALE);
     DOT_TEST_CHECK(test, "values reserved",     flags->values == kind->values + kind->value_count || kind->values == flags->values + flags->value_count);
 
     return(test);

@@ -114,6 +114,17 @@ os_stderr_color_enable(void)
     return(SetConsoleMode(stderr_handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0);
 }
 
+internal b32
+os_stdout_color_enable(void)
+{
+    HANDLE stdout_handle = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD  mode          = 0;
+    if(!GetConsoleMode(stdout_handle, &mode)){
+        return(false);
+    }
+    return(SetConsoleMode(stdout_handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0);
+}
+
 ////////////////////////////////////////////////////////////////
 //
 // Stacktrace

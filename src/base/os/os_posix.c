@@ -92,6 +92,12 @@ os_stderr_color_enable(void)
     return(isatty(STDERR_FILENO) == 1);
 }
 
+internal b32
+os_stdout_color_enable(void)
+{
+    return(isatty(STDOUT_FILENO) == 1);
+}
+
 ////////////////////////////////////////////////////////////////
 //
 // Stacktrace

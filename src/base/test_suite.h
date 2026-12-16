@@ -18,15 +18,35 @@ typedef struct alignas(16) DOT_Test
 
 LINKER_SECTION_DECLARE(DOT_Test);
 
+typedef struct DOT_TestFailure DOT_TestFailure;
+struct DOT_TestFailure
+{
+    DOT_TestFailure *next;
+    const DOT_Test  *test;
+    String8          check_name;
+    String8          expression;
+    SourceLocation   location;
+};
+
+typedef struct DOT_TestRun
+{
+    Arena *arena;
+    b8     stdout_has_color;
+
+    const DOT_Test  *current_test;
+    DOT_TestResults *suite_results;
+
+    DOT_TestFailure *first_failure;
+    DOT_TestFailure *last_failure;
+}DOT_TestRun;
+
 #define DOT_TEST_CHECK(test, name, expr) \
 do{ \
-    test.total_tests++; \
-    String8 status = str8_lit("Failed"); \
-    if (expr) { \
-        status = str8("Passed"); \
-        test.passed++; \
-    } \
-    log_report("\tUNIT TEST '{}' {}: {} {} {}\n", fmt_cstr(name), fmt_str8(status), fmt_cstr(__FILE__), fmt_int(__LINE__), fmt_cstr(#expr)); \
+    b32            dot_test_check_passed     = (expr) ? true : false; \
+    String8        dot_test_check_name       = str8(name); \
+    String8        dot_test_check_expression = str8(#expr); \
+    SourceLocation dot_test_check_location   = SourceLocation(); \
+    dot_test_check_record(&(test), dot_test_check_passed, dot_test_check_name, dot_test_check_expression, dot_test_check_location); \
 }while(0)
 
 #define DOT_MERGE_TEST_RESULTS(into, from) \
@@ -51,5 +71,6 @@ do{ \
 
 internal inline b8      dot_test_suites_print();
 internal inline b8      dot_test_suites_run();
+internal void           dot_test_check_record(DOT_TestResults *results, b32 passed, String8 check_name, String8 expression, SourceLocation location);
 
 #endif // !BASE_TESTS_H 

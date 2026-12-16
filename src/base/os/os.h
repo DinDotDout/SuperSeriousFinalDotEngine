@@ -95,6 +95,7 @@ internal String8        os_executable_path(u8 *memory, i64 capacity);
 internal b32            os_working_directory_set(String8 path);
 internal b32            os_debugger_attached(void);
 internal b32            os_stderr_color_enable(void);
+internal b32            os_stdout_color_enable(void);
 
 ////////////////////////////////////////////////////////////////
 //
