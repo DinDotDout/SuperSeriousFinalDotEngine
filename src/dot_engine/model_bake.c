@@ -339,7 +339,7 @@ internal void
 dot_texture_encode_psos_end(RN_RenderCtx *renderer, DOT_TextureEncodePSOs *psos)
 {
     RN_PSO handles[] = { psos->bc7_try_mode_456, psos->bc7_try_mode_137, psos->bc7_try_mode_02, psos->bc7_encode_block, psos->bc5_encode, psos->mip_downsample };
-    for EACH_INDEX(i, ArrayCount(handles)){
+    for EACH_INDEX(i, CountOfArray(handles)){
         if(RB_HANDLE_VALID(handles[i])){
             rn_pso_destroy(renderer, handles[i]);
         }
@@ -925,7 +925,7 @@ dot_model_importer_init(DOT_ModelImporter *importer, RN_RenderCtx *renderer)
         importer->batch_readback[i] = rb_gpu_arena_create(device, RB_MemoryKind_Readback, dot_g_bake_readback_size_b);
         importer->batch_roots[i]    = rb_gpu_arena_create(device, RB_MemoryKind_CpuToGpu, dot_g_bake_roots_size_b);
     }
-    os_directory_create_if_not_exists(str8("build"));
+    os_directory_create_if_not_exists(str8(DOT_ENGINE_CACHE_PATH));
     os_directory_create_if_not_exists(dot_model_cache_path);
 }
 
@@ -1022,7 +1022,7 @@ dot_model_import(DOT_ModelImporter *importer, DOT_ModelStore *store, String8 glt
             { &material->pbr_metallic_roughness.metallic_roughness_texture, DOT_ModelBakeTextureUseBit_Data   },
             { &material->occlusion_texture,                                 DOT_ModelBakeTextureUseBit_Data   },
         };
-        for EACH_INDEX(v, ArrayCount(views)){
+        for EACH_INDEX(v, CountOfArray(views)){
             if(views[v].view->texture && views[v].view->texture->image){
                 texture_use[cgltf_image_index(gltf_data, views[v].view->texture->image)] |= views[v].use;
             }

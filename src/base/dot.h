@@ -287,7 +287,7 @@
 //
 // Array
 
-#define ArrayCount(arr)     ((i64)(sizeof(arr) / sizeof(arr[0])))
+#define CountOfArray(arr)     ((i64)(sizeof(arr) / sizeof(arr[0])))
 #define CountOfArgs(T, ...) ((i64)sizeof((T[]){__VA_ARGS__}) / sizeof(T))
 #define ArraySpread(T, ...) CountOfArgs(T, __VA_ARGS__), (T[]){__VA_ARGS__}
 
@@ -296,7 +296,7 @@
 // Useful it from raddebugger
 
 #define EACH_INDEX(it, count)               (u64 it = 0; it < (count); ++it)
-#define EACH_ELEMENT(it, array)             (u64 it = 0; it < ArrayCount(array); ++it)
+#define EACH_ELEMENT(it, array)             (u64 it = 0; it < CountOfArray(array); ++it)
 #define EACH_ENUM_VAL(type, it)             (type it = (type)0; it < type##_Count; it = (type)(it + 1))
 #define EACH_NON_ZERO_ENUM_VAL(type, it)    (type it = (type)1; it < type##_Count; it = (type)(it + 1))
 #define EACH_IN_RANGE(it, range)            (u64 it = (range).min; it < (range).max; it += 1)
@@ -357,8 +357,8 @@
 #   define alignas(a)   __declspec(align(a))
 #endif
 
-#ifndef DOT_SWAP
-#   define DOT_SWAP(Type, a, b) do { Type tmp = (a); (a) = (b); (b) = tmp; } while (0)
+#ifndef VariableSwap
+#   define VariableSwap(Type, a, b) do { Type tmp = (a); (a) = (b); (b) = tmp; } while (0)
 #endif
 
 #define AlignPow2(x, align)         (((x) + (align) - 1) & (~((align) - 1)))
@@ -384,7 +384,7 @@
 
 // (jd) the comparisson here isn't doing anything. We just let the compiler validate the types
 // Note that the -Wcompare-distinct-pointer-types is needed
-#define VALIDATE_TYPE(x, T) ((void)((T*)0 == &(x)))
+#define TypeValidate(x, T) ((void)((T*)0 == &(x)))
 
 ////////////////////////////////////////////////////////////////
 //

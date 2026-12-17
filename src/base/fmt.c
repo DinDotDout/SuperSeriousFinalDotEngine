@@ -103,21 +103,21 @@ internal void
 fmt_render_f32x2(FMT_Buffer *buffer, f32x2 v, FMT_Spec spec)
 {
     FMT_Arg args[] = { fmt_float(v.x), fmt_float(v.y) };
-    fmt_arg_tuple(buffer, args, ArrayCount(args), spec);
+    fmt_arg_tuple(buffer, args, CountOfArray(args), spec);
 }
 
 internal void
 fmt_render_f32x3(FMT_Buffer *buffer, f32x3 v, FMT_Spec spec)
 {
     FMT_Arg args[] = { fmt_float(v.x), fmt_float(v.y), fmt_float(v.z) };
-    fmt_arg_tuple(buffer, args, ArrayCount(args), spec);
+    fmt_arg_tuple(buffer, args, CountOfArray(args), spec);
 }
 
 internal void
 fmt_render_f32x4(FMT_Buffer *buffer, f32x4 v, FMT_Spec spec)
 {
     FMT_Arg args[] = { fmt_float(v.x), fmt_float(v.y), fmt_float(v.z), fmt_float(v.w) };
-    fmt_arg_tuple(buffer, args, ArrayCount(args), spec);
+    fmt_arg_tuple(buffer, args, CountOfArray(args), spec);
 }
 
 internal void
@@ -135,7 +135,7 @@ fmt_render_f32x4x4(FMT_Buffer *buffer, f32x4x4 *m, FMT_Spec spec)
             fmt_float(m->cols[2].e[row]),
             fmt_float(m->cols[3].e[row]),
         };
-        fmt_arg_tuple(buffer, args, ArrayCount(args), spec);
+        fmt_arg_tuple(buffer, args, CountOfArray(args), spec);
     }
     fmt_buffer_write_char(buffer, ')');
 }
@@ -144,28 +144,28 @@ internal void
 fmt_render_i32x2(FMT_Buffer *buffer, i32x2 v, FMT_Spec spec)
 {
     FMT_Arg args[] = { fmt_int(v.x), fmt_int(v.y) };
-    fmt_arg_tuple(buffer, args, ArrayCount(args), spec);
+    fmt_arg_tuple(buffer, args, CountOfArray(args), spec);
 }
 
 internal void
 fmt_render_i32x3(FMT_Buffer *buffer, i32x3 v, FMT_Spec spec)
 {
     FMT_Arg args[] = { fmt_int(v.x), fmt_int(v.y), fmt_int(v.z) };
-    fmt_arg_tuple(buffer, args, ArrayCount(args), spec);
+    fmt_arg_tuple(buffer, args, CountOfArray(args), spec);
 }
 
 internal void
 fmt_render_u32x2(FMT_Buffer *buffer, u32x2 v, FMT_Spec spec)
 {
     FMT_Arg args[] = { fmt_uint(v.x), fmt_uint(v.y) };
-    fmt_arg_tuple(buffer, args, ArrayCount(args), spec);
+    fmt_arg_tuple(buffer, args, CountOfArray(args), spec);
 }
 
 internal void
 fmt_render_u32x3(FMT_Buffer *buffer, u32x3 v, FMT_Spec spec)
 {
     FMT_Arg args[] = { fmt_uint(v.x), fmt_uint(v.y), fmt_uint(v.z) };
-    fmt_arg_tuple(buffer, args, ArrayCount(args), spec);
+    fmt_arg_tuple(buffer, args, CountOfArray(args), spec);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -376,7 +376,7 @@ fmt_render_arg(FMT_Buffer *buffer, FMT_Arg arg, FMT_Spec spec)
         }else{
             f64 value = cast(f64)arg.uint_value;
             u32 unit  = 0;
-            while(value >= 1024.0 && unit < ArrayCount(units) - 1){
+            while(value >= 1024.0 && unit < CountOfArray(units) - 1){
                 value /= 1024.0;
                 unit  += 1;
             }

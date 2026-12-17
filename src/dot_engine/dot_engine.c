@@ -97,7 +97,7 @@ dot_engine_create(i32 arg_count, String8 arg_values[])
     dot_settings_register_all(core_arena);
     dot_settings_apply_config(core_arena, str8(DOT_ENGINE_CONFIG_PATH));
 
-    b32 should_close = program_entry_flags_apply(ArrayCount(flag_table), flag_table, arg_count, arg_values);
+    b32 should_close = program_entry_flags_apply(CountOfArray(flag_table), flag_table, arg_count, arg_values);
 
     engine->permanent_arena = arena_create(.reserve_size = g_engine_reserve_memory_size_b, .name = str8("DOT_Engine Arena"));
     plugins_init();

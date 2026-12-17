@@ -24,7 +24,7 @@ os_debugger_attached(void)
     i32 mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid() };
     struct kinfo_proc info = {0};
     size_t info_size = sizeof(info);
-    if(sysctl(mib, ArrayCount(mib), &info, &info_size, NULL, 0) != 0){
+    if(sysctl(mib, CountOfArray(mib), &info, &info_size, NULL, 0) != 0){
         return(false);
     }
     return((info.kp_proc.p_flag & P_TRACED) != 0);

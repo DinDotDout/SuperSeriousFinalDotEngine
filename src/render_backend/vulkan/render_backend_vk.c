@@ -136,7 +136,7 @@ global read_only VkDescriptorType rb_vk_g_texture_descriptor_types[] = {
 };
 
 global read_only VkMutableDescriptorTypeListEXT rb_vk_g_texture_descriptor_type_list = {
-    .descriptorTypeCount = ArrayCount(rb_vk_g_texture_descriptor_types),
+    .descriptorTypeCount = CountOfArray(rb_vk_g_texture_descriptor_types),
     .pDescriptorTypes    = rb_vk_g_texture_descriptor_types,
 };
 
@@ -162,7 +162,7 @@ read_only global RB_VK_VulkanConfig rb_vk_g_config = {
             [RB_VK_InstanceExtensionKind_SwapchainColorSpace]     = { .name = str8_lit(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME), .optional = true },
         },
     },
-    .validation_layer_count = DOT_ENABLED(RB_VK_VALIDATION_LAYERS_ENABLE) ? ArrayCount(rb_vk_g_validation_layers) : 0,
+    .validation_layer_count = DOT_ENABLED(RB_VK_VALIDATION_LAYERS_ENABLE) ? CountOfArray(rb_vk_g_validation_layers) : 0,
     .validation_layers      = rb_vk_g_validation_layers,
     .device = {
         .core_features = {
@@ -1398,7 +1398,7 @@ rb_vk_descriptor_set_layout_create(RB_VK_BackendCtx *backend)
 
     VkPipelineLayoutCreateInfo pipeline_layout_info = {0};
     pipeline_layout_info.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pipeline_layout_info.setLayoutCount         = ArrayCount(set_layouts);
+    pipeline_layout_info.setLayoutCount         = CountOfArray(set_layouts);
     pipeline_layout_info.pSetLayouts            = set_layouts;
     pipeline_layout_info.pushConstantRangeCount = 1;
     pipeline_layout_info.pPushConstantRanges    = &push_range;
@@ -1856,7 +1856,7 @@ rb_vk_pipeline_raster_create(RB_VK_BackendCtx *backend, VkPipelineShaderStageCre
         dyn_states[dyn_state_count++] = VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK;
         dyn_states[dyn_state_count++] = VK_DYNAMIC_STATE_STENCIL_WRITE_MASK;
         dyn_states[dyn_state_count++] = VK_DYNAMIC_STATE_STENCIL_REFERENCE;
-        Assert(dyn_state_count <= ArrayCount(dyn_states));
+        Assert(dyn_state_count <= CountOfArray(dyn_states));
     }
 
     VkPipelineDynamicStateCreateInfo dyn_state = {0};
@@ -3705,7 +3705,7 @@ rb_vk_submit_and_present(RB_Device device, RB_SubmitDesc *desc)
         submit.commandBufferInfoCount   = cast(u32)cmd_list_infos.count;
         submit.pCommandBufferInfos      =          cmd_list_infos.data;
 
-        submit.signalSemaphoreInfoCount = ArrayCount(signal_infos);
+        submit.signalSemaphoreInfoCount = CountOfArray(signal_infos);
         submit.pSignalSemaphoreInfos    = signal_infos;
 
         RB_VK_CHECK(vk->vkQueueSubmit2(present_queue, 1, &submit, VK_NULL_HANDLE));
@@ -4154,7 +4154,7 @@ rb_vk_texture_memory_select(RB_VK_BackendCtx *backend)
     RB_VK_Procedures *vk = &backend->procedures;
     u32 type_bits = U32_MAX;
     u64 align     = 16;
-    for(u64 i = 0; i < ArrayCount(probes); ++i){
+    for(u64 i = 0; i < CountOfArray(probes); ++i){
         VkImageCreateInfo info = probes[i];
         if(!rb_vk_image_create_info_supported(backend, &info)){ continue; }
 

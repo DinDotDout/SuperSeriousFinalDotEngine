@@ -19,7 +19,7 @@ global read_only String8 log_severity_names[] = {
     [LOG_SeverityKind_Fatal]   = str8_lit("fatal"),
     [LOG_SeverityKind_Assert]  = str8_lit("assert"),
 };
-StaticAssert(LOG_SeverityKind_Count == ArrayCount(log_severity_names));
+StaticAssert(LOG_SeverityKind_Count == CountOfArray(log_severity_names));
 
 global read_only String8 log_severity_colors[] = {
     [LOG_SeverityKind_Debug]   = str8_lit("\x1b[90m"),
@@ -29,7 +29,7 @@ global read_only String8 log_severity_colors[] = {
     [LOG_SeverityKind_Fatal]   = str8_lit("\x1b[1;31m"),
     [LOG_SeverityKind_Assert]  = str8_lit("\x1b[35m"),
 };
-StaticAssert(LOG_SeverityKind_Count == ArrayCount(log_severity_colors));
+StaticAssert(LOG_SeverityKind_Count == CountOfArray(log_severity_colors));
 
 ////////////////////////////////////////////////////////////////
 /// LOG

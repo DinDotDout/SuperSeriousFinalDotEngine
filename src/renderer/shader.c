@@ -245,7 +245,7 @@ rn_shader_compile_from_path(RN_Slang *slang, const RN_ShaderDesc *desc, const RN
     slang->spAddPreprocessorDefine(request, "DOT_SHADER_CODE", "1");
 
     const char *entry_name_args[] = { "-fvk-use-entrypoint-name" };
-    if(slang->spProcessCommandLineArguments(request, entry_name_args, ArrayCount(entry_name_args)) < 0){
+    if(slang->spProcessCommandLineArguments(request, entry_name_args, CountOfArray(entry_name_args)) < 0){
         log_warning("Slang rejected -fvk-use-entrypoint-name");
     }
 
@@ -259,7 +259,7 @@ rn_shader_compile_from_path(RN_Slang *slang, const RN_ShaderDesc *desc, const RN
 
     if(options->compile_flags & RN_ShaderCompileBit_MutableDescriptorSet){
         const char *bindless_args[] = { "-bindless-space-index", DOT_STR(RN_BINDLESS_TEXTURE_SET) };
-        if(slang->spProcessCommandLineArguments(request, bindless_args, ArrayCount(bindless_args)) < 0){
+        if(slang->spProcessCommandLineArguments(request, bindless_args, CountOfArray(bindless_args)) < 0){
             log_warning("Slang rejected -bindless-space-index {}", fmt_cstr(DOT_STR(RN_BINDLESS_TEXTURE_SET)));
         }
         slang->spAddPreprocessorDefine(request, "DOT_MUTABLE_DESCRIPTOR_SET", "1");

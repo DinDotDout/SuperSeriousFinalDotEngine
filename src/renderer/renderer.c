@@ -175,7 +175,7 @@ rn_create(OS_NativeWindow native_window)
     null_texture_desc.dimension_kind = RB_TextureDimensionKind_2D;
     null_texture_desc.debug_name     = str8("Null texture");
     u8 null_texture_data[4];
-    for EACH_INDEX(i, ArrayCount(null_texture_data)){
+    for EACH_INDEX(i, CountOfArray(null_texture_data)){
         f32 channel = DOT_CLAMP01(rn_g_null_texture_color.e[i]);
         null_texture_data[i] = cast(u8)(channel * 255.0f + 0.5f);
     }

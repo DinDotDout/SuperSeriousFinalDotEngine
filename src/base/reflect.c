@@ -1218,7 +1218,7 @@ rfl_any_set_from_string8(RFL_Any value, String8 text)
         if(!is_separator && start < 0){
             start = c;
         }else if(is_separator && start >= 0){
-            if(token_count == ArrayCount(tokens)){
+            if(token_count == CountOfArray(tokens)){
                 return(false);
             }
             tokens[token_count++] = str8_make(text.str + start, cast(u64)(c - start));

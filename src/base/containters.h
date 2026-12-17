@@ -102,8 +102,8 @@ do{ \
     .count= sizeof((T[]){__VA_ARGS__}) / sizeof(T) \
 }
 
-#define array_get(arr, idx)     ((arr).data[array_bounds_check((idx), ArrayCount((arr).data), SourceLocation())])
-#define array_push(arr, elem)   ((arr).data[array_bounds_check((arr).count++, ArrayCount((arr).data), SourceLocation())] = (elem))
+#define array_get(arr, idx)     ((arr).data[array_bounds_check((idx), CountOfArray((arr).data), SourceLocation())])
+#define array_push(arr, elem)   ((arr).data[array_bounds_check((arr).count++, CountOfArray((arr).data), SourceLocation())] = (elem))
 #define array_last(arr)         ((arr).data[(arr).count])
 
 ////////////////////////////////////////////////////////////////
