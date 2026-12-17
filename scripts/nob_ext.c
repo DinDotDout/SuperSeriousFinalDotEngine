@@ -546,9 +546,9 @@ append_link_flags(Nob_Cmd *cmd, const Target *target, const Exe *exe, const char
             nob_cmd_append(cmd, "/Zi");
         }
         nob_cmd_append(cmd, "/link"); // everything after this goes to link.exe, keep it last
+        nob_cmd_append(cmd, "/NOEXP");
         if(shared){
-            // A debugger keeps the loaded module's pdb open, so every build writes a new one
-            nob_cmd_append(cmd, nob_temp_sprintf("/PDB:%s%s_%llu.pdb", exe->out_dir, exe->name, (unsigned long long)time(NULL)));
+            nob_cmd_append(cmd, "/NOIMPLIB");
         }
         if(exe->import_lib){
             nob_cmd_append(cmd, exe->import_lib);

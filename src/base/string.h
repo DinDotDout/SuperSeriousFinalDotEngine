@@ -34,7 +34,7 @@ typedef struct String8List
 #define str8(s)     str8_make((u8*)("" s ""), sizeof("" s "") - 1)
 #define str8_lit(s) {.str = (u8*)("" s ""), .size = sizeof("" s "") - 1}
 
-#define MEMORY_COPY_STRING8(dst, s) MemoryCopy(dst, (s).str, (s).size)
+#define MemoryCopyStr8(dst, s) MemoryCopy(dst, (s).str, (s).size)
 
 #define CHAR_WHITESPACES "\t\n\v\f\r "
 read_only internal String8 g_string_whitespaces = str8_lit(CHAR_WHITESPACES);
