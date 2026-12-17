@@ -69,8 +69,8 @@ str8_append_string8(Arena *arena, String8 a, String8 b)
         .size = a.size+b.size,
         .str = push_array_no_zero(arena, u8, new_str.size + 1)
     };
-    MEMORY_COPY(new_str.str, a.str, a.size);
-    MEMORY_COPY(new_str.str + a.size, b.str, b.size);
+    MemoryCopy(new_str.str, a.str, a.size);
+    MemoryCopy(new_str.str + a.size, b.str, b.size);
     new_str.str[new_str.size] = 0;
     return(new_str);
 }
@@ -215,7 +215,7 @@ str8_copy(Arena *arena, String8 string)
   str.size = string.size;
   str.str = push_array_no_zero(arena, u8, str.size + 1);
   if(string.size > 0){
-      MEMORY_COPY(str.str, string.str, string.size);
+      MemoryCopy(str.str, string.str, string.size);
   }
   str.str[str.size] = 0;
   return str;
@@ -225,7 +225,7 @@ internal b32
 str8_equal(String8 a, String8 b)
 {
     if(a.size == b.size){
-        b32 result = MEMORY_EQUAL(a.str, b.str, a.size);
+        b32 result = MemoryEqual(a.str, b.str, a.size);
         return result;
     }
     return false;
@@ -445,7 +445,7 @@ str8_list_join(Arena *arena, String8List *list)
     u64 pos = 0;
     for(String8Node *curr_node = list->first; curr_node; curr_node = curr_node->next){
         String8 curr_str = curr_node->str;
-        MEMORY_COPY(res.str+pos, curr_str.str, curr_str.size);
+        MemoryCopy(res.str+pos, curr_str.str, curr_str.size);
         pos += curr_str.size;
     }
     return res;

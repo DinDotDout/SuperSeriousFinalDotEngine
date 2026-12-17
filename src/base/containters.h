@@ -20,7 +20,7 @@ internal void *ptr_replace(void *dst, void *src); // Returns old value in dst
 #define SLL_STACK_POP_Z(top)    SLL_STACK_POP_NEXT_Z(top, next)
 
 #define SLL_STACK_POP_NEXT(top, next)   ((top) ? PTR_REPLACE_CHECKED((top), (top)->next) : NULL)
-#define SLL_STACK_POP_NEXT_Z(top, next) ((top) ? MEMORY_ZERO_STRUCT(PTR_REPLACE_CHECKED(top, top->next)) : NULL)
+#define SLL_STACK_POP_NEXT_Z(top, next) ((top) ? MemoryZeroStruct(PTR_REPLACE_CHECKED(top, top->next)) : NULL)
 
 #define DLL_PUSH_FRONT(head, node) DLL_PUSH_FRONT_NEXT_PREV(head, node, next, prev)
 #define DLL_PUSH_FRONT_NEXT_PREV(head, node, next, prev) \
@@ -168,8 +168,8 @@ binary_search__insert(void *base, i64 *count, i64 capacity, u64 elem_size, void 
     i64 idx = binary_search__upper_bound(base, *count, elem_size, key, compare);
     u8 *slot = cast(u8*) base + cast(u64) idx * elem_size;
 
-    MEMORY_COPY(slot + elem_size, slot, cast(u64)(*count - idx) * elem_size);
-    MEMORY_COPY(slot, element, elem_size);
+    MemoryCopy(slot + elem_size, slot, cast(u64)(*count - idx) * elem_size);
+    MemoryCopy(slot, element, elem_size);
     *count += 1;
     return(idx);
 }
@@ -182,7 +182,7 @@ _remove_swap(void *base, i64 *count, u64 elem_size, i64 idx)
     u8 *slot = cast(u8*) base + cast(u64) idx * elem_size;
 
     *count -= 1;
-    MEMORY_COPY(slot, slot + elem_size, cast(u64)(*count - idx) * elem_size);
+    MemoryCopy(slot, slot + elem_size, cast(u64)(*count - idx) * elem_size);
 }
 
 #define BINARY_SEARCH_LOWER_BOUND(arr, count, key, compare) binary_search__lower_bound((arr), (count), sizeof(*(arr)), (key), (compare))
@@ -205,7 +205,7 @@ internal force_inline i64
 _linear_search_find(void *base, i64 count, u64 elem_size, void *element)
 {
     for(i64 i = 0; i < count; ++i){
-        if(MEMORY_EQUAL(cast(u8*) base + cast(u64) i * elem_size, element, elem_size)){
+        if(MemoryEqual(cast(u8*) base + cast(u64) i * elem_size, element, elem_size)){
             return(i);
         }
     }
@@ -220,7 +220,7 @@ _swap_remove_at(void *base, i64 *count, u64 elem_size, i64 idx)
     u8 *slot = cast(u8*) base + cast(u64) idx * elem_size;
     u8 *last = cast(u8*) base + cast(u64) *count * elem_size;
     if(slot != last){
-        MEMORY_COPY_NO_ALIAS(slot, last, elem_size);
+        MemoryCopyNoAlias(slot, last, elem_size);
     }
 }
 

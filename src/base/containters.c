@@ -23,8 +23,8 @@ internal void *
 ptr_replace(void *dst, void *src)
 {
     void *old;
-    MEMORY_COPY(&old, dst, sizeof(old));
-    MEMORY_COPY(dst, &src, sizeof(src));
+    MemoryCopy(&old, dst, sizeof(old));
+    MemoryCopy(dst, &src, sizeof(src));
     return(old);
 }
 
@@ -74,7 +74,7 @@ pool_handle_get_default(Pool *p)
     PoolHandle h = POOL_DEFAULT_HANDLE;
     // u32 idx = pool_handle_to_pool_idx(p, h);
     // void *elem = raw_buffer_get(data, idx, elem_size);
-    // MEMORY_ZERO(elem, elem_size);
+    // MemoryZero(elem, elem_size);
     return(h);
 }
 
@@ -90,7 +90,7 @@ pool_alloc(Pool *p, u32 elem_size, void *data)
     p->allocated_count++;
 
     void *elem = raw_buffer_get(data, h.idx, elem_size);
-    MEMORY_ZERO(elem, elem_size);
+    MemoryZero(elem, elem_size);
     return h;
 }
 
@@ -110,7 +110,7 @@ pool_free(Pool *p, PoolHandle h)
 internal void*
 pool_init(Arena *arena, Pool *p, u32 capacity, u32 elem_size, u32 alignment)
 {
-    MEMORY_ZERO_STRUCT(p);
+    MemoryZeroStruct(p);
     p->capacity        = capacity;
     p->allocated_count = 1;
     p->idx_buffer      = push_array_no_zero(arena, u32, capacity);
@@ -118,7 +118,7 @@ pool_init(Arena *arena, Pool *p, u32 capacity, u32 elem_size, u32 alignment)
         p->idx_buffer[i] = i;
     }
     void *data = push_array_no_zero_aligned(arena, u8, capacity * elem_size, alignment);
-    MEMORY_ZERO(data, elem_size); // Zero first element
+    MemoryZero(data, elem_size); // Zero first element
     return(data);
 }
 
@@ -180,7 +180,7 @@ multi_memory_pool_create(Arena *arena, MultiMemoryPoolBlockSizes create_info)
 
     for(u32 i = 0; i < multi_pool.pools_count; ++i){
         u32 block_size = slice_get(create_info, i);
-        Assert(IS_POW2(block_size), "pool_size {} isn't a power of 2", fmt_mem_size(block_size));
+        Assert(IsPow2(block_size), "pool_size {} isn't a power of 2", fmt_mem_size(block_size));
         *multi_pool.memoy_pools = memory_pool_create(block_size);
     }
     quicksort_MemoryPool(multi_pool.memoy_pools, 0, multi_pool.pools_count - 1);
@@ -565,7 +565,7 @@ DOT_TEST_SUITE(tree_tests)
     TREE_POP_FRONT(&tp, car); // pop wheel fl
     it = TREE_ITER_BEGIN(s.arena, &tp, root);
     count = 0;
-    MEMORY_ZERO_ARRAY(seen);
+    MemoryZeroArray(seen);
     for EACH_TREE_NODE(h, &it){
         seen[count++] = TREE_GET(&tp, h)->name;
     }
@@ -575,7 +575,7 @@ DOT_TEST_SUITE(tree_tests)
     TREE_POP_FRONT(&tp, root); // pop lamp
     it = TREE_ITER_BEGIN(s.arena, &tp, root);
     count = 0;
-    MEMORY_ZERO_ARRAY(seen);
+    MemoryZeroArray(seen);
     for EACH_TREE_NODE(h, &it){
         seen[count++] = TREE_GET(&tp, h)->name;
     }

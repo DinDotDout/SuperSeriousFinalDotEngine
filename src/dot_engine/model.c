@@ -46,7 +46,7 @@ dot_model_store_end(DOT_ModelStore *store)
     for(DOT_StoredTexture *stored = hm_iter_next(&store->textures, &it); stored; stored = hm_iter_next(&store->textures, &it)){
         rn_texture_destroy(store->renderer, stored->texture);
     }
-    MEMORY_ZERO_STRUCT(store);
+    MemoryZeroStruct(store);
 }
 
 internal RB_Texture
@@ -318,5 +318,5 @@ dot_model_store_release(DOT_ModelStore *store, DOT_Model *model)
     if(model->materials.address){
         rn_data_heap_free(store->renderer, model->materials);
     }
-    MEMORY_ZERO_STRUCT(model);
+    MemoryZeroStruct(model);
 }

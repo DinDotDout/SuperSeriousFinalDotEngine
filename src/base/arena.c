@@ -6,8 +6,8 @@ arena__create(ArenaInitParams *params)
 
     u64 page_size = params->large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
 
-    u64 reserved    = ALIGN_POW2(params->reserve_size, page_size);
-    u64 commit_size = ALIGN_POW2(DOT_MAX(params->commit_size, page_size), page_size);
+    u64 reserved    = AlignPow2(params->reserve_size, page_size);
+    u64 commit_size = AlignPow2(DOT_MAX(params->commit_size, page_size), page_size);
 
     void *memory = os_reserve(reserved);
 
@@ -52,7 +52,7 @@ internal void *
 arena_realloc(Arena *arena, void *ptr, u64 old_size, u64 new_size)
 {
     void *result = push_array_no_zero(arena, u8, new_size);
-    if(ptr && result){ MEMORY_COPY(result, ptr, DOT_MIN(old_size, new_size)); }
+    if(ptr && result){ MemoryCopy(result, ptr, DOT_MIN(old_size, new_size)); }
     return(result);
 }
 
@@ -85,7 +85,7 @@ arena__push(Arena *arena, u64 alloc_size, u64 alignment, b32 should_zero, Source
     }
     uptr arena_base = cast(uptr)arena->base;
     uptr current_address =  arena_base + arena->used;
-    uptr aligned_address = ALIGN_POW2(current_address, alignment);
+    uptr aligned_address = AlignPow2(current_address, alignment);
     u8 *mem_offset = cast(u8*) aligned_address;
     AssertAt(location, (aligned_address % alignment) == 0, "Unaligned address");
     usize required_padded = aligned_address - current_address + alloc_size;
@@ -103,7 +103,7 @@ arena__push(Arena *arena, u64 alloc_size, u64 alignment, b32 should_zero, Source
 
         b32 large_pages = DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages);
         u64 page_size = large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
-        usize need_aligned = ALIGN_POW2(needed_memory, page_size);
+        usize need_aligned = AlignPow2(needed_memory, page_size);
         usize commit_size  = DOT_MAX(arena->commit_size, need_aligned);
         usize arena_leftover_memory = arena->reserved - arena->committed;
         if(commit_size > arena_leftover_memory) commit_size = need_aligned;
@@ -123,7 +123,7 @@ arena__push(Arena *arena, u64 alloc_size, u64 alignment, b32 should_zero, Source
 
     // New pages are zeroed out + we could incurr writting into non mapped regions
     if(should_zero){
-        MEMORY_ZERO(mem_offset, required_padded);
+        MemoryZero(mem_offset, required_padded);
     }
     return mem_offset;
 }
@@ -132,7 +132,7 @@ internal void *
 arena__push_copy(Arena *arena, const void *data, u64 size, u64 alignment, SourceLocation location)
 {
     void *result = arena__push(arena, size, alignment, false, location);
-    MEMORY_COPY_NO_ALIAS(result, data, size);
+    MemoryCopyNoAlias(result, data, size);
     return result;
 }
 

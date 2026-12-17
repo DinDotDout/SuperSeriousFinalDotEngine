@@ -689,12 +689,12 @@ rfl_resolve_struct(RFL_Type *type)
             field_size  = field->type->size;
             field_align = field->type->align;
         }
-        offset        = ALIGN_POW2(offset, field_align);
+        offset        = AlignPow2(offset, field_align);
         field->offset = offset;
         offset       += field_size * field->array_count;
         struct_align  = DOT_MAX(struct_align, field_align);
     }
-    u32 struct_size = ALIGN_POW2(offset, struct_align);
+    u32 struct_size = AlignPow2(offset, struct_align);
     if(struct_size != type->size || struct_align != type->align){
         FatalErrorAt(type->location, "Reflect {}: parsed layout is size {} align {}, the compiler says size {} align {}", fmt_str8(type->name), fmt_uint(struct_size), fmt_uint(struct_align), fmt_uint(type->size), fmt_uint(type->align));
     }
@@ -788,7 +788,7 @@ rfl_parse_tag_args(Arena *arena)
             RFL_TagDef **def_slot = hm_get(&rfl_g_registry->tag_defs, tag->name);
             if(def_slot){
                 tag->def   = *def_slot;
-                data_size += ALIGN_POW2(cast(u64)tag->def->args_type->canonical->size, 16);
+                data_size += AlignPow2(cast(u64)tag->def->args_type->canonical->size, 16);
             }else if(tag->args.size){
                 FatalErrorAt(type->location, "Reflect {}: tag '{}' has arguments '{}' but no ReflectTag({}, ArgsType)", fmt_str8(type->name), fmt_str8(tag->name), fmt_str8(tag->args), fmt_str8(tag->name));
             }
@@ -806,7 +806,7 @@ rfl_parse_tag_args(Arena *arena)
                 continue;
             }
             tag->data  = next_data;
-            next_data += ALIGN_POW2(cast(u64)tag->def->args_type->canonical->size, 16);
+            next_data += AlignPow2(cast(u64)tag->def->args_type->canonical->size, 16);
             if(tag->args.size && !rfl_any_set_from_string8(rfl_any_from_type(tag->def->args_type, tag->data), tag->args)){
                 FatalErrorAt(type->location, "Reflect {}: tag '{}' arguments '{}' don't fit {}", fmt_str8(type->name), fmt_str8(tag->name), fmt_str8(tag->args), fmt_str8(tag->def->args_type->name));
             }
@@ -1018,7 +1018,7 @@ rfl_struct_migrate(RFL_Any dst, RFL_Any src)
             if(is_same_pointee){
                 u8 *dst_data = cast(u8*)dst.data + dst_field->offset;
                 u8 *src_data = cast(u8*)src.data + src_field->offset;
-                MEMORY_COPY(dst_data, src_data, sizeof(void*) * element_count);
+                MemoryCopy(dst_data, src_data, sizeof(void*) * element_count);
             }
             continue;
         }
@@ -1043,7 +1043,7 @@ rfl_any_migrate(RFL_Any dst, RFL_Any src)
     if(are_both_structs){
         rfl_struct_migrate(dst, src);
     }else if(is_same_value){
-        MEMORY_COPY(dst.data, src.data, dst.type->size);
+        MemoryCopy(dst.data, src.data, dst.type->size);
     }else if(are_both_numbers){
         rfl_number_convert(dst, src);
     }
@@ -1126,7 +1126,7 @@ rfl_any_set_from_token(RFL_Any value, String8 token)
     if(token.size == 0 || token.size >= cast(i64)sizeof(buffer)){
         return(false);
     }
-    MEMORY_COPY(buffer, token.str, cast(u64)token.size);
+    MemoryCopy(buffer, token.str, cast(u64)token.size);
     buffer[token.size] = 0;
     char *end = NULL;
 
@@ -1229,12 +1229,12 @@ rfl_any_set_from_string8(RFL_Any value, String8 text)
     u8 backup[256];
     b32 can_restore = value.type->size <= sizeof(backup);
     if(can_restore){
-        MEMORY_COPY(backup, value.data, value.type->size);
+        MemoryCopy(backup, value.data, value.type->size);
     }
     u32 cursor = 0;
     b32 ok = rfl_any_set_from_tokens(value, tokens, token_count, &cursor) && cursor == token_count;
     if(!ok && can_restore){
-        MEMORY_COPY(value.data, backup, value.type->size);
+        MemoryCopy(value.data, backup, value.type->size);
     }
     return(ok);
 }

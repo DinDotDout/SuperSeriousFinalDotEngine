@@ -99,13 +99,13 @@ hm__node_value(HashMapCtx *ctx, HashMapNode *node)
 internal void
 hm__init(Arena *arena, HashMapCtx *ctx, u32 bucket_count, HashMapLayout layout, HashMapHashEq *hasheq)
 {
-    Assert(IS_POW2(bucket_count) && bucket_count > 0, "Bucket count must be a power of 2!");
+    Assert(IsPow2(bucket_count) && bucket_count > 0, "Bucket count must be a power of 2!");
     Assert(hasheq, "Hashmap needs a hash/eq function, see hm_hasheq_*");
     Assert(layout.key_offset >= OffsetOf(HashMapNode, payload) 
         && layout.entry_align >= AlignOf(HashMapNode),
         "Entry layout must start with HashMapNode's fields");
 
-    MEMORY_ZERO_STRUCT(ctx);
+    MemoryZeroStruct(ctx);
     ctx->buckets      = push_array(arena, HashMapNode*, bucket_count);
     ctx->bucket_count = bucket_count;
     ctx->layout       = layout;
@@ -123,7 +123,7 @@ internal HashMapNode *
 hm__find(HashMapCtx *ctx, void *key, u64 hash)
 {
     Assert(ctx->bucket_count > 0, "Hashmap may not have been initialized");
-    HashMapNode *first = ctx->buckets[MOD_POW2(hash, ctx->bucket_count)];
+    HashMapNode *first = ctx->buckets[ModPow2(hash, ctx->bucket_count)];
     for(HashMapNode *it = first; it; it = it->header.next){
         if(it->header.hash == hash && ctx->hasheq(HashMapOpKind_Equal, key, hm__node_key(ctx, it), ctx->layout.key_size)){
             return(it);
@@ -154,10 +154,10 @@ hm__insert(HashMapCtx *ctx, void *key, HashMapNode *node, void *default_value)
     HashMapNode *existing = hm__find(ctx, key, hash);
     Assert(!existing, "hm_insert: key is already in the map");
     node->header.hash = hash;
-    MEMORY_COPY(hm__node_key(ctx, node), key, ctx->layout.key_size);
-    MEMORY_COPY(hm__node_value(ctx, node), default_value, ctx->layout.value_size);
+    MemoryCopy(hm__node_key(ctx, node), key, ctx->layout.key_size);
+    MemoryCopy(hm__node_value(ctx, node), default_value, ctx->layout.value_size);
 
-    HashMapNode **bucket = &ctx->buckets[MOD_POW2(hash, ctx->bucket_count)];
+    HashMapNode **bucket = &ctx->buckets[ModPow2(hash, ctx->bucket_count)];
     SLL_STACK_PUSH_NEXT(*bucket, node, header.next);
     ctx->count += 1;
     return(hm__node_value(ctx, node));
@@ -195,7 +195,7 @@ internal HashMapNode *
 hm__remove(HashMapCtx *ctx, void *key)
 {
     u64 hash = hm__hash(ctx, key);
-    HashMapNode **link = &ctx->buckets[MOD_POW2(hash, ctx->bucket_count)];
+    HashMapNode **link = &ctx->buckets[ModPow2(hash, ctx->bucket_count)];
     while(*link){
         HashMapNode *node = *link;
         if(node->header.hash == hash && ctx->hasheq(HashMapOpKind_Equal, key, hm__node_key(ctx, node), ctx->layout.key_size)){

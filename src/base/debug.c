@@ -173,7 +173,7 @@ dot_debug_name_set(i64 capacity, char *ptr, String8 src)
         src.size  = capacity - 1;
     }
     if(src.size > 0){
-        MEMORY_COPY(ptr, src.str, src.size);
+        MemoryCopy(ptr, src.str, src.size);
     }
     ptr[src.size] = 0;
 }

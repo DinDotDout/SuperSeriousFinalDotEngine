@@ -30,7 +30,7 @@ fmt_buffer_write(FMT_Buffer *buffer, const void *src, i64 size)
     i64 room      = buffer->capacity - buffer->size;
     i64 copy_size = DOT_MIN(size, room);
     if(copy_size > 0){
-        MEMORY_COPY_NO_ALIAS(buffer->data + buffer->size, src, copy_size);
+        MemoryCopyNoAlias(buffer->data + buffer->size, src, copy_size);
         buffer->size += copy_size;
     }
 }
@@ -448,7 +448,7 @@ fmt_pad(FMT_Buffer *buffer, i64 start_size, i64 start_needed_size, FMT_Spec spec
             kept_size = DOT_MIN(stored_size, buffer->capacity - moved_start);
         }
         if(kept_size > 0){
-            MEMORY_COPY(buffer->data + moved_start, buffer->data + start_size, kept_size);
+            MemoryCopy(buffer->data + moved_start, buffer->data + start_size, kept_size);
         }
         i64 fill_count = DOT_MIN(left_count, buffer->capacity - start_size);
         if(fill_count > 0){
@@ -631,7 +631,7 @@ str8_fmt_args(Arena *arena, char *fmt, FMT_Args args)
         FMT_Buffer full_buffer = fmt_buffer_from_memory(result.str, result.size);
         fmt_buffer_format(&full_buffer, fmt, args);
     }else{
-        MEMORY_COPY_NO_ALIAS(result.str, stack_memory, result.size);
+        MemoryCopyNoAlias(result.str, stack_memory, result.size);
     }
     result.str[result.size] = 0;
     return(result);

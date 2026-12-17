@@ -504,7 +504,7 @@ rn_frame_targets_resize(RN_RenderCtx *renderer, i32x2 extent)
     SizeAlign depth_size_align        = rb_texture_size_align(renderer->device, &depth_desc);
     SizeAlign output_color_size_align = rb_texture_size_align(renderer->device, &output_color_desc);
     i64 depth_offset        = 0;
-    i64 output_color_offset = ALIGN_POW2(depth_offset + depth_size_align.size, output_color_size_align.align);
+    i64 output_color_offset = AlignPow2(depth_offset + depth_size_align.size, output_color_size_align.align);
     i64 heap_size           = output_color_offset + output_color_size_align.size;
     renderer->frame_render_targets.texture_heap = rb_texture_heap_create(renderer->device, heap_size);
 
@@ -684,7 +684,7 @@ rn_upload_texture_reserve(RN_RenderCtx *renderer, RB_Texture texture, RN_UploadT
     Assert(region_count <= rn_g_upload_copy_max, "Texture upload of {} regions exceeds rn_g_upload_copy_max", fmt_int(region_count));
     i64 total_size = 0;
     for(i64 i = 0; i < region_count; ++i){
-        total_size += ALIGN_POW2(regions[i].size, cast(i64)RB_GPU_ARENA_ALIGN);
+        total_size += AlignPow2(regions[i].size, cast(i64)RB_GPU_ARENA_ALIGN);
     }
 
     MUTEX_SCOPE(renderer->uploads.pending_upload_mutex)
@@ -703,7 +703,7 @@ rn_upload_texture_reserve(RN_RenderCtx *renderer, RB_Texture texture, RN_UploadT
             };
 
             regions[i].staging = cast(u8*)staging.cpu + offset;
-            offset += ALIGN_POW2(regions[i].size, cast(i64)RB_GPU_ARENA_ALIGN);
+            offset += AlignPow2(regions[i].size, cast(i64)RB_GPU_ARENA_ALIGN);
         }
     }
 }
@@ -718,7 +718,7 @@ void
 rn_upload_memory(RN_RenderCtx *renderer, RB_GpuAddress dst, void *src, i64 size)
 {
     void *staging = rn_upload_memory_reserve(renderer, dst, size);
-    MEMORY_COPY(staging, src, cast(u64)size);
+    MemoryCopy(staging, src, cast(u64)size);
     rn_upload_commit(renderer);
 }
 
@@ -776,7 +776,7 @@ rn_texture_upload(RN_RenderCtx *renderer, RB_Texture texture, RB_TextureDesc *de
     rn_upload_texture_reserve(renderer, texture, regions, region_count);
     u8 *src = cast(u8*)data;
     for(i64 i = 0; i < region_count; ++i){
-        MEMORY_COPY(regions[i].staging, src, cast(u64)regions[i].size);
+        MemoryCopy(regions[i].staging, src, cast(u64)regions[i].size);
         src += regions[i].size;
     }
     rn_upload_commit(renderer);

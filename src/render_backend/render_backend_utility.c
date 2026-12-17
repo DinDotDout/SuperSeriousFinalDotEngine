@@ -2,7 +2,7 @@
 internal i64
 rb_gpu_bump_atomic(i64 *used, i64 capacity, i64 size)
 {
-    i64 reserved = ALIGN_POW2(size, cast(i64)RB_GPU_ARENA_ALIGN);
+    i64 reserved = AlignPow2(size, cast(i64)RB_GPU_ARENA_ALIGN);
     i64 end = ins_atomic_i64_add_eval(used, reserved);
     return(end <= capacity ? end - reserved : -1);
 }
@@ -46,7 +46,7 @@ rb_gpu_arena_push_data_atomic(RB_GpuArena *arena, void *data, i64 size)
     Assert(arena->cpu_base, "Copy push into a GpuOnly arena");
     RB_CpuGpuRange span = rb_gpu_arena_push_atomic(arena, size);
     if(span.gpu.gpu){
-        MEMORY_COPY(span.cpu, data, cast(u64)size);
+        MemoryCopy(span.cpu, data, cast(u64)size);
     }
     return(span.gpu);
 }
@@ -54,7 +54,7 @@ rb_gpu_arena_push_data_atomic(RB_GpuArena *arena, void *data, i64 size)
 internal bool
 rb_gpu_arena_fits(RB_GpuArena *arena, i64 size)
 {
-    return(arena->used + ALIGN_POW2(size, cast(i64)RB_GPU_ARENA_ALIGN) <= arena->size);
+    return(arena->used + AlignPow2(size, cast(i64)RB_GPU_ARENA_ALIGN) <= arena->size);
 }
 
 internal void
@@ -67,7 +67,7 @@ internal void
 rb_gpu_arena_destroy(RB_GpuArena *arena)
 {
     rb_gpu_heap_destroy(arena->heap);
-    MEMORY_ZERO_STRUCT(arena);
+    MemoryZeroStruct(arena);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -111,14 +111,14 @@ rb_tlsf_block_get(RB_Tlsf *tlsf)
         index = tlsf->block_count;
         tlsf->block_count += 1;
     }
-    MEMORY_ZERO_STRUCT(&tlsf->blocks[index]);
+    MemoryZeroStruct(&tlsf->blocks[index]);
     return(index);
 }
 
 internal void
 rb_tlsf_block_release(RB_Tlsf *tlsf, i64 index)
 {
-    MEMORY_ZERO_STRUCT(&tlsf->blocks[index]);
+    MemoryZeroStruct(&tlsf->blocks[index]);
     tlsf->blocks[index].next_free = tlsf->unused_block_head;
     tlsf->unused_block_head = index;
 }
@@ -232,7 +232,7 @@ internal RB_TlsfAllocation
 rb_tlsf_alloc(RB_Tlsf *tlsf, SizeAlign size_align)
 {
     Assert(size_align.size > 0);
-    Assert(size_align.align > 0 && IS_POW2(size_align.align), "Alignment must be a power of 2 ({})", fmt_int(size_align.align));
+    Assert(size_align.align > 0 && IsPow2(size_align.align), "Alignment must be a power of 2 ({})", fmt_int(size_align.align));
     RB_TlsfAllocation allocation = {0};
 
     i64 search_size = size_align.size + size_align.align - 1;
@@ -243,7 +243,7 @@ rb_tlsf_alloc(RB_Tlsf *tlsf, SizeAlign size_align)
     rb_tlsf_free_list_remove(tlsf, index);
 
     RB_TlsfBlock *block = &tlsf->blocks[index];
-    i64 padding = ALIGN_POW2(block->offset, size_align.align) - block->offset;
+    i64 padding = AlignPow2(block->offset, size_align.align) - block->offset;
     if(padding){
         i64 padding_index = index;
         rb_tlsf_block_split(tlsf, padding_index, padding);
@@ -336,7 +336,7 @@ internal void
 rb_gpu_tlsf_heap_destroy(RB_GpuTlsfHeap *tlsf_heap)
 {
     rb_gpu_heap_destroy(tlsf_heap->heap);
-    MEMORY_ZERO_STRUCT(tlsf_heap);
+    MemoryZeroStruct(tlsf_heap);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -369,7 +369,7 @@ internal void
 rb_texture_heap_arena_destroy(RB_TextureHeapArena *heap_arena)
 {
     rb_texture_heap_destroy(heap_arena->heap);
-    MEMORY_ZERO_STRUCT(heap_arena);
+    MemoryZeroStruct(heap_arena);
 }
 
 internal RB_DeleteQueue
@@ -392,7 +392,7 @@ rb_delete_queue_destroy(RB_DeleteQueue *q)
 {
     Assert(q->count == 0, "Destroying a delete queue with {} entries left, drain it first", fmt_int(q->count));
     arena_destroy(q->arena);
-    MEMORY_ZERO_STRUCT(q);
+    MemoryZeroStruct(q);
 }
 
 internal void
@@ -476,7 +476,7 @@ rb_delete_queue_collect(RB_DeleteQueue *q, u64 completed_value)
     }
 
     i64 waiting_count = q->count - retired_count;
-    MEMORY_COPY(q->entries, q->entries + retired_count, cast(u64)waiting_count * sizeof(RB_DeleteQueueEntry));
+    MemoryCopy(q->entries, q->entries + retired_count, cast(u64)waiting_count * sizeof(RB_DeleteQueueEntry));
     q->count = waiting_count;
     arena_pop_to(q->arena, q->entries_arena_pos + cast(u64)waiting_count * sizeof(RB_DeleteQueueEntry));
 }

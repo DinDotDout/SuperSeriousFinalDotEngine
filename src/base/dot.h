@@ -361,26 +361,26 @@
 #   define DOT_SWAP(Type, a, b) do { Type tmp = (a); (a) = (b); (b) = tmp; } while (0)
 #endif
 
-#define ALIGN_POW2(x, align)        (((x) + (align) - 1) & (~((align) - 1)))
-#define ALIGN_DOWN_POW2(x, align)   ((x) & ~((align) - 1))
-#define IS_POW2(x)                  (((x) & ((x) - 1)) == 0)
-#define MOD_POW2(x, n)              (((x) & ((n) - 1)))
+#define AlignPow2(x, align)         (((x) + (align) - 1) & (~((align) - 1)))
+#define AlignDownPow2(x, align)     ((x) & ~((align) - 1))
+#define IsPow2(x)                   (((x) & ((x) - 1)) == 0)
+#define ModPow2(x, n)               (((x) & ((n) - 1)))
 
-#define MEMORY_ZERO(s, z)           memset((s), 0, (z))
-#define MEMORY_ZERO_STRUCT(s)       (cast_typeof(s) MEMORY_ZERO((s), sizeof(*(s))))
-#define MEMORY_ZERO_ARRAY(a)        MEMORY_ZERO((a), sizeof(a))
-#define MEMORY_ZERO_COUNT(m, c)     (cast_typeof(m) MEMORY_ZERO((m), sizeof(*(m)) * (c)))
+#define MemoryZero(s, z)            memset((s), 0, (z))
+#define MemoryZeroStruct(s)         (cast_typeof(s) MemoryZero((s), sizeof(*(s))))
+#define MemoryZeroArray(a)          MemoryZero((a), sizeof(a))
+#define MemoryZeroCount(m, c)       (cast_typeof(m) MemoryZero((m), sizeof(*(m)) * (c)))
 
-#define MEMORY_COMPARE(a, b, size)  memcmp((a), (b), (size))
-#define MEMORY_EQUAL(a, b, size)    (MEMORY_COMPARE((a), (b), (size)) == 0)
-#define MEMORY_EQUAL_STRUCT(a, b)   (MEMORY_COMPARE((a), (b), sizeof(*(a))) == 0)
+#define MemoryCompare(a, b, size)   memcmp((a), (b), (size))
+#define MemoryEqual(a, b, size)     (MemoryCompare((a), (b), (size)) == 0)
+#define MemoryEqualStruct(a, b)     (MemoryCompare((a), (b), sizeof(*(a))) == 0)
 
 // Useful Mem copy from raddebugger
-#define MEMORY_COPY_NO_ALIAS(dst, src, size)    memcpy((dst), (src), (size))
-#define MEMORY_COPY(dst, src, size)             memmove((dst), (src), (size))
-#define MEMORY_COPY_STRUCT(dst,src)             MEMORY_COPY_NO_ALIAS((dst),(src),sizeof(*(dst)))
-#define MEMORY_COPY_ARRAY(dst,src)              MEMORY_COPY((dst),(src),sizeof(dst))
-// #define MemoryCopyTyped(dst,src,c) MEMORY_COPY((dst),(ssrc),sizeof(*(dst))*(c))
+#define MemoryCopyNoAlias(dst, src, size)       memcpy((dst), (src), (size))
+#define MemoryCopy(dst, src, size)              memmove((dst), (src), (size))
+#define MemoryCopyStruct(dst,src)               MemoryCopyNoAlias((dst),(src),sizeof(*(dst)))
+#define MemoryCopyArray(dst,src)                MemoryCopy((dst),(src),sizeof(dst))
+// #define MemoryCopyTyped(dst,src,c) MemoryCopy((dst),(ssrc),sizeof(*(dst))*(c))
 
 // (jd) the comparisson here isn't doing anything. We just let the compiler validate the types
 // Note that the -Wcompare-distinct-pointer-types is needed

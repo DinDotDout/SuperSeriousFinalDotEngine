@@ -489,7 +489,7 @@ mutex_alloc(void)
     }
     ReleaseSRWLockExclusive(&g_os->lock);
 
-    MEMORY_ZERO_STRUCT(entry);
+    MemoryZeroStruct(entry);
     InitializeSRWLock(&entry->lock);
     Mutex result = { .handle = cast(u64)entry };
     return(result);

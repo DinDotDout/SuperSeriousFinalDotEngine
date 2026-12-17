@@ -90,7 +90,7 @@ os_stacktrace_frame_push_string8(OS_StacktraceFrame *frame, String8 string)
     i64 backing_text_left = OS_STACKTRACE_FRAME_BACKING_TEXT_SIZE - frame->backing_text_used;
     i64 size              = DOT_MIN(string.size, backing_text_left);
     String8 result = str8_make(frame->backing_text + frame->backing_text_used, cast(u64)size);
-    MEMORY_COPY_NO_ALIAS(result.str, string.str, size);
+    MemoryCopyNoAlias(result.str, string.str, size);
 
     frame->backing_text_used += size;
     return(result);
@@ -103,7 +103,7 @@ os_stacktrace_frame_push_entry(OS_StacktraceFrame *frame, String8 func, String8 
         return(NULL);
     }
     OS_StacktraceEntry *entry = &frame->entries[frame->entry_count];
-    MEMORY_ZERO_STRUCT(entry);
+    MemoryZeroStruct(entry);
     entry->func = func;
     entry->file = file;
     entry->line = line;

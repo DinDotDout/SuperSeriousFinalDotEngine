@@ -392,7 +392,7 @@ mutex_alloc(void)
     }
     pthread_mutex_unlock(&g_os->lock);
 
-    MEMORY_ZERO_STRUCT(entry);
+    MemoryZeroStruct(entry);
     pthread_mutex_init(&entry->mutex, NULL);
     Mutex result = { .handle = cast(u64)entry };
     return(result);

@@ -1164,7 +1164,7 @@ rb_vk_texture_format_supported(RB_Device device_h, RB_FormatKind format_kind, RB
 internal void
 rb_vk_image_create_info_from_texture_desc(RB_VK_BackendCtx *backend, RB_TextureDesc *desc, RB_VK_ImageCreateInfo *create_info)
 {
-    MEMORY_ZERO_STRUCT(create_info);
+    MemoryZeroStruct(create_info);
     b32 is_cube = desc->dimension_kind == RB_TextureDimensionKind_Cube || desc->dimension_kind == RB_TextureDimensionKind_CubeArray;
 
     VkImageCreateInfo *info = &create_info->image_info;
@@ -1679,7 +1679,7 @@ rb_vk_descriptor_heap_bind_info(RB_GpuHeap heap_h, RB_MemoryKind memory_kind)
     RB_VK_GpuHeap *heap = RB_HANDLE_UNPACK(RB_VK_GpuHeap*, heap_h);
     Assert(heap && heap->memory_kind == memory_kind, "Bound a heap of the wrong memory kind as a descriptor heap");
     RB_VK_DescriptorHeapLayout layout = rb_vk_descriptor_heap_layout(heap->backend, memory_kind);
-    u64 reserved_offset = ALIGN_POW2(cast(u64) heap->size, layout.reserved_alignment);
+    u64 reserved_offset = AlignPow2(cast(u64) heap->size, layout.reserved_alignment);
 
     VkBindHeapInfoEXT info = {0};
     info.sType               = VK_STRUCTURE_TYPE_BIND_HEAP_INFO_EXT;
@@ -1958,7 +1958,7 @@ rb_vk_pso_mesh_create(RB_Device device, RB_PSOMeshDesc *desc)
     raster_desc.depth_format   = desc->depth_format;
     raster_desc.stencil_format = desc->stencil_format;
     raster_desc.debug_name     = desc->debug_name;
-    MEMORY_COPY(raster_desc.color_targets, desc->color_targets, sizeof(desc->color_targets));
+    MemoryCopy(raster_desc.color_targets, desc->color_targets, sizeof(desc->color_targets));
     pipeline->vk_pipeline = rb_vk_pipeline_raster_create(backend, stages, stage_count, true, &raster_desc);
 
     for(u32 i = 0; i < stage_count; ++i){
@@ -2074,7 +2074,7 @@ rb_vk_retired_swapchains_collect(RB_VK_BackendCtx *backend)
                 vk->vkDestroyImageView(device, retired->image_views[v], NULL);
             }
             vk->vkDestroySwapchainKHR(device, retired->swapchain, NULL);
-            MEMORY_ZERO_STRUCT(retired);
+            MemoryZeroStruct(retired);
         }
     }
 }
@@ -3982,7 +3982,7 @@ rb_vk_gpu_heap_create(RB_Device device, RB_MemoryKind kind, i64 bytes)
     if(is_descriptor_heap){
         RB_VK_DescriptorHeapLayout layout = rb_vk_descriptor_heap_layout(backend, kind);
         base_alignment = DOT_MAX(layout.heap_alignment, RB_GPU_HEAP_ALIGN);
-        buffer_size    = ALIGN_POW2(buffer_size, layout.reserved_alignment) + layout.reserved_size;
+        buffer_size    = AlignPow2(buffer_size, layout.reserved_alignment) + layout.reserved_size;
     }
     buffer_size += base_alignment - 1;
 
@@ -4027,7 +4027,7 @@ rb_vk_gpu_heap_create(RB_Device device, RB_MemoryKind kind, i64 bytes)
     bda_info.sType  = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
     bda_info.buffer = vk_gpu_heap->memory.vk_buffer;
     VkDeviceAddress buffer_address = vk->vkGetBufferDeviceAddress(vk_device, &bda_info);
-    vk_gpu_heap->memory.gpu_base = ALIGN_POW2(buffer_address, base_alignment);
+    vk_gpu_heap->memory.gpu_base = AlignPow2(buffer_address, base_alignment);
 
     rb_vk_heap_range_insert(vk_gpu_heap);
 
@@ -4067,7 +4067,7 @@ rb_vk_gpu_heap_write(RB_GpuHeap heap, i64 offset, void *data, i64 size)
     Assert(vk_gpu_heap->memory.cpu_base, "Heap isn't host-visible (only CpuToGpu heaps can be written)");
     b32 is_in_heap = offset >= 0 && size >= 0 && offset + size <= vk_gpu_heap->size;
     Assert(is_in_heap, "Heap write [{}, +{}) outside the heap's {} bytes", fmt_int(offset), fmt_int(size), fmt_int(vk_gpu_heap->size));
-    MEMORY_COPY(cast(u8*)vk_gpu_heap->memory.cpu_base + offset, data, cast(u64)size);
+    MemoryCopy(cast(u8*)vk_gpu_heap->memory.cpu_base + offset, data, cast(u64)size);
 }
 
 internal b32

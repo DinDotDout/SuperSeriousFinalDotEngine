@@ -106,7 +106,7 @@ os_symbolizer_line_read(OS_Symbolizer *symbolizer, String8 *out_line)
             return(true);
         }
         if(symbolizer->read_offset > 0){
-            MEMORY_COPY(symbolizer->read_buffer, pending.str, pending.size);
+            MemoryCopy(symbolizer->read_buffer, pending.str, pending.size);
             symbolizer->read_size   = pending.size;
             symbolizer->read_offset = 0;
         }

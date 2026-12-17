@@ -210,7 +210,7 @@ dot_gltf_load_from_path(Arena *arena, String8 path)
 internal u64
 dot_model_file_offset_push(u64 *cursor, u64 size, u64 align)
 {
-    u64 offset = ALIGN_POW2(*cursor, align);
+    u64 offset = AlignPow2(*cursor, align);
     *cursor = offset + size;
     return(offset);
 }
@@ -361,7 +361,7 @@ dot_texture_encode_layout_compute(DOT_TextureEncodeLayout *layout, int width, in
         layout->mip_first_block[mip] = layout->total_blocks;
         layout->total_blocks  += layout->mip_blocks[mip];
         u64 pixel_bytes = cast(u64)layout->mip_width[mip] * layout->mip_height[mip] * DOT_RGBA8_CHANNELS;
-        layout->pixels_size   += ALIGN_POW2(cast(i64)pixel_bytes, cast(i64)RB_GPU_ARENA_ALIGN);
+        layout->pixels_size   += AlignPow2(cast(i64)pixel_bytes, cast(i64)RB_GPU_ARENA_ALIGN);
         out->mip_sizes[mip]   = compress ? cast(u64)layout->mip_blocks[mip] * DOT_BC_BLOCK_BYTES : pixel_bytes;
         out->mip_offsets[mip] = dot_model_file_offset_push(&cursor, out->mip_sizes[mip], DOT_MODEL_FILE_ALIGN);
     }
@@ -408,12 +408,12 @@ dot_texture_encode_upload(DOT_BakeBatch *batch, DOT_TextureEncodeLayout *layout,
     i64 mip0_size = cast(i64)layout->mip_width[0] * layout->mip_height[0] * DOT_RGBA8_CHANNELS;
     RB_CpuGpuRange staging = rb_gpu_arena_push_atomic(batch->staging, mip0_size);
     Assert(staging.cpu, "Bake staging arena exhausted ({} requested), raise dot_g_bake_staging_size_b", fmt_mem_size(cast(u64)mip0_size));
-    MEMORY_COPY(staging.cpu, rgba, cast(u64)mip0_size);
+    MemoryCopy(staging.cpu, rgba, cast(u64)mip0_size);
     rb_cmd_list_copy_memory(batch->cmd, staging.gpu, (RB_GpuRange){ layout->mip_pixels[0], mip0_size });
     rb_cmd_list_barrier(batch->cmd, RB_StageBit_Transfer, RB_AccessBit_TransferWrite, RB_StageBit_Compute, RB_AccessBit_ShaderRead);
 
     layout->readback = dot_bake_batch_readback_reserve(batch, cast(i64)readback_size);
-    MEMORY_ZERO(layout->readback.cpu, readback_size);
+    MemoryZero(layout->readback.cpu, readback_size);
 }
 
 internal void
@@ -675,7 +675,7 @@ dot_bake_batch_readback_to_file_and_store(DOT_ModelBakeCtx *ctx, DOT_BakeBatch *
                     .size = cast(i64)texture->mip_sizes[mip],
                 };
                 rn_upload_texture_reserve(renderer, handle, &region, 1);
-                MEMORY_COPY(region.staging, recorded->readback_data + texture->mip_offsets[mip], cast(u64)region.size);
+                MemoryCopy(region.staging, recorded->readback_data + texture->mip_offsets[mip], cast(u64)region.size);
                 rn_upload_commit(renderer);
             }
         }
@@ -939,7 +939,7 @@ dot_model_importer_end(DOT_ModelImporter *importer)
         rb_gpu_arena_destroy(&importer->batch_readback[i]);
         rb_gpu_arena_destroy(&importer->batch_roots[i]);
     }
-    MEMORY_ZERO_STRUCT(importer);
+    MemoryZeroStruct(importer);
 }
 
 ////////////////////////////////////////////////////////////////

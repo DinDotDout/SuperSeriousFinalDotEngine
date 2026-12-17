@@ -17,7 +17,7 @@ static inline Job job_make(Arena *arena, JobFn fn,
     // (void)ctx_align; /* malloc is sufficiently aligned */
         // void *ctx = malloc(ctx_size);
     void *ctx = arena_push(arena, ctx_size, ctx_align, false);
-    MEMORY_COPY(ctx, ctx_init, ctx_size);
+    MemoryCopy(ctx, ctx_init, ctx_size);
     return (Job){ fn, ctx };
 }
 
