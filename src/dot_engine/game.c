@@ -25,6 +25,6 @@ dot_app_init(DOT_AppState *app, RN_RenderCtx *renderer, DOT_RenderModules *rende
     app->transient_arena = arena_create(.name = str8("game transient arena"), .reserve_size = g_game_transient_memory_size_b);
 
     SizeAlign state = game_api.state_size_align();
-    app->game = cast(DOT_GameState*)arena_push(app->permanent_arena, cast(u64)state.size, cast(u64)state.align, true);
+    app->game = cast(GameState*)arena_push(app->permanent_arena, cast(u64)state.size, cast(u64)state.align, true);
     game_api.init(app);
 }

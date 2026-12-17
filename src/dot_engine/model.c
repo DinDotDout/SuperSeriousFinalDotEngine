@@ -1,7 +1,7 @@
 ////////////////////////////////////////////////////////////////
 /// DOT_MODEL_CONSTANTS
 
-global read_only String8 dot_model_cache_path = str8_lit("build/cache/");
+global read_only String8 dot_model_cache_path = str8_lit(DOT_ENGINE_CACHE_PATH"models/");
 
 ////////////////////////////////////////////////////////////////
 /// DOT_MODEL_HELPER_FUNCTIONS

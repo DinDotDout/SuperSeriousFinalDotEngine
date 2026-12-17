@@ -89,6 +89,7 @@ rn_create(OS_NativeWindow native_window)
     hm_init(renderer->permanent_arena, &renderer->shader_cache, rn_g_shader_cache_bucket_count, hm_hasheq_string8);
     renderer->slang = push_struct(renderer->permanent_arena, RN_Slang);
 
+    os_directory_create_if_not_exists(str8(DOT_ENGINE_CACHE_PATH));
     os_directory_create_if_not_exists(str8(DOT_COMPILED_SHADER_PATH));
 
     renderer->frame_slot_count = rn_g_frame_overlap;
@@ -519,7 +520,7 @@ rn_frame_targets_resize(RN_RenderCtx *renderer, i32x2 extent)
     renderer->frame_render_targets.output_color_slot = rn_texture_slot_alloc(renderer, renderer->frame_render_targets.output_color_texture, RB_TextureDescriptorKind_Sampled);
 
     RB_Texture targets[] = { renderer->frame_render_targets.depth_texture, renderer->frame_render_targets.output_color_texture };
-    rb_cmd_list_texture_initialize(renderer->current_record.cmd, targets, ArrayCount(targets));
+    rb_cmd_list_texture_initialize(renderer->current_record.cmd, targets, CountOfArray(targets));
     renderer->frame_render_targets.extent = extent;
 }
 

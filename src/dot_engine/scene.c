@@ -28,6 +28,16 @@ dot_scene_camera_set(DOT_Scene *scene, const DOT_SceneCamera *camera)
     scene->camera = *camera;
 }
 
+f32x3
+dot_camera_forward(const DOT_Camera *camera)
+{
+    f32x3 forward = v3(
+        sinf(camera->yaw) * cosf(camera->pitch),
+        sinf(camera->pitch),
+        -cosf(camera->yaw) * cosf(camera->pitch));
+    return(forward);
+}
+
 internal RN_FrameView
 dot_scene_frame_view(DOT_Scene *scene, i32x2 extent)
 {

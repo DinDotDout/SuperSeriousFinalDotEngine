@@ -7,7 +7,7 @@
 /// DOT_GAME_TYPES
 
 // Defined by the game, allocated by the engine from game_state_size_align
-typedef struct DOT_GameState DOT_GameState;
+typedef struct GameState GameState;
 
 typedef struct DOT_AppState
 {
@@ -24,7 +24,7 @@ typedef struct DOT_AppState
     f64 fps;
     f64 frame_ms;
 
-    DOT_GameState *game;
+    GameState *game;
 }DOT_AppState;
 
 typedef struct DOT_GameProcedures

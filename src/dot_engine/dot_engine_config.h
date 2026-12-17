@@ -2,6 +2,7 @@
 #define APPLICATION_CONFIG_H
 
 #define DOT_ENGINE_ASSET_PATH  "assets/"
+#define DOT_ENGINE_CACHE_PATH  "cache/"
 #define DOT_ENGINE_CONFIG_PATH "engine.cfg"
 #define DOT_GAME_PATH          "src/game/"
 #define DOT_GAME_SHADER_PATH   DOT_GAME_PATH"shaders/"

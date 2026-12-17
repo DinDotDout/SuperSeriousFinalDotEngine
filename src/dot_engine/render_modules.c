@@ -16,7 +16,7 @@ dot_render_modules_init(DOT_RenderModules *modules, RN_RenderCtx *renderer, DOT_
         { .name = str8_lit("Tonemap"), .stage = RN_PassStageKind_PostProcess, .record = rn_tonemap_record, .module = &modules->tonemap },
         { .name = str8_lit("UI"),      .stage = RN_PassStageKind_UI,          .record = dot_ui_record,     .module = ui },
     };
-    for EACH_INDEX(i, ArrayCount(passes)){
+    for EACH_INDEX(i, CountOfArray(passes)){
         rn_pass_register(&modules->passes, &passes[i]);
     }
 }

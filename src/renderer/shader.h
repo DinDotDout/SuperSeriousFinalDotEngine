@@ -1,7 +1,7 @@
 #ifndef DOT_SHADER_H
 #define DOT_SHADER_H
 
-#define DOT_COMPILED_SHADER_PATH "src/game/compiled_shaders/"
+#define DOT_COMPILED_SHADER_PATH DOT_ENGINE_CACHE_PATH"shaders/"
 #define DOT_SHADER_INCLUDE_PATH  "src/"
 
 #define RN_EXT_VERT    "vert"

@@ -4,7 +4,7 @@
 tags
 tags.sh
 build
-src/game/compiled_shaders
+/cache/
 src/third_party/RGFW/premake5.*
 assets/glTF-Sample-Assets*
 src/third_party/tracy/tracy
