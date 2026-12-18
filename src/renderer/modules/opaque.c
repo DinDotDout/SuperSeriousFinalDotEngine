@@ -22,11 +22,22 @@ rn_opaque_shutdown(RN_RenderCtx *renderer, RN_OpaqueModule *opaque)
 }
 
 internal void
-rn_opaque_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void *module)
+rn_opaque_setup(RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module)
 {
-    RB_CommandList       cmd     = record->cmd;
-    RN_OpaqueModule       *opaque  = module;
-    RN_FrameRenderTargets *targets = blackboard->targets;
+    RN_RenderGraphPass *pass = rn_render_graph_pass_add(graph, str8("Opaque"), RN_RenderGraphPassKind_Raster, rn_opaque_record, module);
+    rn_render_graph_pass_use(pass, blackboard->output_color, RN_RenderGraphUseKind_ColorTarget);
+    rn_render_graph_pass_use(pass, blackboard->depth, RN_RenderGraphUseKind_DepthTarget);
+    b32 has_shadow_map = rn_render_graph_resource_valid(blackboard->shadow_map);
+    if(has_shadow_map){
+        rn_render_graph_pass_use(pass, blackboard->shadow_map, RN_RenderGraphUseKind_Read);
+    }
+}
+
+internal void
+rn_opaque_record(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module)
+{
+    RB_CommandList   cmd    = record->cmd;
+    RN_OpaqueModule *opaque = module;
 
     RB_GpuAddress shadow_map_sampling = blackboard->shadow_map_sampling;
     if(!shadow_map_sampling){
@@ -36,30 +47,22 @@ rn_opaque_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void 
     }
 
     RB_RenderingDesc desc = {
-        .extent = targets->extent,
+        .extent = blackboard->extent,
         .color_attachments = {
             {
-                .view        = targets->output_color_view,
+                .view        = rn_render_graph_render_view(graph, blackboard->output_color),
                 .load_op     = RB_LoadOpKind_Clear,
                 .store_op    = RB_StoreOpKind_Store,
                 .clear_color = v4(0.0f, 0.0f, 0.0f, 1.0f),
             }
         },
         .depth_attachment = {
-            .view        = targets->depth_view,
+            .view        = rn_render_graph_render_view(graph, blackboard->depth),
             .load_op     = RB_LoadOpKind_Clear,
             .store_op    = RB_StoreOpKind_Store,
             .clear_value = 1.0f,
         },
     };
-
-    // Orders this pass after the previous frame's use of the shared color and depth targets
-    rb_cmd_list_barrier(cmd,
-        RB_StageBit_ColorOutput | RB_StageBit_DepthStencilTests | RB_StageBit_Fragment,
-        RB_AccessBit_ColorWrite | RB_AccessBit_DepthStencilWrite,
-        RB_StageBit_ColorOutput | RB_StageBit_DepthStencilTests,
-        RB_AccessBit_ColorRead | RB_AccessBit_ColorWrite | RB_AccessBit_DepthStencilRead | RB_AccessBit_DepthStencilWrite);
-
     rb_cmd_list_render_pass_begin(cmd, &desc, RB_RenderingBit_None);
     rb_cmd_list_set_depth_stencil_state(cmd,
         &(RB_DepthStencilState){
@@ -69,7 +72,7 @@ rn_opaque_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void 
         }
     );
 
-    RB_Extent2D16 rect = { .x = 0, .y = 0, .w = cast(u16)targets->extent.x, .h = cast(u16)targets->extent.y };
+    RB_Extent2D16 rect = { .x = 0, .y = 0, .w = cast(u16)blackboard->extent.x, .h = cast(u16)blackboard->extent.y };
     rb_cmd_list_set_viewport(cmd, (RB_Viewport){ .viewport_rect = rect, .max_depth = 1.0f });
     rb_cmd_list_set_scissor(cmd, rect);
     rn_bind_pso(cmd, opaque->pso);
@@ -93,4 +96,16 @@ rn_opaque_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void 
     }
 
     rb_cmd_list_render_pass_end(cmd);
+}
+
+internal void
+rn_opaque_register(RN_PassList *passes, RN_OpaqueModule *opaque)
+{
+    RN_Pass pass = {
+        .name   = str8_lit("Opaque"),
+        .stage  = RN_PassStageKind_Opaque,
+        .setup  = rn_opaque_setup,
+        .module = opaque,
+    };
+    rn_pass_register(passes, &pass);
 }

@@ -1,6 +1,7 @@
 #include "render_backend/render_backend_incl.c"
 #include "shader.c"
 #include "renderer.c"
+#include "render_graph.c"
 #include "passes.c"
 #include "modules/shadow.c"
 #include "modules/opaque.c"

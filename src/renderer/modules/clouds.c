@@ -167,12 +167,19 @@ rn_clouds_shutdown(RN_RenderCtx *renderer, RN_CloudsModule *clouds)
 }
 
 internal void
-rn_clouds_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void *module)
+rn_clouds_setup(RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module)
 {
-    RB_CommandList       cmd     = record->cmd;
-    RN_CloudsModule       *clouds  = module;
-    RN_FrameView          *view    = &blackboard->view;
-    RN_FrameRenderTargets *targets = blackboard->targets;
+    RN_RenderGraphPass *pass = rn_render_graph_pass_add(graph, str8("Clouds"), RN_RenderGraphPassKind_Raster, rn_clouds_record, module);
+    rn_render_graph_pass_use(pass, blackboard->output_color, RN_RenderGraphUseKind_ColorTarget);
+    rn_render_graph_pass_use(pass, blackboard->depth, RN_RenderGraphUseKind_Read);
+}
+
+internal void
+rn_clouds_record(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module)
+{
+    RB_CommandList   cmd    = record->cmd;
+    RN_CloudsModule *clouds = module;
+    RN_FrameView    *view   = &blackboard->view;
     f32 tan_half_fov_y = tanf(view->fov_y * 0.5f);
 
     RN_CloudsRoot root = {0};
@@ -185,7 +192,7 @@ rn_clouds_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void 
     root.camera_up           = view->up;
     root.z_near              = view->z_near;
     root.z_far               = view->z_far;
-    root.depth_slot          = targets->depth_slot;
+    root.depth_slot          = rn_render_graph_texture_slot(graph, blackboard->depth);
     root.repeat_sampler_slot = clouds->repeat_sampler_slot;
     root.clamp_sampler_slot  = clouds->clamp_sampler_slot;
     root.weather_map_slot    = clouds->weather_map.slot;
@@ -196,17 +203,11 @@ rn_clouds_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void 
     root.sun                 = blackboard->sun;
     root.data                = *rn_g_clouds_data;
 
-    rb_cmd_list_barrier(cmd,
-        RB_StageBit_ColorOutput | RB_StageBit_DepthStencilTests,
-        RB_AccessBit_ColorWrite | RB_AccessBit_DepthStencilWrite,
-        RB_StageBit_Fragment | RB_StageBit_ColorOutput,
-        RB_AccessBit_ShaderRead | RB_AccessBit_ColorRead | RB_AccessBit_ColorWrite);
-
     RB_RenderingDesc desc = {
-        .extent = targets->extent,
+        .extent = blackboard->extent,
         .color_attachments = {
             {
-                .view     = targets->output_color_view,
+                .view     = rn_render_graph_render_view(graph, blackboard->output_color),
                 .load_op  = RB_LoadOpKind_Load,
                 .store_op = RB_StoreOpKind_Store,
             }
@@ -219,4 +220,16 @@ rn_clouds_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void 
     RB_GpuRange root_range = rn_frame_push(record, root);
     rb_cmd_list_draw(cmd, root_range.gpu, 3, 1, 0, 0);
     rb_cmd_list_render_pass_end(cmd);
+}
+
+internal void
+rn_clouds_register(RN_PassList *passes, RN_CloudsModule *clouds)
+{
+    RN_Pass pass = {
+        .name   = str8_lit("Clouds"),
+        .stage  = RN_PassStageKind_Sky,
+        .setup  = rn_clouds_setup,
+        .module = clouds,
+    };
+    rn_pass_register(passes, &pass);
 }

@@ -14,6 +14,7 @@
 #include "shaders/bc5_encode_shared.h"
 #include "shaders/mip_downsample_shared.h"
 #include "modules/shaders/sun_shared.h"
+#include "render_graph.h"
 #include "passes.h"
 #include "modules/shaders/model_shared.h"
 #include "modules/shaders/clouds_shared.h"

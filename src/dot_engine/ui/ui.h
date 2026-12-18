@@ -29,8 +29,10 @@ DOT_ENGINE_API void dot_ui_settings(DOT_UI *ui);
 
 internal void dot_ui_init(DOT_UI *ui, Arena *arena, RN_RenderCtx *renderer);
 internal void dot_ui_shutdown(DOT_UI *ui, RN_RenderCtx *renderer);
+internal void dot_ui_register(RN_PassList *passes, DOT_UI *ui);
 internal void dot_ui_frame_begin(DOT_UI *ui, DOT_Input *input, i32x2 window_size);
 internal void dot_ui_frame_end(DOT_UI *ui);
-internal void dot_ui_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void *module);
+internal void dot_ui_setup(RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module);
+internal void dot_ui_record(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module);
 
 #endif // !DOT_UI_H

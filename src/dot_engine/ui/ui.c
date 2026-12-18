@@ -422,7 +422,14 @@ dot_ui_render_init(DOT_UICtx *ctx, RN_RenderCtx *renderer)
 }
 
 internal void
-dot_ui_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void *module)
+dot_ui_setup(RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module)
+{
+    RN_RenderGraphPass *pass = rn_render_graph_pass_add(graph, str8("UI"), RN_RenderGraphPassKind_Raster, dot_ui_record, module);
+    rn_render_graph_pass_use(pass, blackboard->swapchain, RN_RenderGraphUseKind_ColorTarget);
+}
+
+internal void
+dot_ui_record(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module)
 {
     RB_CommandList cmd = record->cmd;
     DOT_UICtx       *ctx = dot_ui_ctx(module);
@@ -459,7 +466,7 @@ dot_ui_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void *mo
     RB_GpuRange vertices = rn_frame_push_data(record, ctx->vertex_buf, cast(i64)vbuf.allocated);
     RB_GpuRange indices  = rn_frame_push_data(record, ctx->index_buf,  cast(i64)ebuf.allocated);
 
-    i32x2 extent  = blackboard->targets->extent;
+    i32x2 extent  = blackboard->extent;
     u32 ui_width  = cast(u32)DOT_MAX(ctx->window_size.x, 1);
     u32 ui_height = cast(u32)DOT_MAX(ctx->window_size.y, 1);
     // Nuklear works in window units; the framebuffer may be larger on scaled outputs.
@@ -468,11 +475,9 @@ dot_ui_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void *mo
 
     RB_RenderingDesc desc = {0};
     desc.extent = extent;
-    desc.color_attachments[0].view     = blackboard->targets->swapchain_view;
+    desc.color_attachments[0].view     = rn_render_graph_render_view(graph, blackboard->swapchain);
     desc.color_attachments[0].load_op  = RB_LoadOpKind_Load;
     desc.color_attachments[0].store_op = RB_StoreOpKind_Store;
-    rb_cmd_list_barrier(cmd, RB_StageBit_ColorOutput, RB_AccessBit_ColorWrite,
-        RB_StageBit_ColorOutput, RB_AccessBit_ColorRead | RB_AccessBit_ColorWrite);
     rb_cmd_list_render_pass_begin(cmd, &desc, RB_RenderingBit_None);
     rn_bind_pso(cmd, ctx->pso);
 
@@ -540,6 +545,18 @@ dot_ui_shutdown(DOT_UI *ui, RN_RenderCtx *renderer)
     nk_font_atlas_clear(&ctx->font_atlas);
     nk_buffer_free(&ctx->cmds);
     nk_free(&ctx->nk);
+}
+
+internal void
+dot_ui_register(RN_PassList *passes, DOT_UI *ui)
+{
+    RN_Pass pass = {
+        .name   = str8_lit("UI"),
+        .stage  = RN_PassStageKind_UI,
+        .setup  = dot_ui_setup,
+        .module = ui,
+    };
+    rn_pass_register(passes, &pass);
 }
 
 internal void

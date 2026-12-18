@@ -43,6 +43,9 @@ typedef struct DOT_Settings
 // Points at DOT_Engine.settings, every engine image registers its own setting variables into it
 BASE_STATE(DOT_Settings, g_settings);
 
+internal void dot_settings_reload(void);
+BASE_STATE_HOOK(dot_settings_reload); // Hot reload entry point
+
 LINKER_SECTION_DECLARE(DOT_Setting);
 
 #define DOT_SETTING_(is_boot_only, T, scope, var, ...) \
@@ -106,7 +109,7 @@ dot_settings_reload(void)
     }
     DOT_Settings previous_settings = *g_settings;
     dot_settings_register_all(previous_settings.arena);
-    for EACH_LINKER_SECTION_ITEM(DOT_Setting, setting_it){
+    for EACH_LINKER_SECTION_ITEM(DOT_Setting, setting_it){ // (jd) Linker section of current DLL contains the new settings
         DOT_SettingKey key = { .scope_name = setting_it->scope_name, .setting_name = setting_it->setting_name };
         DOT_Setting **previous_slot = hm_get(&previous_settings.settings, key);
         if(!previous_slot){
@@ -122,7 +125,6 @@ dot_settings_reload(void)
         }
     }
 }
-BASE_STATE_HOOK(dot_settings_reload);
 
 internal DOT_Setting *
 dot_setting_find(String8 scope_name, String8 setting_name)

@@ -51,8 +51,6 @@ internal void           rn_gpu_profile_init(RN_RenderCtx *renderer, RB_DeviceInf
 internal RN_ShaderDesc  rn_shader_desc_make(RN_RenderCtx *renderer, RB_ShaderStageKind stage_kind, String8 path, String8 entry_point, u32x3 threadgroup_size, RN_ShaderOptimizationLevel optimization);
 internal RN_ShaderCompileResult rn_shader_spirv_get_or_compile(RN_RenderCtx *renderer, const RN_ShaderDesc *desc);
 internal u64            rn_shader_sources_modified_ns(RN_RenderCtx *renderer, const RN_ShaderDesc *desc);
-internal void           rn_frame_targets_resize(RN_RenderCtx *renderer, i32x2 extent);
-internal void           rn_frame_targets_destroy(RN_RenderCtx *renderer);
 internal RN_LiveHandles rn_live_handles_create(Arena *arena, i64 capacity);
 internal void           rn_live_handles_add(RN_LiveHandles *list, u64 handle);
 internal void           rn_live_handles_remove(RN_LiveHandles *list, u64 handle);
@@ -193,7 +191,6 @@ internal void
 rn_destroy(RN_RenderCtx *renderer)
 {
     rb_wait_idle(renderer->device);
-    rn_frame_targets_destroy(renderer);
     rb_delete_queue_drain(&renderer->resources.delete_queue);
     rb_delete_queue_destroy(&renderer->resources.delete_queue);
     rn_live_resources_destroy(renderer);
@@ -452,76 +449,6 @@ rn_gpu_profile_init(RN_RenderCtx *renderer, RB_DeviceInfo *device_info)
     }
     scratch_end(scratch);
 #endif
-}
-
-internal void
-rn_frame_targets_destroy(RN_RenderCtx *renderer)
-{
-    b32 targets_created = RB_HANDLE_VALID(renderer->frame_render_targets.depth_view);
-    if(!targets_created){ return; }
-    rn_render_view_destroy(renderer, renderer->frame_render_targets.depth_view);
-    rn_render_view_destroy(renderer, renderer->frame_render_targets.output_color_view);
-    MUTEX_SCOPE(renderer->resources.mutex)
-    {
-        rb_delete_queue_defer_texture(&renderer->resources.delete_queue, renderer->frame_render_targets.depth_texture);
-        rb_delete_queue_defer_texture(&renderer->resources.delete_queue, renderer->frame_render_targets.output_color_texture);
-        rb_delete_queue_defer_texture_heap(&renderer->resources.delete_queue, renderer->frame_render_targets.texture_heap);
-    }
-    rn_texture_slot_free(renderer, renderer->frame_render_targets.depth_slot);
-    rn_texture_slot_free(renderer, renderer->frame_render_targets.output_color_slot);
-    renderer->frame_render_targets.texture_heap         = (RB_TextureHeap){0};
-    renderer->frame_render_targets.depth_view           = (RB_RenderView){0};
-    renderer->frame_render_targets.depth_texture        = (RB_Texture){0};
-    renderer->frame_render_targets.output_color_view    = (RB_RenderView){0};
-    renderer->frame_render_targets.output_color_texture = (RB_Texture){0};
-    renderer->frame_render_targets.extent       = (i32x2){0};
-}
-
-internal void
-rn_frame_targets_resize(RN_RenderCtx *renderer, i32x2 extent)
-{
-    b32 targets_created      = RB_HANDLE_VALID(renderer->frame_render_targets.depth_view);
-    b32 targets_match_extent = targets_created && extent.x == renderer->frame_render_targets.extent.x && extent.y == renderer->frame_render_targets.extent.y;
-    if(targets_match_extent){
-        return;
-    }
-    rn_frame_targets_destroy(renderer);
-
-    RB_TextureDesc depth_desc = {0};
-    depth_desc.dimension_kind = RB_TextureDimensionKind_2D;
-    depth_desc.format_kind    = rn_format_resolve(renderer, RN_FormatKind_DepthStencil);
-    depth_desc.width          = cast(u16) extent.x;
-    depth_desc.height         = cast(u16) extent.y;
-    depth_desc.depth          = 1;
-    depth_desc.array_layers   = 1;
-    depth_desc.mip_levels     = 1;
-    depth_desc.debug_name     = str8("Depth");
-
-    RB_TextureDesc output_color_desc = depth_desc;
-    output_color_desc.format_kind         = rn_format_resolve(renderer, RN_FormatKind_OutputColor);
-    output_color_desc.texture_usage_flags = RB_TextureUsageBit_RenderTarget;
-    output_color_desc.debug_name          = str8("Output color");
-
-    SizeAlign depth_size_align        = rb_texture_size_align(renderer->device, &depth_desc);
-    SizeAlign output_color_size_align = rb_texture_size_align(renderer->device, &output_color_desc);
-    i64 depth_offset        = 0;
-    i64 output_color_offset = AlignPow2(depth_offset + depth_size_align.size, output_color_size_align.align);
-    i64 heap_size           = output_color_offset + output_color_size_align.size;
-    renderer->frame_render_targets.texture_heap = rb_texture_heap_create(renderer->device, heap_size);
-
-    MUTEX_SCOPE(renderer->resources.mutex)
-    {
-        renderer->frame_render_targets.depth_texture        = rb_texture_create(&depth_desc, renderer->frame_render_targets.texture_heap, depth_offset);
-        renderer->frame_render_targets.depth_view           = rb_render_view_create(renderer->frame_render_targets.depth_texture, (RB_RenderViewDesc){0});
-        renderer->frame_render_targets.output_color_texture = rb_texture_create(&output_color_desc, renderer->frame_render_targets.texture_heap, output_color_offset);
-        renderer->frame_render_targets.output_color_view    = rb_render_view_create(renderer->frame_render_targets.output_color_texture, (RB_RenderViewDesc){0});
-    }
-    renderer->frame_render_targets.depth_slot        = rn_texture_slot_alloc(renderer, renderer->frame_render_targets.depth_texture, RB_TextureDescriptorKind_Sampled);
-    renderer->frame_render_targets.output_color_slot = rn_texture_slot_alloc(renderer, renderer->frame_render_targets.output_color_texture, RB_TextureDescriptorKind_Sampled);
-
-    RB_Texture targets[] = { renderer->frame_render_targets.depth_texture, renderer->frame_render_targets.output_color_texture };
-    rb_cmd_list_texture_initialize(renderer->current_record.cmd, targets, CountOfArray(targets));
-    renderer->frame_render_targets.extent = extent;
 }
 
 internal u32
@@ -1134,12 +1061,10 @@ rn_frame_begin(RN_RenderCtx *renderer, i32x2 swapchain_extent)
     rb_swapchain_extent_set(renderer->device, swapchain_extent);
     rb_swapchain_present_mode_set(renderer->device, cast(RB_PresentModeKind) rn_g_present_mode);
 
-    RB_SwapchainFrame frame = rb_cmd_list_swapchain_frame_acquire(cmd);
-    renderer->frame_render_targets.swapchain_view = frame.view;
-    b32 swapchain_image_acquired = RB_HANDLE_VALID(frame.view);
+    renderer->swapchain_frame = rb_cmd_list_swapchain_frame_acquire(cmd);
+    b32 swapchain_image_acquired = RB_HANDLE_VALID(renderer->swapchain_frame.view);
     if(swapchain_image_acquired){
         renderer->current_record.gpu_profile_enabled = renderer->profile.has_queue_context[renderer->current_record.queue];
-        rn_frame_targets_resize(renderer, frame.extent);
     }
     }
 }
@@ -1148,7 +1073,7 @@ internal void
 rn_frame_end(RN_RenderCtx *renderer)
 {
     rn_upload_flush(renderer);
-    b32 swapchain_image_acquired = RB_HANDLE_VALID(renderer->frame_render_targets.swapchain_view);
+    b32 swapchain_image_acquired = RB_HANDLE_VALID(renderer->swapchain_frame.view);
     if(swapchain_image_acquired){
         rb_cmd_list_end(renderer->current_record.cmd);
         MUTEX_SCOPE(renderer->queue_submit_mutex)

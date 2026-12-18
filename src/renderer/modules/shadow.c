@@ -14,17 +14,7 @@ rn_shadow_init(RN_RenderCtx *renderer, RN_ShadowModule *shadow)
         .normal_offset_texels = 1.5f,
     };
 
-    RB_TextureDesc desc = {0};
-    desc.dimension_kind = RB_TextureDimensionKind_2D;
-    desc.format_kind    = rn_format_resolve(renderer, RN_FormatKind_DepthStencil);
-    desc.width          = RN_SHADOW_MAP_SIZE;
-    desc.height         = RN_SHADOW_MAP_SIZE;
-    desc.depth          = 1;
-    desc.array_layers   = 1;
-    desc.mip_levels     = 1;
-    desc.debug_name     = str8("Sun shadow map");
-    shadow->map  = rn_texture_create(renderer, &desc, NULL);
-    shadow->view = rn_render_view_create(renderer, shadow->map.handle, (RB_RenderViewDesc){0});
+    shadow->map_format = rn_format_resolve(renderer, RN_FormatKind_DepthStencil);
 
     RN_PSOGraphicsDesc pso = {
         .vs_path                = ShaderPathModule("model.vert"),
@@ -39,8 +29,6 @@ internal void
 rn_shadow_shutdown(RN_RenderCtx *renderer, RN_ShadowModule *shadow)
 {
     rn_pso_destroy(renderer, shadow->pso);
-    rn_render_view_destroy(renderer, shadow->view);
-    rn_texture_destroy(renderer, shadow->map);
 }
 
 internal f32x4x4
@@ -56,17 +44,59 @@ rn_shadow_light_clip_from_world(RN_ShadowData *data, RN_SunLight *sun)
 }
 
 internal void
-rn_shadow_draw(RN_FrameRecordCtx *record, RN_ShadowModule *shadow, RN_PassBlackboard *blackboard, f32x4x4 light_clip_from_world)
+rn_shadow_setup(RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module)
 {
-    RB_CommandList cmd = record->cmd;
-    rb_cmd_list_barrier(cmd,
-        RB_StageBit_Fragment, RB_AccessBit_None,
-        RB_StageBit_DepthStencilTests, RB_AccessBit_DepthStencilRead | RB_AccessBit_DepthStencilWrite);
+    RN_ShadowModule *shadow = module;
+    if(!rn_g_shadow_data->enabled){
+        return;
+    }
+    RB_TextureDesc desc = {0};
+    desc.dimension_kind = RB_TextureDimensionKind_2D;
+    desc.format_kind    = shadow->map_format;
+    desc.width          = RN_SHADOW_MAP_SIZE;
+    desc.height         = RN_SHADOW_MAP_SIZE;
+    desc.depth          = 1;
+    desc.array_layers   = 1;
+    desc.mip_levels     = 1;
+    desc.debug_name     = str8("Sun shadow map");
+    blackboard->shadow_map = rn_render_graph_texture_add(graph, &desc);
 
+    RN_RenderGraphPass *pass = rn_render_graph_pass_add(graph, str8("Shadow"), RN_RenderGraphPassKind_Raster, rn_shadow_record, module);
+    rn_render_graph_pass_use(pass, blackboard->shadow_map, RN_RenderGraphUseKind_DepthTarget);
+}
+
+internal void
+rn_shadow_prepare(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module)
+{
+    DOT_UNUSED(module);
+    RN_ShadowData *data = rn_g_shadow_data;
+    b32 has_shadow_map = rn_render_graph_resource_valid(blackboard->shadow_map);
+    if(!has_shadow_map){
+        return;
+    }
+    RN_ShadowMapSampling sampling = {
+        .light_clip_from_world = rn_shadow_light_clip_from_world(data, &blackboard->sun),
+        .shadow_slot           = rn_render_graph_texture_slot(graph, blackboard->shadow_map),
+        .map_size              = RN_SHADOW_MAP_SIZE,
+        .enabled               = 1u,
+        .depth_bias            = data->depth_bias,
+        .normal_offset         = data->normal_offset_texels * 2.0f * data->half_extent / cast(f32)RN_SHADOW_MAP_SIZE,
+    };
+    RB_GpuRange sampling_range = rn_frame_push(record, sampling);
+    blackboard->shadow_map_sampling = sampling_range.gpu;
+}
+
+internal void
+rn_shadow_record(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module)
+{
+    RB_CommandList   cmd    = record->cmd;
+    RN_ShadowModule *shadow = module;
+
+    f32x4x4 light_clip_from_world = rn_shadow_light_clip_from_world(rn_g_shadow_data, &blackboard->sun);
     RB_RenderingDesc desc = {
         .extent           = (i32x2){ .x = RN_SHADOW_MAP_SIZE, .y = RN_SHADOW_MAP_SIZE },
         .depth_attachment = {
-            .view        = shadow->view,
+            .view        = rn_render_graph_render_view(graph, blackboard->shadow_map),
             .load_op     = RB_LoadOpKind_Clear,
             .store_op    = RB_StoreOpKind_Store,
             .clear_value = 1.0f,
@@ -99,31 +129,17 @@ rn_shadow_draw(RN_FrameRecordCtx *record, RN_ShadowModule *shadow, RN_PassBlackb
         rb_cmd_list_draw_indexed(cmd, root_range.gpu, indices, RB_IndexKind_U32, draw->index_count, 1, 0, 0, 0);
     }
     rb_cmd_list_render_pass_end(cmd);
-
-    rb_cmd_list_barrier(cmd,
-        RB_StageBit_DepthStencilTests, RB_AccessBit_DepthStencilWrite,
-        RB_StageBit_Fragment, RB_AccessBit_ShaderRead);
 }
 
 internal void
-rn_shadow_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void *module)
+rn_shadow_register(RN_PassList *passes, RN_ShadowModule *shadow)
 {
-    RN_ShadowModule *shadow = module;
-    RN_ShadowData   *data   = rn_g_shadow_data;
-
-    f32x4x4 light_clip_from_world = rn_shadow_light_clip_from_world(data, &blackboard->sun);
-    if(data->enabled){
-        rn_shadow_draw(record, shadow, blackboard, light_clip_from_world);
-    }
-
-    RN_ShadowMapSampling sampling = {
-        .light_clip_from_world = light_clip_from_world,
-        .shadow_slot           = shadow->map.slot,
-        .map_size              = RN_SHADOW_MAP_SIZE,
-        .enabled               = data->enabled ? 1u : 0u,
-        .depth_bias            = data->depth_bias,
-        .normal_offset         = data->normal_offset_texels * 2.0f * data->half_extent / cast(f32)RN_SHADOW_MAP_SIZE,
+    RN_Pass pass = {
+        .name    = str8_lit("Shadow"),
+        .stage   = RN_PassStageKind_Shadow,
+        .setup   = rn_shadow_setup,
+        .prepare = rn_shadow_prepare,
+        .module  = shadow,
     };
-    RB_GpuRange sampling_range = rn_frame_push(record, sampling);
-    blackboard->shadow_map_sampling = sampling_range.gpu;
+    rn_pass_register(passes, &pass);
 }

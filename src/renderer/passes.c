@@ -22,13 +22,46 @@ rn_pass_register(RN_PassList *list, RN_Pass *pass)
     list->pass_count += 1;
 }
 
+// The swapchain plus the depth and output color every frame renders into
 internal void
-rn_passes_record(RN_FrameRecordCtx *record, RN_PassList *list, RN_PassBlackboard *blackboard)
+rn_frame_targets_add(RN_RenderCtx *renderer, RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard)
+{
+    RN_RenderGraphTexture swapchain = { .view = renderer->swapchain_frame.view };
+    blackboard->swapchain = rn_render_graph_texture_import(graph, str8("Swapchain"), swapchain);
+
+    RB_TextureDesc depth_desc = {0};
+    depth_desc.dimension_kind = RB_TextureDimensionKind_2D;
+    depth_desc.format_kind    = rn_format_resolve(renderer, RN_FormatKind_DepthStencil);
+    depth_desc.width          = cast(u16)blackboard->extent.x;
+    depth_desc.height         = cast(u16)blackboard->extent.y;
+    depth_desc.depth          = 1;
+    depth_desc.array_layers   = 1;
+    depth_desc.mip_levels     = 1;
+    depth_desc.debug_name     = str8("Depth");
+    blackboard->depth = rn_render_graph_texture_add(graph, &depth_desc);
+
+    RB_TextureDesc output_color_desc = depth_desc;
+    output_color_desc.format_kind = rn_format_resolve(renderer, RN_FormatKind_OutputColor);
+    output_color_desc.debug_name  = str8("Output color");
+    blackboard->output_color = rn_render_graph_texture_add(graph, &output_color_desc);
+}
+
+internal void
+rn_passes_setup(RN_RenderGraph *graph, RN_PassList *list, RN_RenderGraphBlackboard *blackboard)
 {
     for(i64 i = 0; i < list->pass_count; ++i){
         RN_Pass *pass = &list->passes[i];
-        rn_gpu_profile_begin(record, pass->name, SourceLocation(), DOT_FUNC);
-        pass->record(record, blackboard, pass->module);
-        rn_gpu_profile_end(record);
+        pass->setup(graph, blackboard, pass->module);
+    }
+}
+
+internal void
+rn_passes_prepare(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_PassList *list, RN_RenderGraphBlackboard *blackboard)
+{
+    for(i64 i = 0; i < list->pass_count; ++i){
+        RN_Pass *pass = &list->passes[i];
+        if(pass->prepare){
+            pass->prepare(record, graph, blackboard, pass->module);
+        }
     }
 }

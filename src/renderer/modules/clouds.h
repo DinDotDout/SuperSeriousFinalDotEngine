@@ -20,6 +20,8 @@ typedef struct RN_CloudsModule
 
 internal void rn_clouds_init(RN_RenderCtx *renderer, RN_CloudsModule *clouds);
 internal void rn_clouds_shutdown(RN_RenderCtx *renderer, RN_CloudsModule *clouds);
-internal void rn_clouds_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void *module);
+internal void rn_clouds_register(RN_PassList *passes, RN_CloudsModule *clouds);
+internal void rn_clouds_setup(RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module);
+internal void rn_clouds_record(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module);
 
 #endif // !RN_CLOUDS_H

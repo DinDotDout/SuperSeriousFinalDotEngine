@@ -43,6 +43,9 @@ LINKER_SECTION_DECLARE(BaseStateHook);
         .type      = rfl_type_def(T), \
     }
 
+// Runs on every load, the first included, after all states are adopted and migrated, so a hook
+// sees the new layout Hooks run in linker section order (reversed on Windows): a hook can't depend on another one
+// Declare the hook and this line in the system's header so the reload entry point is visible
 #define BASE_STATE_HOOK(hook_fn) \
     LINKER_SECTION_ITEM(BaseStateHook) DOT_CONCAT(base_g_state_hook_, hook_fn) = { .fn = hook_fn }
 

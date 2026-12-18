@@ -17,6 +17,8 @@ typedef struct RN_TonemapModule
 
 internal void rn_tonemap_init(RN_RenderCtx *renderer, RN_TonemapModule *tonemap);
 internal void rn_tonemap_shutdown(RN_RenderCtx *renderer, RN_TonemapModule *tonemap);
-internal void rn_tonemap_record(RN_FrameRecordCtx *record, RN_PassBlackboard *blackboard, void *module);
+internal void rn_tonemap_register(RN_PassList *passes, RN_TonemapModule *tonemap);
+internal void rn_tonemap_setup(RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module);
+internal void rn_tonemap_record(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module);
 
 #endif // !RN_TONEMAP_H
