@@ -107,6 +107,20 @@ enum
 
 ////////////////////////////////////////////////////////////////
 ///
+/// Symbol visibility
+
+#if DOT_OS_WINDOWS
+#   define DOT_VISIBILITY_DEFAULT __declspec(dllexport)
+#   define DOT_VISIBILITY_IMPORT  __declspec(dllimport)
+#   define DOT_VISIBILITY_HIDDEN
+#else
+#   define DOT_VISIBILITY_DEFAULT __attribute__((visibility("default")))
+#   define DOT_VISIBILITY_IMPORT
+#   define DOT_VISIBILITY_HIDDEN  __attribute__((visibility("hidden")))
+#endif
+
+////////////////////////////////////////////////////////////////
+///
 /// Compiler diagnostics
 
 #define DOT_PRAGMA(x) _Pragma(#x)
@@ -168,7 +182,5 @@ enum
 #   define ASAN_UNPOISON(addr, size)    ((void)0)
 #   define NO_ASAN
 #endif
-
-#include "base/base_config.h"
 
 #endif // !BUILD_CTX_H

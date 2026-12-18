@@ -174,10 +174,10 @@ typedef struct DOT_DebugName8
 #endif
 
 // (jd) This is mainly used to instrospect into library allocation patterns
-#if DOT_DEBUG_ALLOCATORS
+// if the lib allows replacing the allocator you can hook these and see how
+// allocs happen
 internal void *malloc_debug(u64 size, SourceLocation location);
 internal void *realloc_debug(void *ptr, u64 new_size, SourceLocation location);
 internal void  free_debug(void *ptr, SourceLocation location);
-#endif
 
 #endif // !DEBUG_H

@@ -1,6 +1,15 @@
 #ifndef APPLICATION_CONFIG_H
 #define APPLICATION_CONFIG_H
 
+#define DOT_ENGINE_VERSION DOT_MAKE_VERSION(0,0,0)
+
+/// Base (base/base_config.h)
+#define DOT_APP_MAIN                        1
+#define DOT_WORKING_DIRECTORY_PROJECT_ROOT  1
+#define DOT_CRASH_HANDLERS                  1
+#define DOT_HOT_RELOAD_MODULE_NAME          "dot_engine"
+
+/// Engine
 #define DOT_ENGINE_ASSET_PATH  "assets/"
 #define DOT_ENGINE_CACHE_PATH  "cache/"
 #define DOT_ENGINE_CONFIG_PATH "engine.cfg"
@@ -12,6 +21,5 @@
 #define ShaderPathGame(name)   str8_lit(DOT_GAME_SHADER_PATH name)
 
 #define DOT_MAKE_VERSION(major, minor, patch) ((((u32)(major)) << 22U) | (((u32)(minor)) << 12U) | ((u32)(patch)))
-enum { DOT_ENGINE_VERSION = DOT_MAKE_VERSION(0,0,0) };
 
 #endif // !APPLICATION_CONFIG_H

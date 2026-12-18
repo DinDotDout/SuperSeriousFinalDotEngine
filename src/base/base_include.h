@@ -2,10 +2,8 @@
 #define BASE_INC_H
 
 #include "base/build_ctx.h"
+#include "base/base_config.h"
 #include "base/dot.h"
-
-DOT_DIAGNOSTIC_PUSH
-DOT_DIAGNOSTIC_POP
 
 DOT_DIAGNOSTIC_PUSH
 #if DOT_COMPILER_CLANG || defined(__GNUC__)
@@ -17,7 +15,6 @@ DOT_DIAGNOSTIC_PUSH
     DOT_DIAGNOSTIC_IGNORE("-Wsign-conversion")
 #elif DOT_COMPILER_MSVC
     DOT_DIAGNOSTIC_IGNORE(5287) // operands are different enum types
-    DOT_DIAGNOSTIC_IGNORE(4456) // declaration hides previous local declaration
     DOT_DIAGNOSTIC_IGNORE(4456) // declaration hides previous local declaration
 #endif
 
@@ -63,9 +60,9 @@ DOT_DIAGNOSTIC_POP
 #include "base/reflect.c"
 #include "base/base_state.c"
 #include "base/thread_ctx.c"
-#include "base/hot_reload.c"
 #include "base/exit_point.c"
 #include "base/program_entry_point.c"
+#include "base/hot_reload.c"
 DOT_DIAGNOSTIC_POP
 
 #endif // !BASE_INC_H

@@ -1,10 +1,8 @@
 #ifndef HOT_RELOAD_H
 #define HOT_RELOAD_H
 
-#if DOT_HOT_RELOAD_MODULE && DOT_OS_WINDOWS
-#   define HOT_RELOAD_MODULE_EXPORT __declspec(dllexport)
-#elif DOT_HOT_RELOAD_MODULE
-#   define HOT_RELOAD_MODULE_EXPORT __attribute__((visibility("default")))
+#if DOT_HOT_RELOAD_MODULE
+#   define HOT_RELOAD_MODULE_EXPORT DOT_VISIBILITY_DEFAULT
 #endif
 
 #if DOT_OS_WINDOWS

@@ -4,13 +4,15 @@
 ////////////////////////////////////////////////////////////////
 /// BASE_STATE_TYPES
 
+typedef struct RFL_Type RFL_Type;
+
 typedef struct alignas(16) BaseStateDef
 {
     String8           name;
     void            **address;
     String8           type_name;
     i64               type_size;
-    struct RFL_Type  *type;
+    RFL_Type         *type;
 }BaseStateDef;
 
 typedef struct alignas(16) BaseStateHook

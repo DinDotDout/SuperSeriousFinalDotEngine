@@ -178,8 +178,6 @@ dot_debug_name_set(i64 capacity, char *ptr, String8 src)
     ptr[src.size] = 0;
 }
 
-#if DOT_DEBUG_ALLOCATORS
-
 internal void *
 malloc_debug(u64 size, SourceLocation location)
 {
@@ -202,4 +200,3 @@ free_debug(void *ptr, SourceLocation location)
     log_info_at(location, "free {}", fmt_ptr(ptr));
     free(ptr);
 }
-#endif

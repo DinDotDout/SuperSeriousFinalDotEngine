@@ -1,4 +1,26 @@
 ////////////////////////////////////////////////////////////////
+/// HOT_RELOAD_TYPES
+
+typedef b32  AppCreateFn(i32 arg_count, String8 arg_values[]);
+typedef b32  AppTickFn(void);
+typedef void AppDestroyFn(void);
+
+typedef struct AppProcedures
+{
+    AppCreateFn  *create;
+    AppTickFn    *tick;
+    AppDestroyFn *destroy;
+}AppProcedures;
+
+////////////////////////////////////////////////////////////////
+/// HOT_RELOAD_GLOBALS
+
+#if DOT_HOT_RELOAD_HOST
+global HotReloadModule hot_reload_g_app_module;
+global AppProcedures   hot_reload_g_app;
+#endif
+
+////////////////////////////////////////////////////////////////
 /// HOT_RELOAD_FUNCTIONS
 
 internal String8
@@ -63,6 +85,8 @@ hot_reload_load(HotReloadModule *module)
         if(entry){
             entry(module->api);
         }
+        // The previous copy is never closed: BaseState's published defs, function pointers and
+        // reflection data still point into it
         module->library    = library;
         module->load_count += 1;
         log_info("Loaded hot reload module {}", fmt_str8(copy_path));
@@ -104,6 +128,9 @@ hot_reload_poll(HotReloadModule *module)
     return(loaded);
 }
 
+////////////////////////////////////////////////////////////////
+/// HOT_RELOAD_MODULE_FUNCTIONS
+
 #if DOT_HOT_RELOAD_MODULE
 HOT_RELOAD_MODULE_EXPORT void
 hot_reload_module_publish(void)
@@ -116,5 +143,50 @@ hot_reload_module_attach(BaseState *base_state)
 {
     b32 res = base_state_adopt(base_state);
     return(res);
+}
+#endif
+
+////////////////////////////////////////////////////////////////
+/// HOT_RELOAD_HOST_FUNCTIONS
+
+internal AppProcedures
+app_procedures_from_module(HotReloadModule *module)
+{
+    AppProcedures res = {0};
+    res.create  = cast(AppCreateFn*)os_library_symbol(module->library, str8("app_create"));
+    res.tick    = cast(AppTickFn*)os_library_symbol(module->library, str8("app_tick"));
+    res.destroy = cast(AppDestroyFn*)os_library_symbol(module->library, str8("app_destroy"));
+    return(res);
+}
+
+#if DOT_HOT_RELOAD_HOST
+b32
+app_create(i32 arg_count, String8 arg_values[])
+{
+    b32 is_loaded = hot_reload_open(&hot_reload_g_app_module, str8(HOT_RELOAD_MODULE_FILE), str8(), NULL);
+    if(!is_loaded){
+        log_error("Could not load the app module {}", fmt_str8(hot_reload_g_app_module.path));
+        return(false);
+    }
+    hot_reload_g_app = app_procedures_from_module(&hot_reload_g_app_module);
+    b32 res = hot_reload_g_app.create(arg_count, arg_values);
+    return(res);
+}
+
+b32
+app_tick(void)
+{
+    b32 is_reloaded = hot_reload_poll(&hot_reload_g_app_module);
+    if(is_reloaded){
+        hot_reload_g_app = app_procedures_from_module(&hot_reload_g_app_module);
+    }
+    b32 res = hot_reload_g_app.tick();
+    return(res);
+}
+
+void
+app_destroy(void)
+{
+    hot_reload_g_app.destroy();
 }
 #endif

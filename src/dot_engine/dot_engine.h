@@ -1,24 +1,24 @@
 #ifndef DOT_ENGINE_H
 #define DOT_ENGINE_H
 
-#define _GNU_SOURCE
-#include "base/build_ctx.h"
-#include "base/base_types.h"
+#include "dot_engine/dot_engine_config.h"
+
+#define DOT_TESTS 1
+#include "base/base_include.h"
 
 //////////////////////////////////////////////////////
 /// THIRD PARTY
 ///
+DOT_DIAGNOSTIC_PUSH_SILENT
 #include "dot_engine/third_party.h"
+DOT_DIAGNOSTIC_POP
 
 //////////////////////////////////////////////////////
 /// DOT
 
-#include "base/base_include.h"
-
 // Engine functions the game calls. The game is built into the engine image
 #define DOT_ENGINE_API internal
 
-#include "dot_engine/dot_engine_config.h"
 #include "dot_engine/window.h"
 
 #include "dot_engine/setting.h"
@@ -61,7 +61,6 @@ BASE_STATE(DOT_Engine, g_engine);
 // create returns NULL when nothing is left to run (help, tests)
 internal DOT_Engine *dot_engine_create(i32 arg_count, String8 arg_values[]);
 internal b32         dot_engine_tick(DOT_Engine *engine);
-internal void        dot_engine_ui(DOT_Engine *engine);
 internal void        dot_engine_destroy(DOT_Engine *engine);
 
 DOT_ENGINE_API DOT_Model dot_model_load(String8 gltf_path);

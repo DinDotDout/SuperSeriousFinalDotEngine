@@ -469,11 +469,11 @@ typedef struct
 }Exe;
 
 static void
-exe_add_source(Exe *exe, const char *path, bool quiet)
+exe_add_source(Exe *exe, const char *path, bool quiet_sources)
 {
     for(size_t i = 0; i < STR_LIST_MAX; i++){
         if(!exe->sources[i].path){
-            exe->sources[i] = (Source){ .path = path, .quiet = quiet };
+            exe->sources[i] = (Source){ .path = path, .quiet = quiet_sources };
             return;
         }
     }

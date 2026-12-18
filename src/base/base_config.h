@@ -61,14 +61,10 @@
 ////////////////////////////////////////////////////////////////
 /// DEBUG
 
-// Test suites are registered and can run
-#ifndef DOT_TESTS
-#   define DOT_TESTS DOT_DEBUG
-#endif
-
-// Allocations are tracked with their source location
-#ifndef DOT_DEBUG_ALLOCATORS
-#   define DOT_DEBUG_ALLOCATORS 0
+// Test suites are registered and can run, in debug builds only
+#if DOT_ENABLED(DOT_TESTS) && !DOT_ENABLED(DOT_DEBUG)
+#undef DOT_TESTS
+#define DOT_TESTS 0
 #endif
 
 #endif // !BASE_CONFIG_H

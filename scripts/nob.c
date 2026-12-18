@@ -23,7 +23,6 @@ Nob_Log_Level nob_minimal_log_level = NOB_INFO;
 #endif
 
 static Target g_target;
-static b32    g_unity_build;
 static b32    g_no_assets;
 static b32    g_profile;
 static b32    g_build_cpp_deps;
@@ -43,7 +42,6 @@ static const FlagEntry g_flag_table[] = {
     { "-release",        "Optimized release build",                       .writes = { {&g_target.opt, OptimizationLevelKind_Release} } },
 
     { "-asan",           "Use asan",                                      .writes = { {&g_target.asan, true} } },
-    { "-unity",          "Build third party in the same TU",              .writes = { {&g_unity_build, true} } },
     { "-no_assets",      "Skip downloading assets",                       .writes = { {&g_no_assets, true} } },
     { "-analyze",        "MSVC static analysis (/analyze)",               .writes = { {&g_target.analyze, true} } },
     { "-profile",        "Link the vendored Tracy client",                .writes = { {&g_profile, true} } },
@@ -147,12 +145,9 @@ main(int argc, char **argv)
         download_all(downloads, NOB_ARRAY_LEN(downloads));
     }
 
-    if(g_target.opt == OptimizationLevelKind_Release){
-        g_unity_build = true;
-        if(g_hot_reload){
-            nob_log(NOB_WARNING, "-hot_reload is ignored in -release builds, the engine is the exe");
-            g_hot_reload = false;
-        }
+    if(g_target.opt == OptimizationLevelKind_Release && g_hot_reload){
+        nob_log(NOB_WARNING, "-hot_reload is ignored in -release builds, the engine is the exe");
+        g_hot_reload = false;
     }
     if(g_engine_module_only && !g_hot_reload){
         nob_log(NOB_ERROR, "-engine_module_only needs -hot_reload");
@@ -205,28 +200,24 @@ main(int argc, char **argv)
         },
     };
 
-    if(!g_unity_build || g_hot_reload){
-        str_list_push(&exe.defines, "DOT_SPLIT_THIRD_PARTY=1");
-    }
-    if(!g_unity_build && !g_hot_reload){
-        exe_add_source(&exe, "src/dot_engine/third_party.c", true);
-    }
-
     if(g_profile){
         exe.prebuilts[0] = &tracy;
     }
 
     const char *wayland_missing_hint = "Regenerate them with ./scripts/nob -gen_wayland (needs wayland-scanner) and commit the result";
     if(!g_hot_reload){
+        exe_add_source(&exe, "src/dot_engine/third_party.c", true);
         if(g_target.os == OsKind_Linux && !wayland_protocols_add(&exe, WAYLAND_GEN_FOLDER, g_wayland_protocols, NOB_ARRAY_LEN(g_wayland_protocols), wayland_missing_hint)) return 1;
         return(exe_build(&g_target, &exe) ? 0 : 1);
     }
 
     // Third party libraries are built into the host and exported to the module, so their state survives a reload
     Exe host = exe;
-    host.obj_dir = OBJ_FOLDER "host/"; // same source names as the module
+    host.obj_dir      = OBJ_FOLDER "host/";
+    host.prebuilts[0] = NULL;
+    memset(host.sources, 0, sizeof(host.sources));
+    exe_add_source(&host, "src/dot_engine/dot_engine_host.c", false);
     exe_add_source(&host, "src/dot_engine/third_party.c", true);
-    str_list_push(&host.defines, "DOT_HOT_RELOAD_HOST=1");
     str_list_push(&host.defines, "DOT_THIRD_PARTY_EXPORT=1");
     if(g_target.os == OsKind_Linux){
         if(!wayland_protocols_add(&host, WAYLAND_GEN_FOLDER, g_wayland_protocols, NOB_ARRAY_LEN(g_wayland_protocols), wayland_missing_hint)) return 1;
@@ -237,6 +228,7 @@ main(int argc, char **argv)
     engine.kind = ExeKind_SharedLib;
     engine.import_lib = OUTPUT_FOLDER "dot_engine.lib";
     engine.os[OsKind_Linux].libs = (StrList){{"m", "pthread", "dl"}};
+
     str_list_push(&engine.defines, "DOT_HOT_RELOAD_MODULE=1");
     str_list_push(&engine.defines, "DOT_THIRD_PARTY_IMPORT=1");
 

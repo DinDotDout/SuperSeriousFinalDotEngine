@@ -1,13 +1,3 @@
-// Base features the engine uses (base/base_config.h)
-#define DOT_APP_MAIN                        1
-#define DOT_WORKING_DIRECTORY_PROJECT_ROOT  1
-#define DOT_CRASH_HANDLERS                  1
-#define DOT_HOT_RELOAD_MODULE_NAME          "dot_engine"
-
-#include "base/build_ctx.h"
-#if !DOT_SPLIT_THIRD_PARTY
-#   include "dot_engine/third_party.c"
-#endif
 #include "dot_engine/dot_engine.h"
 
 #include "renderer/renderer_include.c"
@@ -45,7 +35,6 @@ app_destroy(void)
 DOT_BOOT_SETTING(u32,"Core",          g_core_reserve_memory_size_b, DOT_MB(512));
 DOT_BOOT_SETTING(u32,"ThreadContext", g_per_thread_reserve_temp_arena_size_b, DOT_MB(128));
 DOT_BOOT_SETTING(u32,"ThreadContext", g_per_thread_temp_arena_count, 2);
-
 DOT_BOOT_SETTING(u32,"Engine", g_engine_reserve_memory_size_b, DOT_GB(1));
 
 enum
