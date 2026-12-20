@@ -31,10 +31,16 @@ LINKER_SECTION_DECLARE(BaseStateHook);
         .type_size = sizeof(T), \
     }
 
+// Survives hot reloads with a fixed layout: changing T needs a restart. Only T's name and size are
+// checked on reload
 #define BASE_STATE(T, state_name) \
     global T *state_name; \
     BASE_STATE_REGISTER(T, state_name)
 
+// Survives hot reloads and may change layout: T's own memory (fields, structs held by value, fixed
+// arrays) is migrated to the new layout on the arena it lives on. Memory behind T's pointers stays
+// fixed for the session: a changed reflected pointee refuses the reload, an unreflected one is not
+// checked. Migration moves the state, so nothing may keep a pointer into it other than state_name
 #define BASE_STATE_REFLECTED(T, state_name) \
     global T *state_name; \
     LINKER_SECTION_ITEM(BaseStateDef) DOT_CONCAT(base_g_state_def_, state_name) = { \

@@ -40,6 +40,9 @@ struct Arena
     ArenaFlags flags;
 
     String8 name;
+
+    // Slot in BaseState's tracked arena list, DOT_TRACK_ARENAS only
+    i64 tracked_index;
 };
 
 StaticAssert(ARENA_HEADER_SIZE_B <= OS_REGULAR_PAGE_SIZE, "Arena header doesn't fit min allocation granularity");

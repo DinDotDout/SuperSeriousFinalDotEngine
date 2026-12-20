@@ -25,6 +25,7 @@ _arena_create(ArenaInitParams *params)
         .commit_size        = commit_size,
         .flags              = params->large_pages ? ArenaFlags_LargePages : 0,
         .name               = params->name,
+        .tracked_index      = -1,
     };
     arena_reset(arena);
     if(DOT_ENABLED(DOT_TRACK_ARENAS)){

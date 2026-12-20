@@ -556,3 +556,44 @@ mutex_unlock(Mutex mutex)
     OS_MutexEntry *entry = cast(OS_MutexEntry*)mutex.handle;
     ReleaseSRWLockExclusive(&entry->lock);
 }
+
+////////////////////////////////////////////////////////////////
+//
+// RWMutex
+//
+internal RWMutex
+rw_mutex_alloc(void)
+{
+    Mutex   mutex  = mutex_alloc();
+    RWMutex result = { .handle = mutex.handle };
+    return(result);
+}
+
+internal void
+rw_mutex_release(RWMutex mutex)
+{
+    Mutex exclusive_mutex = { .handle = mutex.handle };
+    mutex_release(exclusive_mutex);
+}
+
+internal void
+rw_mutex_lock(RWMutex mutex, RW_Mode mode)
+{
+    OS_MutexEntry *entry = cast(OS_MutexEntry*)mutex.handle;
+    if(mode == RW_Mode_Write){
+        AcquireSRWLockExclusive(&entry->lock);
+    }else{
+        AcquireSRWLockShared(&entry->lock);
+    }
+}
+
+internal void
+rw_mutex_unlock(RWMutex mutex, RW_Mode mode)
+{
+    OS_MutexEntry *entry = cast(OS_MutexEntry*)mutex.handle;
+    if(mode == RW_Mode_Write){
+        ReleaseSRWLockExclusive(&entry->lock);
+    }else{
+        ReleaseSRWLockShared(&entry->lock);
+    }
+}

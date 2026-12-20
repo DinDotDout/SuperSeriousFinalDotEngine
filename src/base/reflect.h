@@ -113,6 +113,34 @@ typedef struct RFL_Registry
 
 BASE_STATE(RFL_Registry, rfl_g_registry);
 
+// Shared by every rfl_layout_diff of one pass, so each pointee type is compared once
+typedef struct RFL_LayoutDiffCtx
+{
+    Arena *arena;
+    HashMap(u64, b8) visited_pointee_types;
+}RFL_LayoutDiffCtx;
+
+typedef struct RFL_LayoutDiffPointee RFL_LayoutDiffPointee;
+struct RFL_LayoutDiffPointee
+{
+    RFL_LayoutDiffPointee *next;
+    String8                path;
+    String8                type_name;
+};
+
+typedef struct RFL_LayoutDiff
+{
+    // The root's own memory (fields, structs held by value, fixed arrays) differs
+    b8                     is_changed;
+
+    // Reflected types behind a pointer that differ, or that have no reflection to compare
+    RFL_LayoutDiffPointee *first_changed_pointee;
+    RFL_LayoutDiffPointee *last_changed_pointee;
+
+    RFL_LayoutDiffPointee *first_unchecked_pointee;
+    RFL_LayoutDiffPointee *last_unchecked_pointee;
+}RFL_LayoutDiff;
+
 LINKER_SECTION_DECLARE(RFL_Type);
 LINKER_SECTION_DECLARE(RFL_ConstDef);
 LINKER_SECTION_DECLARE(RFL_TagDef);
@@ -205,6 +233,10 @@ internal RFL_Tag  *rfl_tag_find(RFL_Tag *tags, u32 tag_count, String8 name);
 // else copies when its kind and size are unchanged. Fields src doesn't have, or that can't
 // convert, keep what dst holds. False when src can't convert to dst at all
 internal b32       rfl_any_migrate(RFL_Any dst, RFL_Any src);
+// Compares two versions of a type the way rfl_any_migrate pairs them. Memory behind a pointer is
+// compared in full, every type reachable from it included. root_name starts the reported paths
+internal RFL_LayoutDiffCtx rfl_layout_diff_begin(Arena *arena);
+internal RFL_LayoutDiff    rfl_layout_diff(RFL_LayoutDiffCtx *ctx, RFL_Type *old_type, RFL_Type *new_type, String8 root_name);
 internal String8   rfl__string8_from_enum(RFL_Type *type, i64 value);
 internal String8   rfl_string8_from_any(Arena *arena, RFL_Any value);
 internal b32       rfl_any_set_from_string8(RFL_Any value, String8 text);
@@ -217,5 +249,8 @@ internal void      rfl_int_write(void *data, u32 size, i64 value);
 internal void      rfl_init(Arena *arena);
 // Registers this image's types into the existing registry, run again in every hot reloaded image
 internal void      rfl_types_register(void);
+// Undoes rfl_types_register: registering builds new maps and leaves the saved ones untouched
+internal RFL_Registry rfl_registry_save(void);
+internal void         rfl_registry_restore(RFL_Registry saved);
 
 #endif // !REFLECT_H

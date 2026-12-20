@@ -923,6 +923,19 @@ rfl_types_register(void)
     rfl_parse_tag_args(arena);
 }
 
+internal RFL_Registry
+rfl_registry_save(void)
+{
+    RFL_Registry res = *rfl_g_registry;
+    return(res);
+}
+
+internal void
+rfl_registry_restore(RFL_Registry saved)
+{
+    *rfl_g_registry = saved;
+}
+
 // A view of one field (one array element) inside a reflected value.
 internal RFL_Any
 rfl_any_field(RFL_Any value, RFL_Field *field, u32 element_index)
@@ -1048,6 +1061,105 @@ rfl_any_migrate(RFL_Any dst, RFL_Any src)
         rfl_number_convert(dst, src);
     }
     b32 res = are_both_structs || is_same_value || are_both_numbers;
+    return(res);
+}
+
+internal RFL_LayoutDiffCtx
+rfl_layout_diff_begin(Arena *arena)
+{
+    RFL_LayoutDiffCtx res = {0};
+    res.arena = arena;
+    hm_init(arena, &res.visited_pointee_types, rfl_bucket_count(CountOfLinkerSectionItems(RFL_Type)), hm_hasheq_u64);
+    return(res);
+}
+
+// Adds type to the visited set, true when it was already in it
+internal b32
+rfl_layout_diff_visit(RFL_LayoutDiffCtx *ctx, RFL_Type *type)
+{
+    u64 type_key   = cast(u64)cast(uptr)type;
+    b8 *is_visited = hm_get_or_create(ctx->arena, &ctx->visited_pointee_types, type_key);
+    b32 was_visited = *is_visited;
+    *is_visited    = true;
+    return(was_visited);
+}
+
+internal RFL_LayoutDiffPointee *
+rfl_layout_diff_pointee_make(Arena *arena, String8 path, String8 type_name)
+{
+    RFL_LayoutDiffPointee *res = push_struct(arena, RFL_LayoutDiffPointee);
+    res->path      = path;
+    res->type_name = type_name;
+    return(res);
+}
+
+internal void
+rfl_layout_diff_push_unchecked(RFL_LayoutDiffCtx *ctx, RFL_LayoutDiff *diff, String8 path, String8 type_name)
+{
+    RFL_LayoutDiffPointee *pointee = rfl_layout_diff_pointee_make(ctx->arena, path, type_name);
+    SLL_QUEUE_PUSH(diff->first_unchecked_pointee, diff->last_unchecked_pointee, pointee);
+}
+
+internal void
+rfl_layout_diff_pointee(RFL_LayoutDiffCtx *ctx, RFL_LayoutDiff *diff, RFL_Type *old_type, RFL_Type *new_type, String8 path)
+{
+    b32 is_visited = rfl_layout_diff_visit(ctx, new_type);
+    if(!is_visited){
+        b32 is_same = rfl_type_same_definition(old_type, new_type);
+        if(!is_same){
+            RFL_LayoutDiffPointee *pointee = rfl_layout_diff_pointee_make(ctx->arena, path, new_type->name);
+            SLL_QUEUE_PUSH(diff->first_changed_pointee, diff->last_changed_pointee, pointee);
+        }else if(new_type->kind == RFL_TypeKind_Struct){
+            Assert(old_type->field_count == new_type->field_count, "Reflect {}: same definition with a different field count", fmt_str8(new_type->name));
+            for(u32 field_index = 0; field_index < new_type->field_count; ++field_index){
+                RFL_Field *old_field  = &old_type->fields[field_index];
+                RFL_Field *new_field  = &new_type->fields[field_index];
+                String8    field_path = str8_fmt(ctx->arena, "{}.{}", fmt_str8(path), fmt_str8(new_field->name));
+                b32 is_reflected = old_field->type && new_field->type;
+                if(is_reflected){
+                    rfl_layout_diff_pointee(ctx, diff, old_field->type, new_field->type, field_path);
+                }else{
+                    rfl_layout_diff_push_unchecked(ctx, diff, field_path, new_field->type_name);
+                }
+            }
+        }
+    }
+}
+
+internal void
+rfl_layout_diff_value(RFL_LayoutDiffCtx *ctx, RFL_LayoutDiff *diff, RFL_Type *old_type, RFL_Type *new_type, String8 path)
+{
+    b32 is_same = rfl_type_same_definition(old_type, new_type);
+    diff->is_changed = diff->is_changed || !is_same;
+    b32 are_both_structs = old_type->kind == RFL_TypeKind_Struct && new_type->kind == RFL_TypeKind_Struct;
+    if(are_both_structs){
+        for(u32 field_index = 0; field_index < new_type->field_count; ++field_index){
+            RFL_Field *new_field = &new_type->fields[field_index];
+            RFL_Field *old_field = rfl_field_find(old_type, new_field->name);
+            b32 is_same_indirection = old_field && old_field->pointer_depth == new_field->pointer_depth;
+            if(is_same_indirection){
+                String8 field_path = str8_fmt(ctx->arena, "{}.{}", fmt_str8(path), fmt_str8(new_field->name));
+                if(new_field->pointer_depth > 0){
+                    b32 is_same_pointee = str8_equal(old_field->type_name, new_field->type_name);
+                    b32 is_reflected    = old_field->type && new_field->type;
+                    if(is_same_pointee && is_reflected){
+                        rfl_layout_diff_pointee(ctx, diff, old_field->type, new_field->type, field_path);
+                    }else if(is_same_pointee){
+                        rfl_layout_diff_push_unchecked(ctx, diff, field_path, new_field->type_name);
+                    }
+                }else{
+                    rfl_layout_diff_value(ctx, diff, old_field->type, new_field->type, field_path);
+                }
+            }
+        }
+    }
+}
+
+internal RFL_LayoutDiff
+rfl_layout_diff(RFL_LayoutDiffCtx *ctx, RFL_Type *old_type, RFL_Type *new_type, String8 root_name)
+{
+    RFL_LayoutDiff res = {0};
+    rfl_layout_diff_value(ctx, &res, old_type->canonical, new_type->canonical, root_name);
     return(res);
 }
 

@@ -17,11 +17,20 @@ struct OS_MutexEntry
     OS_MutexEntry  *next;
 };
 
+typedef struct OS_RWMutexEntry OS_RWMutexEntry;
+struct OS_RWMutexEntry
+{
+    pthread_rwlock_t rw_lock;
+    OS_RWMutexEntry *next;
+};
+
+// Lock protects arena, free_mutexes and free_rw_mutexes
 typedef struct OS_Ctx
 {
-    Arena          *arena;
-    pthread_mutex_t lock;
-    OS_MutexEntry  *free_mutexes;
+    Arena           *arena;
+    pthread_mutex_t  lock;
+    OS_MutexEntry   *free_mutexes;
+    OS_RWMutexEntry *free_rw_mutexes;
 }OS_Ctx;
 
 BASE_STATE_REGISTER(OS_Ctx, g_os);
@@ -458,4 +467,57 @@ mutex_unlock(Mutex mutex)
 {
     OS_MutexEntry *entry = cast(OS_MutexEntry*)mutex.handle;
     pthread_mutex_unlock(&entry->mutex);
+}
+
+////////////////////////////////////////////////////////////////
+//
+// RWMutex
+//
+internal RWMutex
+rw_mutex_alloc(void)
+{
+    pthread_mutex_lock(&g_os->lock);
+    OS_RWMutexEntry *entry = g_os->free_rw_mutexes;
+    if(entry){
+        g_os->free_rw_mutexes = entry->next;
+    }else{
+        entry = push_struct(g_os->arena, OS_RWMutexEntry);
+    }
+    pthread_mutex_unlock(&g_os->lock);
+
+    MemoryZeroStruct(entry);
+    pthread_rwlock_init(&entry->rw_lock, NULL);
+    RWMutex result = { .handle = cast(u64)entry };
+    return(result);
+}
+
+internal void
+rw_mutex_release(RWMutex mutex)
+{
+    OS_RWMutexEntry *entry = cast(OS_RWMutexEntry*)mutex.handle;
+    pthread_rwlock_destroy(&entry->rw_lock);
+
+    pthread_mutex_lock(&g_os->lock);
+    entry->next = g_os->free_rw_mutexes;
+    g_os->free_rw_mutexes = entry;
+    pthread_mutex_unlock(&g_os->lock);
+}
+
+internal void
+rw_mutex_lock(RWMutex mutex, RW_Mode mode)
+{
+    OS_RWMutexEntry *entry = cast(OS_RWMutexEntry*)mutex.handle;
+    if(mode == RW_Mode_Write){
+        pthread_rwlock_wrlock(&entry->rw_lock);
+    }else{
+        pthread_rwlock_rdlock(&entry->rw_lock);
+    }
+}
+
+internal void
+rw_mutex_unlock(RWMutex mutex, RW_Mode mode)
+{
+    DOT_UNUSED(mode);
+    OS_RWMutexEntry *entry = cast(OS_RWMutexEntry*)mutex.handle;
+    pthread_rwlock_unlock(&entry->rw_lock);
 }
