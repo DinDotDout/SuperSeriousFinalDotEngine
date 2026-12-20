@@ -129,7 +129,7 @@ rn_create(OS_NativeWindow native_window)
 
     renderer->resources.texture_heap = rb_texture_heap_arena_create(renderer->device, renderer->permanent_arena, rn_g_texture_heap_size_b, rn_g_texture_heap_block_max);
     renderer->resources.data_heap    = rb_gpu_tlsf_heap_create(renderer->device, renderer->permanent_arena, rn_g_data_heap_size_b, rn_g_data_heap_block_max);
-    for EACH_INDEX(i, renderer->frame_slot_count){
+    for EachIndex(i, renderer->frame_slot_count){
         renderer->frame_slots[i].frame_heap = rb_gpu_arena_create(renderer->device, RB_MemoryKind_CpuToGpu, rn_g_frame_heap_size_b);
         renderer->frame_slots[i].frame_command_allocator = rb_cmd_allocator_create(renderer->device, RB_QueueKind_General);
         renderer->frame_slots[i].timestamp_values = push_array(renderer->permanent_arena, u64, rn_g_timestamp_query_max);
@@ -174,7 +174,7 @@ rn_create(OS_NativeWindow native_window)
     null_texture_desc.dimension_kind = RB_TextureDimensionKind_2D;
     null_texture_desc.debug_name     = str8("Null texture");
     u8 null_texture_data[4];
-    for EACH_INDEX(i, CountOfArray(null_texture_data)){
+    for EachIndex(i, CountOfArray(null_texture_data)){
         f32 channel = DOT_CLAMP01(rn_g_null_texture_color.e[i]);
         null_texture_data[i] = cast(u8)(channel * 255.0f + 0.5f);
     }
@@ -195,7 +195,7 @@ rn_destroy(RN_RenderCtx *renderer)
     rb_delete_queue_destroy(&renderer->resources.delete_queue);
     rn_live_resources_destroy(renderer);
 
-    for EACH_INDEX(i, renderer->frame_slot_count){
+    for EachIndex(i, renderer->frame_slot_count){
         rb_gpu_arena_destroy(&renderer->frame_slots[i].frame_heap);
         rb_cmd_allocator_destroy(renderer->frame_slots[i].frame_command_allocator);
     }
@@ -214,7 +214,7 @@ rn_destroy(RN_RenderCtx *renderer)
     rb_timeline_destroy(renderer->frame_timeline);
     rb_device_destroy(renderer->device);
 
-    for EACH_INDEX(i, renderer->frame_slot_count){
+    for EachIndex(i, renderer->frame_slot_count){
         arena_destroy(renderer->frame_slots[i].temp_arena);
     }
     arena_destroy(renderer->transient_arena);
@@ -226,7 +226,7 @@ rn_texture_destroy(RN_RenderCtx *renderer, RN_Texture texture)
 {
     b32 is_null_texture = texture.handle.h == renderer->null_texture.handle.h;
     if(is_null_texture){ return; } // failed loads fall back to it
-    MUTEX_SCOPE(renderer->resources.mutex)
+    MutexScope(renderer->resources.mutex)
     {
         rn_live_handles_remove(&renderer->resources.live_textures, texture.handle.h);
         rb_delete_queue_defer_texture(&renderer->resources.delete_queue, texture.handle);
@@ -243,7 +243,7 @@ rn_pso_destroy(RN_RenderCtx *renderer, RN_PSO handle)
     }
     RN_PSOSlot *slot = DOT_CONTAINER_OF(cast(RB_PSO*)handle.h, RN_PSOSlot, pso);
     if(RB_HANDLE_VALID(slot->pso)){
-        MUTEX_SCOPE(renderer->resources.mutex)
+        MutexScope(renderer->resources.mutex)
         {
             rb_delete_queue_defer_pso(&renderer->resources.delete_queue, slot->pso);
         }
@@ -256,7 +256,7 @@ rn_pso_destroy(RN_RenderCtx *renderer, RN_PSO handle)
 void
 rn_render_view_destroy(RN_RenderCtx *renderer, RB_RenderView handle)
 {
-    MUTEX_SCOPE(renderer->resources.mutex)
+    MutexScope(renderer->resources.mutex)
     {
         rn_live_handles_remove(&renderer->resources.live_render_views, handle.h);
         rb_delete_queue_defer_render_view(&renderer->resources.delete_queue, handle);
@@ -267,7 +267,7 @@ RB_RenderView
 rn_render_view_create(RN_RenderCtx *renderer, RB_Texture texture, RB_RenderViewDesc desc)
 {
     RB_RenderView view = {0};
-    MUTEX_SCOPE(renderer->resources.mutex)
+    MutexScope(renderer->resources.mutex)
     {
         view = rb_render_view_create(texture, desc);
         if(RB_HANDLE_VALID(view)){
@@ -424,7 +424,7 @@ rn_gpu_profile_init(RN_RenderCtx *renderer, RB_DeviceInfo *device_info)
                 rb_cmd_list_write_timestamp(cmd, &timestamp, RB_StageBit_AllCommands);
                 rb_cmd_list_end(cmd);
                 RB_TimelinePoint completion = { timeline, 1 };
-                MUTEX_SCOPE(renderer->queue_submit_mutex)
+                MutexScope(renderer->queue_submit_mutex)
                 {
                     rb_submit(renderer->device, &(RB_SubmitDesc){ .command_buffers = &cmd, .command_buffer_count = 1, .queue = queue, .completion = completion });
                 }
@@ -469,7 +469,7 @@ RB_GpuTlsfAllocation
 rn_data_heap_alloc(RN_RenderCtx *renderer, i64 size)
 {
     RB_GpuTlsfAllocation allocation = {0};
-    MUTEX_SCOPE(renderer->resources.mutex)
+    MutexScope(renderer->resources.mutex)
     {
         allocation = rb_gpu_tlsf_heap_alloc(&renderer->resources.data_heap, size);
     }
@@ -480,7 +480,7 @@ rn_data_heap_alloc(RN_RenderCtx *renderer, i64 size)
 void
 rn_data_heap_free(RN_RenderCtx *renderer, RB_GpuTlsfAllocation allocation)
 {
-    MUTEX_SCOPE(renderer->resources.mutex)
+    MutexScope(renderer->resources.mutex)
     {
         rb_delete_queue_defer_tlsf_free(&renderer->resources.delete_queue, &renderer->resources.data_heap.tlsf, allocation.tlsf_allocation);
     }
@@ -504,7 +504,7 @@ rn_standalone_submit(RN_RenderCtx *renderer, RB_CommandList cmd)
 {
     RB_TimelinePoint completion = {0};
 
-    MUTEX_SCOPE(renderer->queue_submit_mutex)
+    MutexScope(renderer->queue_submit_mutex)
     {
         renderer->standalone_submit_count += 1;
         completion = (RB_TimelinePoint){ renderer->standalone_submit_timeline, renderer->standalone_submit_count };
@@ -593,7 +593,7 @@ rn_upload_memory_reserve(RN_RenderCtx *renderer, RB_GpuAddress dst, i64 size)
 {
     void *cpu = NULL;
 
-    MUTEX_SCOPE(renderer->uploads.pending_upload_mutex)
+    MutexScope(renderer->uploads.pending_upload_mutex)
     {
         b32 memory_copies_full = renderer->uploads.memory_copy_count == rn_g_upload_copy_max;
         if(memory_copies_full){
@@ -615,7 +615,7 @@ rn_upload_texture_reserve(RN_RenderCtx *renderer, RB_Texture texture, RN_UploadT
         total_size += AlignPow2(regions[i].size, cast(i64)RB_GPU_ARENA_ALIGN);
     }
 
-    MUTEX_SCOPE(renderer->uploads.pending_upload_mutex)
+    MutexScope(renderer->uploads.pending_upload_mutex)
     {
         b32 texture_copies_would_overflow = renderer->uploads.texture_copy_count + region_count > rn_g_upload_copy_max;
         if(texture_copies_would_overflow){
@@ -654,7 +654,7 @@ RB_TimelinePoint
 rn_upload_flush(RN_RenderCtx *renderer)
 {
     RB_TimelinePoint completion = {0};
-    MUTEX_SCOPE(renderer->uploads.pending_upload_mutex)
+    MutexScope(renderer->uploads.pending_upload_mutex)
     {
         completion = rn_upload_submit(renderer);
     }
@@ -716,7 +716,7 @@ rn_texture_slot_alloc(RN_RenderCtx *renderer, RB_Texture texture, RB_TextureDesc
 {
     RN_TextureSlot slot = 0;
     RN_TextureDescriptorSlots *texture_descriptor_slots = &renderer->resources.texture_descriptor_slots;
-    MUTEX_SCOPE(renderer->resources.mutex)
+    MutexScope(renderer->resources.mutex)
     {
 
         if(texture_descriptor_slots->free_slot_count){
@@ -737,7 +737,7 @@ void
 rn_texture_slot_free(RN_RenderCtx *renderer, RN_TextureSlot slot)
 {
     Assert(slot != RN_NULL_TEXTURE_SLOT, "The null texture slot is never freed");
-    MUTEX_SCOPE(renderer->resources.mutex)
+    MutexScope(renderer->resources.mutex)
     {
         RN_TextureDescriptorSlots *texture_descriptor_slots = &renderer->resources.texture_descriptor_slots;
         Assert(texture_descriptor_slots->retired_slot_count < rn_g_texture_descriptor_max, "Texture slot retire ring is full");
@@ -772,7 +772,7 @@ rn_texture_handle_create(RN_RenderCtx *renderer, RB_TextureDesc *desc, void *dat
     RB_Texture handle = {0};
 
     b32 success = false;
-    MUTEX_SCOPE(renderer->resources.mutex)
+    MutexScope(renderer->resources.mutex)
     {
         allocation = rb_texture_heap_arena_place(&renderer->resources.texture_heap, size_align);
         handle     = rb_texture_create(desc, renderer->resources.texture_heap.heap, allocation.offset);
@@ -788,7 +788,7 @@ rn_texture_handle_create(RN_RenderCtx *renderer, RB_TextureDesc *desc, void *dat
     }
     *heap_allocation = allocation;
 
-    MUTEX_SCOPE(renderer->uploads.pending_upload_mutex)
+    MutexScope(renderer->uploads.pending_upload_mutex)
     {
         b32 uninitialized_textures_full = renderer->uploads.uninitialized_texture_count == rn_g_upload_init_max;
         if(uninitialized_textures_full){
@@ -842,7 +842,7 @@ rn_pso_graphics_resolve(RN_RenderCtx *renderer, RN_PSOGraphicsDesc *pso)
     RB_PSOGraphicsDesc pso_desc = {0};
     pso_desc.topology     = pso->topology;
     pso_desc.raster_state = pso->raster_state;
-    for EACH_INDEX(i, RB_IMAGE_OUTPUTS_MAX){
+    for EachIndex(i, RB_IMAGE_OUTPUTS_MAX){
         pso_desc.color_targets[i].format = rn_format_resolve(renderer, pso->color_targets[i].format);
         pso_desc.color_targets[i].blend  = pso->color_targets[i].blend;
     }
@@ -992,7 +992,7 @@ rn_shader_reload_poll(RN_RenderCtx *renderer)
             log_warning("Keeping pipeline {}, its shaders failed to rebuild", fmt_str8(name));
         }else{
             if(RB_HANDLE_VALID(slot->pso)){
-                MUTEX_SCOPE(renderer->resources.mutex)
+                MutexScope(renderer->resources.mutex)
                 {
                     rb_delete_queue_defer_pso(&renderer->resources.delete_queue, slot->pso);
                 }
@@ -1034,7 +1034,7 @@ rn_frame_begin(RN_RenderCtx *renderer, i32x2 swapchain_extent)
 {
     DOT_PROFILE_BLOCK("Frame begin"){
     u64 last_completed_frame = rb_timeline_completed_value(renderer->frame_timeline);
-    MUTEX_SCOPE(renderer->resources.mutex)
+    MutexScope(renderer->resources.mutex)
     {
         rb_delete_queue_tick(&renderer->resources.delete_queue, renderer->submitted_frame_count + 1);
         rn_texture_slots_reclaim(renderer, last_completed_frame);
@@ -1076,7 +1076,7 @@ rn_frame_end(RN_RenderCtx *renderer)
     b32 swapchain_image_acquired = RB_HANDLE_VALID(renderer->swapchain_frame.view);
     if(swapchain_image_acquired){
         rb_cmd_list_end(renderer->current_record.cmd);
-        MUTEX_SCOPE(renderer->queue_submit_mutex)
+        MutexScope(renderer->queue_submit_mutex)
         {
             RB_TimelinePoint completion = { renderer->frame_timeline, renderer->submitted_frame_count + 1 };
             rb_submit_and_present(renderer->device,

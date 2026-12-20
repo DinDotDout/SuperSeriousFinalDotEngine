@@ -1,6 +1,7 @@
 .git
 .project.gf
 .cache
+compile_commands.json
 tags
 tags.sh
 build

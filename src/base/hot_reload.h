@@ -17,14 +17,14 @@
 /// HOT_RELOAD_TYPES
 
 // Writes the module's BASE_STATE pointers into the registry
-typedef void HotReloadPublishFn(void);
+typedef void HotReloadPublishProc(void);
 
 // Points the module's copy of base at the host's BaseState and adopts every BASE_STATE, false
 // when the load is refused
-typedef b32 HotReloadAttachFn(BaseState *base_state);
+typedef b32 HotReloadAttachProc(BaseState *base_state);
 
 // The module's optional entry point, it fills the host's api struct with the module's functions
-typedef void HotReloadEntryFn(void *api);
+typedef void HotReloadEntryProc(void *api);
 
 // A shared library that is reopened whenever the file on disk changes. Every load copies it to
 // a fresh name so the build can overwrite the original, and old copies stay loaded so pointers

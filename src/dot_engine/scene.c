@@ -74,7 +74,7 @@ dot_scene_mesh_draws(Arena *arena, DOT_Scene *scene, i64 *out_count)
     for(i64 i = 0; i < scene->entity_count; ++i){
         DOT_SceneEntity *entity = &scene->entities[i];
         DOT_Model       *model  = entity->model;
-        for EACH_INDEX(k, model->submesh_count){
+        for EachIndex(k, model->submesh_count){
             DOT_Submesh *submesh = &model->submeshes[k];
             draws[draw_index++] = (RN_MeshDraw){
                 .world_from_model = f32x4x4_mul(entity->world_from_model, submesh->transform),

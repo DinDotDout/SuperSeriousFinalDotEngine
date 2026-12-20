@@ -52,15 +52,15 @@ hot_reload_load(HotReloadModule *module)
         stem.size = module->path.size - extension.size - 1;
     }
     u8         copy_path_memory[OS_PATH_MAX];
-    FMT_Buffer copy_path_buffer = fmt_buffer_from_memory(copy_path_memory, sizeof(copy_path_memory));
-    fmt_to_buffer(&copy_path_buffer, "{}_{}.{}", fmt_str8(stem), fmt_uint(module->load_count), fmt_str8(extension));
+    FMT_Buffer copy_path_buffer = fmt_buffer(copy_path_memory, sizeof(copy_path_memory));
+    fmt_buffer_fmt(&copy_path_buffer, "{}_{}.{}", fmt_str8(stem), fmt_uint(module->load_count), fmt_str8(extension));
     String8 copy_path = hot_reload_path_from_fmt_buffer(&copy_path_buffer);
 
     b32 copied = copy_path.size && os_file_copy(module->path, copy_path);
 
     base_state_publish();
     if(module->library){
-        HotReloadPublishFn *publish = cast(HotReloadPublishFn*)os_library_symbol(module->library, str8("hot_reload_module_publish"));
+        HotReloadPublishProc *publish = cast(HotReloadPublishProc*)os_library_symbol(module->library, str8("hot_reload_module_publish"));
         publish();
     }
 
@@ -69,15 +69,15 @@ hot_reload_load(HotReloadModule *module)
         library = os_library_open(copy_path);
     }
 
-    HotReloadAttachFn *attach = NULL;
+    HotReloadAttachProc *attach = NULL;
     if(library){
-        attach = cast(HotReloadAttachFn*)os_library_symbol(library, str8("hot_reload_module_attach"));
+        attach = cast(HotReloadAttachProc*)os_library_symbol(library, str8("hot_reload_module_attach"));
     }
 
     b32 is_attached = attach && attach(g_base);
-    HotReloadEntryFn *entry = NULL;
+    HotReloadEntryProc *entry = NULL;
     if(is_attached && module->entry_point_fn.size){
-        entry = cast(HotReloadEntryFn*)os_library_symbol(library, module->entry_point_fn);
+        entry = cast(HotReloadEntryProc*)os_library_symbol(library, module->entry_point_fn);
     }
     b32 is_entry_found = !module->entry_point_fn.size || entry;
 
@@ -106,8 +106,8 @@ hot_reload_open(HotReloadModule *module, String8 file_name, String8 entry_point_
     String8 exe_path   = os_executable_path(exe_path_memory, sizeof(exe_path_memory));
     String8 exe_folder = str8_chop_last_slash(exe_path);
 
-    FMT_Buffer path_buffer = fmt_buffer_from_memory(module->path_memory, sizeof(module->path_memory));
-    fmt_to_buffer(&path_buffer, "{}/{}", fmt_str8(exe_folder), fmt_str8(file_name));
+    FMT_Buffer path_buffer = fmt_buffer(module->path_memory, sizeof(module->path_memory));
+    fmt_buffer_fmt(&path_buffer, "{}/{}", fmt_str8(exe_folder), fmt_str8(file_name));
     module->path           = hot_reload_path_from_fmt_buffer(&path_buffer);
     module->entry_point_fn = entry_point_fn;
     module->api            = api;

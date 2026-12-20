@@ -64,7 +64,7 @@ log_line_format(FMT_Buffer *buffer, LOG_SeverityKind severity, SourceLocation lo
     i64 full_capacity = buffer->capacity;
     buffer->capacity  = DOT_MAX(full_capacity - LOG_LINE_END_RESERVE, 0);
 
-    fmt_to_buffer(buffer, "{}:{}: ", fmt_str8(location.file), fmt_uint(location.line));
+    fmt_buffer_fmt(buffer, "{}:{}: ", fmt_str8(location.file), fmt_uint(location.line));
     b32 term_has_color = g_log->stderr_has_color;
     if(term_has_color){
         fmt_buffer_write_string8(buffer, log_severity_colors[severity]);
@@ -75,7 +75,7 @@ log_line_format(FMT_Buffer *buffer, LOG_SeverityKind severity, SourceLocation lo
     }
     fmt_buffer_write_string8(buffer, separator);
     if(condition.size > 0){
-        fmt_to_buffer(buffer, "({}) ", fmt_str8(condition));
+        fmt_buffer_fmt(buffer, "({}) ", fmt_str8(condition));
     }
     fmt_buffer_format(buffer, fmt, args);
 
@@ -100,7 +100,7 @@ log_write_args(LOG_SeverityKind severity, SourceLocation location, String8 condi
     thread_ctx->log_nesting_depth += 1;
 
     u8 stack_memory[FMT_STACK_BUFFER_SIZE];
-    FMT_Buffer buffer = fmt_buffer_from_memory(stack_memory, sizeof(stack_memory));
+    FMT_Buffer buffer = fmt_buffer(stack_memory, sizeof(stack_memory));
     log_line_format(&buffer, severity, location, condition, fmt, args);
 
     Scratch scratch     = {0};
@@ -111,7 +111,7 @@ log_write_args(LOG_SeverityKind severity, SourceLocation location, String8 condi
     if(use_scratch){
         scratch = scratch_begin(0,0);
         u8 *scratch_memory = push_array_no_zero(scratch.arena, u8, buffer.needed_size);
-        buffer = fmt_buffer_from_memory(scratch_memory, buffer.needed_size);
+        buffer = fmt_buffer(scratch_memory, buffer.needed_size);
         log_line_format(&buffer, severity, location, condition, fmt, args);
     }
 
@@ -143,12 +143,12 @@ log__stacktrace_item(OS_StacktraceItem *item)
 
     String8    inlined_str = item->inlined ? str8(" (inlined)") : str8();
     u8         memory[LOG_STACKTRACE_LINE_SIZE];
-    FMT_Buffer buffer = fmt_buffer_from_memory(memory, sizeof(memory));
+    FMT_Buffer buffer = fmt_buffer(memory, sizeof(memory));
 
     if(item->file.size == 0){
         item->file = str8("No Location");
     }
-    fmt_to_buffer(&buffer, "{>3}. [0x{0>16x}] {}, {} {}:{}{}\n",
+    fmt_buffer_fmt(&buffer, "{>3}. [0x{0>16x}] {}, {} {}:{}{}\n",
         fmt_uint(item->index),
         fmt_uint(item->address),
         fmt_str8(item->binary_name),

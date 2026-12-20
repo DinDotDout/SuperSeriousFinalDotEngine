@@ -98,7 +98,7 @@ main(int argc, char *argv[])
     Assert(argc < PROGRAM_ENTRY_MAX_FLAGS);
     String8 flags[PROGRAM_ENTRY_MAX_FLAGS];
 
-    for EACH_INDEX(i, cast(u64)argc){
+    for EachIndex(i, cast(u64)argc){
         flags[i] = str8_from_cstring(argv[i]);
     }
 

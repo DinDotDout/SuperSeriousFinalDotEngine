@@ -83,7 +83,7 @@ dot_settings_register_all(Arena *arena)
     g_settings->arena = arena;
     hm_init(arena, &g_settings->setting_scopes, SETTINGS_SCOPE_BUCKETS_MAX, hm_hasheq_string8);
     hm_init(arena, &g_settings->settings, SETTINGS_BUCKETS_MAX, dot_setting_key_hasheq);
-    for EACH_LINKER_SECTION_ITEM(DOT_Setting, setting_it){
+    for EachLinkerSectionItem(DOT_Setting, setting_it){
         DOT_SettingKey key = { .scope_name = setting_it->scope_name, .setting_name = setting_it->setting_name };
         DOT_Setting **slot = hm_get_or_create(arena, &g_settings->settings, key);
         AssertAt(setting_it->location, !*slot,
@@ -109,15 +109,15 @@ dot_settings_reload(void)
     }
     DOT_Settings previous_settings = *g_settings;
     dot_settings_register_all(previous_settings.arena);
-    for EACH_LINKER_SECTION_ITEM(DOT_Setting, setting_it){ // (jd) Linker section of current DLL contains the new settings
+    for EachLinkerSectionItem(DOT_Setting, setting_it){ // (jd) Linker section of current DLL contains the new settings
         DOT_SettingKey key = { .scope_name = setting_it->scope_name, .setting_name = setting_it->setting_name };
         DOT_Setting **previous_slot = hm_get(&previous_settings.settings, key);
         if(!previous_slot){
             continue;
         }
         DOT_Setting *previous_setting = *previous_slot;
-        RFL_Any value          = rfl_any_from_type(setting_it->type_def, setting_it->data);
-        RFL_Any previous_value = rfl_any_from_type(previous_setting->type_def, previous_setting->data);
+        RFL_Any value          = rfl_any_make(setting_it->type_def, setting_it->data);
+        RFL_Any previous_value = rfl_any_make(previous_setting->type_def, previous_setting->data);
         b32 is_migrated = rfl_any_migrate(value, previous_value);
         if(!is_migrated){
             log_warning("Setting [{}] {} changed type from {} to {}, using its default",
@@ -137,9 +137,9 @@ dot_setting_find(String8 scope_name, String8 setting_name)
 internal void
 dot_settings_print_all(Arena *arena)
 {
-    for EACH_LINKER_SECTION_ITEM(DOT_Setting, setting_it){
+    for EachLinkerSectionItem(DOT_Setting, setting_it){
         TempArena temp = temp_arena_start(arena);
-        String8 value = rfl_string8_from_any(temp.arena, rfl_any_from_type(setting_it->type_def, setting_it->data));
+        String8 value = rfl_string8_from_any(temp.arena, rfl_any_make(setting_it->type_def, setting_it->data));
         log_info("Setting [{}] {} = {}", fmt_str8(setting_it->scope_name), fmt_str8(setting_it->setting_name), fmt_str8(value));
         temp_arena_restore(temp);
     }
@@ -190,7 +190,7 @@ dot_settings_config_apply_line(String8 path, u32 line_number, String8 line, Stri
     DOT_Setting *setting = dot_setting_find(*scope, name);
     if(!setting){
         log_warning("{}:{}: unknown setting [{}] {}", fmt_str8(path), fmt_uint(line_number), fmt_str8(*scope), fmt_str8(name));
-    }else if(!rfl_any_set_from_string8(rfl_any_from_type(setting->type_def, setting->data), value)){
+    }else if(!rfl_any_set_from_string8(rfl_any_make(setting->type_def, setting->data), value)){
         log_warning("{}:{}: invalid value '{}' for [{}] {}", fmt_str8(path), fmt_uint(line_number), fmt_str8(value), fmt_str8(*scope), fmt_str8(name));
     }
 }

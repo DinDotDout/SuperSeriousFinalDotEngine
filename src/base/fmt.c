@@ -17,7 +17,7 @@ enum
 /// BUFFER
 
 internal FMT_Buffer
-fmt_buffer_from_memory(void *memory, i64 capacity)
+fmt_buffer(u8 *memory, i64 capacity)
 {
     FMT_Buffer result = { .data = cast(u8*)memory, .capacity = capacity };
     return(result);
@@ -361,7 +361,7 @@ fmt_render_arg(FMT_Buffer *buffer, FMT_Arg arg, FMT_Spec spec)
     case FMT_ArgKind_Ptr:{
         char text[18] = "0x";
         u64 value = cast(u64)cast(uptr)arg.ptr;
-        for EACH_INDEX(nibble, 16){
+        for EachIndex(nibble, 16){
             text[17 - nibble] = "0123456789abcdef"[(value >> (nibble * 4)) & 0xF];
         }
         fmt_buffer_write(buffer, text, sizeof(text));
@@ -620,18 +620,19 @@ fmt_measure_args(char *fmt, FMT_Args args)
 internal String8
 str8_fmt_args(Arena *arena, char *fmt, FMT_Args args)
 {
-    u8 stack_memory[FMT_STACK_BUFFER_SIZE];
-    FMT_Buffer buffer = fmt_buffer_from_memory(stack_memory, sizeof(stack_memory));
+    String8 result = {0};
+
+    u8 temp_stack[FMT_STACK_BUFFER_SIZE];
+    FMT_Buffer buffer = fmt_buffer(temp_stack, sizeof(temp_stack));
     fmt_buffer_format(&buffer, fmt, args);
 
-    String8 result = {0};
     result.size = buffer.needed_size;
     result.str  = push_array_no_zero(arena, u8, result.size + 1);
     if(fmt_buffer_truncated(buffer)){
-        FMT_Buffer full_buffer = fmt_buffer_from_memory(result.str, result.size);
+        FMT_Buffer full_buffer = fmt_buffer(result.str, result.size);
         fmt_buffer_format(&full_buffer, fmt, args);
     }else{
-        MemoryCopyNoAlias(result.str, stack_memory, result.size);
+        MemoryCopyNoAlias(result.str, temp_stack, result.size);
     }
     result.str[result.size] = 0;
     return(result);
@@ -665,7 +666,7 @@ internal b32
 fmt_test_equal(char *expected, char *fmt, FMT_Args args)
 {
     u8 memory[256];
-    FMT_Buffer buffer = fmt_buffer_from_memory(memory, sizeof(memory));
+    FMT_Buffer buffer = fmt_buffer(memory, sizeof(memory));
     fmt_buffer_format(&buffer, fmt, args);
     String8 result          = str8_from_fmt_buffer(buffer);
     String8 expected_string = str8_from_cstring(expected);
@@ -718,14 +719,14 @@ DOT_TEST_SUITE(fmt_tests)
     FMT_TEST_CHECK(test, "(1, 2, 3)", "{}", fmt_f32x3((f32x3){ .x = 1.0f, .y = 2.0f, .z = 3.0f }));
 
     u8 small_memory[16];
-    FMT_Buffer small_buffer = fmt_buffer_from_memory(small_memory, sizeof(small_memory));
-    fmt_to_buffer(&small_buffer, "{} + {} = {}", fmt_int(123456), fmt_int(654321), fmt_int(777777));
+    FMT_Buffer small_buffer = fmt_buffer(small_memory, sizeof(small_memory));
+    fmt_buffer_fmt(&small_buffer, "{} + {} = {}", fmt_int(123456), fmt_int(654321), fmt_int(777777));
     String8 small_string = str8_from_fmt_buffer(small_buffer);
     DOT_TEST_CHECK(test, "Truncated buffer", fmt_buffer_truncated(small_buffer) && small_buffer.needed_size == 24 && str8_equal(small_string, str8("123456 + 654321 ")));
 
     u8 pad_memory[4];
-    FMT_Buffer pad_buffer = fmt_buffer_from_memory(pad_memory, sizeof(pad_memory));
-    fmt_to_buffer(&pad_buffer, "{>8}", fmt_cstr("abc"));
+    FMT_Buffer pad_buffer = fmt_buffer(pad_memory, sizeof(pad_memory));
+    fmt_buffer_fmt(&pad_buffer, "{>8}", fmt_cstr("abc"));
     String8 pad_string = str8_from_fmt_buffer(pad_buffer);
     DOT_TEST_CHECK(test, "Truncated left padding", pad_buffer.needed_size == 8 && str8_equal(pad_string, str8("    ")));
 

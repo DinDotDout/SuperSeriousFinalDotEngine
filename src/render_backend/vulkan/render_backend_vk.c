@@ -1193,7 +1193,7 @@ rb_vk_image_create_info_from_texture_desc(RB_VK_BackendCtx *backend, RB_TextureD
     u32 view_format_count = 0;
     create_info->view_formats[view_format_count++] = info->format;
     if(desc->is_format_mutable){
-        for EACH_NON_ZERO_ENUM_VAL(RB_FormatKind, view_format){
+        for EachNonZeroEnumVal(RB_FormatKind, view_format){
             b32 is_other_compatible_format = view_format != desc->format_kind && rb_texture_format_view_compatible(desc->format_kind, view_format);
             if(!is_other_compatible_format){
                 continue;

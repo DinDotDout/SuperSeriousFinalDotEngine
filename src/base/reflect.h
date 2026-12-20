@@ -197,7 +197,7 @@ ReflectTag(range, RFL_TagRange);
 // For tools built on top of reflection (UIs, settings, serialization).
 
 internal RFL_Type *rfl_type_lookup(String8 name);
-internal RFL_Any   rfl_any_from_type(RFL_Type *type, void *data);
+internal RFL_Any   rfl_any_make(RFL_Type *type, void *data);
 internal RFL_Any   rfl_any_field(RFL_Any v, RFL_Field *field, u32 index);
 internal RFL_Tag  *rfl_tag_find(RFL_Tag *tags, u32 tag_count, String8 name);
 // Copies src into dst when dst's type is another version of src's. Struct fields match by name

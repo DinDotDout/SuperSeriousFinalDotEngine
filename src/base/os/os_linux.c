@@ -131,8 +131,8 @@ internal b32
 os_symbolizer_request_write(OS_Symbolizer *symbolizer, String8 binary_path, u64 binary_offset)
 {
     u8         memory[OS_PATH_MAX + 64];
-    FMT_Buffer request = fmt_buffer_from_memory(memory, sizeof(memory));
-    fmt_to_buffer(&request, "\"{}\" 0x{x}\n", fmt_str8(binary_path), fmt_uint(binary_offset));
+    FMT_Buffer request = fmt_buffer(memory, sizeof(memory));
+    fmt_buffer_fmt(&request, "\"{}\" 0x{x}\n", fmt_str8(binary_path), fmt_uint(binary_offset));
     if(fmt_buffer_truncated(request)){
         return(false);
     }

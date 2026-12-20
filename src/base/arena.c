@@ -1,5 +1,5 @@
 internal Arena*
-arena__create(ArenaInitParams *params)
+_arena_create(ArenaInitParams *params)
 {
     AssertAt(params->location, params->reserve_size > ARENA_HEADER_SIZE_B, "Arena metadata cannot fit in reserved space");
     log_info_at(params->location, "Arena \"{}\": requested {}", fmt_str8(params->name), fmt_mem_size(params->reserve_size));
@@ -34,7 +34,7 @@ arena__create(ArenaInitParams *params)
 }
 
 internal void
-arena__pop_to(Arena *arena, u64 pos, SourceLocation location)
+_arena_pop_to(Arena *arena, u64 pos, SourceLocation location)
 {
     DOT_UNUSED(location);
     u64 new_used = DOT_CLAMP_BOT(ARENA_HEADER_SIZE_B, pos);
@@ -43,9 +43,9 @@ arena__pop_to(Arena *arena, u64 pos, SourceLocation location)
 }
 
 internal void
-arena__reset(Arena *arena, SourceLocation location)
+_arena_reset(Arena *arena, SourceLocation location)
 {
-    arena__pop_to(arena, 0, location);
+    _arena_pop_to(arena, 0, location);
 }
 
 internal void *
@@ -57,7 +57,7 @@ arena_realloc(Arena *arena, void *ptr, u64 old_size, u64 new_size)
 }
 
 internal void
-arena__destroy(Arena *arena, SourceLocation location)
+_arena_destroy(Arena *arena, SourceLocation location)
 {
     if(arena){
         if(DOT_ENABLED(DOT_TRACK_ARENAS)){
@@ -74,7 +74,7 @@ arena__destroy(Arena *arena, SourceLocation location)
 }
 
 internal void *
-arena__push(Arena *arena, u64 alloc_size, u64 alignment, b32 should_zero, SourceLocation location)
+_arena_push(Arena *arena, u64 alloc_size, u64 alignment, b32 should_zero, SourceLocation location)
 {
     // NOTE: zero size is valid so we can construct objects / arrays without
     // spreading a bunch of if statements on user code if make a 0 size array
@@ -129,9 +129,9 @@ arena__push(Arena *arena, u64 alloc_size, u64 alignment, b32 should_zero, Source
 }
 
 internal void *
-arena__push_copy(Arena *arena, const void *data, u64 size, u64 alignment, SourceLocation location)
+_arena_push_copy(Arena *arena, const void *data, u64 size, u64 alignment, SourceLocation location)
 {
-    void *result = arena__push(arena, size, alignment, false, location);
+    void *result = _arena_push(arena, size, alignment, false, location);
     MemoryCopyNoAlias(result, data, size);
     return result;
 }

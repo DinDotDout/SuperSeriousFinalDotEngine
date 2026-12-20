@@ -59,5 +59,5 @@ internal void   mutex_release(Mutex mutex);
 internal void   mutex_lock(Mutex mutex);
 internal void   mutex_unlock(Mutex mutex);
 
-#define MUTEX_SCOPE(mutex) DEFER_LOOP(mutex_lock(mutex), mutex_unlock(mutex))
+#define MutexScope(mutex) DeferLoop(mutex_lock(mutex), mutex_unlock(mutex))
 #endif // !THREAD_CTX_H

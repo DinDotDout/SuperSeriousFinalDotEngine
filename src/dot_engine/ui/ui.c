@@ -91,7 +91,7 @@ internal void
 dot_ui_views_init(DOT_UICtx *ctx, Arena *arena)
 {
     hm_init(arena, &ctx->views, DOT_UI_VIEW_BUCKETS_MAX, hm_hasheq_string8);
-    for EACH_LINKER_SECTION_ITEM(DOT_UIView, view){
+    for EachLinkerSectionItem(DOT_UIView, view){
         DOT_UIView **view_slot = hm_get_or_create(arena, &ctx->views, view->type->name);
         b32 same_view = *view_slot && source_location_equal((*view_slot)->location, view->location);
         if(same_view){
@@ -701,7 +701,7 @@ dot_ui_settings(DOT_UI *ui)
         char *scope_label = dot_ui_label_from_string8(s.arena, scope->scope_name);
         if(nk_tree_push_id(nk, NK_TREE_NODE, scope_label, NK_MINIMIZED, scope_id++)){
             for(DOT_Setting *setting = scope->first_setting; setting; setting = setting->next){
-                RFL_Any value = rfl_any_from_type(setting->type_def, setting->data);
+                RFL_Any value = rfl_any_make(setting->type_def, setting->data);
                 char *name = dot_ui_label_from_string8(s.arena, setting->setting_name);
                 if(setting->boot_only){
                     nk_layout_row_dynamic(nk, DOT_UI_ROW_HEIGHT, 2);

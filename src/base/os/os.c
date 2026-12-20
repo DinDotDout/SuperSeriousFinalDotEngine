@@ -137,7 +137,7 @@ os_stacktrace_walk(u32 skip_frame_count, OS_StacktraceItemFn *item_fn)
             os_stacktrace_frame_push_entry(&frame, str8(), str8(), 0);
         }
         String8 binary_name = str8_skip_last_slash(frame.binary_path);
-        for EACH_INDEX(entry_index, frame.entry_count){
+        for EachIndex(entry_index, frame.entry_count){
             OS_StacktraceEntry *entry = &frame.entries[entry_index];
             item_index += 1;
             OS_StacktraceItem item = {

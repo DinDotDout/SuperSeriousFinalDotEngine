@@ -129,7 +129,7 @@ base_state_published_def_find(String8 name)
 internal void
 base_state_publish(void)
 {
-    for EACH_LINKER_SECTION_ITEM(BaseStateDef, def){
+    for EachLinkerSectionItem(BaseStateDef, def){
         b32 is_replaced = false;
         for(i64 i = 0; i < g_base->published_def_count && !is_replaced; ++i){
             if(str8_equal(g_base->published_defs[i]->name, def->name)){
@@ -146,7 +146,7 @@ base_state_publish(void)
 }
 
 internal b32
-base_state_same_layout(BaseStateDef *old_def, BaseStateDef *new_def)
+base_state_equals(BaseStateDef *old_def, BaseStateDef *new_def)
 {
     b32 res = str8_equal(old_def->type_name, new_def->type_name) && old_def->type_size == new_def->type_size;
     b32 is_reflected_in_both = res && old_def->type && new_def->type;
@@ -159,7 +159,7 @@ base_state_same_layout(BaseStateDef *old_def, BaseStateDef *new_def)
 internal b32
 base_state_is_layout_changed(BaseStateDef *old_def, BaseStateDef *new_def)
 {
-    b32 res = old_def && *old_def->address && !base_state_same_layout(old_def, new_def);
+    b32 res = old_def && *old_def->address && !base_state_equals(old_def, new_def);
     return(res);
 }
 
@@ -180,8 +180,8 @@ base_state_migrate(BaseStateDef *old_def, BaseStateDef *new_def)
     Arena    *arena = base_arena_from_address(*old_def->address);
     RFL_Type *type  = new_def->type->canonical;
     void     *value = arena_push(arena, type->size, type->align, true);
-    RFL_Any   dst   = rfl_any_from_type(type, value);
-    RFL_Any   src   = rfl_any_from_type(old_def->type, *old_def->address);
+    RFL_Any   dst   = rfl_any_make(type, value);
+    RFL_Any   src   = rfl_any_make(old_def->type, *old_def->address);
     rfl_any_migrate(dst, src);
     *new_def->address = value;
     log_info("{} migrated to the new {} layout ({} -> {} bytes) on arena {}",
@@ -192,13 +192,13 @@ internal b32
 base_state_adopt(BaseState *state)
 {
     g_base = state;
-    for EACH_LINKER_SECTION_ITEM(BaseStateDef, def){
+    for EachLinkerSectionItem(BaseStateDef, def){
         BaseStateDef *old_def = base_state_published_def_find(def->name);
         *def->address = old_def ? *old_def->address : NULL;
     }
 
     b32 res = true;
-    for EACH_LINKER_SECTION_ITEM(BaseStateDef, def){
+    for EachLinkerSectionItem(BaseStateDef, def){
         BaseStateDef *old_def    = base_state_published_def_find(def->name);
         b32           is_refused = base_state_is_layout_changed(old_def, def) && !base_state_can_migrate(old_def, def);
         if(is_refused){
@@ -212,14 +212,14 @@ base_state_adopt(BaseState *state)
         if(rfl_g_registry){
             rfl_types_register();
         }
-        for EACH_LINKER_SECTION_ITEM(BaseStateDef, def){
+        for EachLinkerSectionItem(BaseStateDef, def){
             BaseStateDef *old_def = base_state_published_def_find(def->name);
             if(base_state_is_layout_changed(old_def, def)){
                 base_state_migrate(old_def, def);
             }
         }
-        for EACH_LINKER_SECTION_ITEM(BaseStateHook, hook){
-            hook->fn();
+        for EachLinkerSectionItem(BaseStateHook, hook){
+            hook->proc();
         }
     }
     return(res);

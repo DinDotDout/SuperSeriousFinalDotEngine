@@ -214,21 +214,21 @@ struct FMT_Args
     .items = (FMT_Arg[]){ {0}, __VA_ARGS__ } + 1, \
     .count = CountOfArgs(FMT_Arg, {0}, __VA_ARGS__) - 1 })
 
-#define fmt_to_buffer(buffer, fmt, ...)  fmt_buffer_format((buffer), (fmt), FMT_ARGS(__VA_ARGS__))
-#define fmt_measure(fmt, ...)            fmt_measure_args((fmt), FMT_ARGS(__VA_ARGS__))
-#define str8_fmt(arena, fmt, ...)     str8_fmt_args((arena), (fmt), FMT_ARGS(__VA_ARGS__))
+#define fmt_buffer_fmt(buffer, fmt, ...)  fmt_buffer_format((buffer), (fmt), FMT_ARGS(__VA_ARGS__))
+#define fmt_measure(fmt, ...)             fmt_measure_args((fmt), FMT_ARGS(__VA_ARGS__))
+#define str8_fmt(arena, fmt, ...)         str8_fmt_args((arena), (fmt), FMT_ARGS(__VA_ARGS__))
 
 ////////////////////////////////////////////////////////////////
 /// BUFFER
 
-internal FMT_Buffer    fmt_buffer_from_memory(void *memory, i64 capacity);
-internal void          fmt_buffer_write(FMT_Buffer *buffer, const void *src, i64 size);
-internal void          fmt_buffer_fill(FMT_Buffer *buffer, u8 c, i64 count);
-internal void          fmt_buffer_write_char(FMT_Buffer *buffer, u8 c);
-internal void          fmt_buffer_write_cstr(FMT_Buffer *buffer, char *cstr);
-internal void          fmt_buffer_write_string8(FMT_Buffer *buffer, String8 string);
-internal b32           fmt_buffer_truncated(FMT_Buffer buffer);
-internal String8       str8_from_fmt_buffer(FMT_Buffer buffer);
+internal FMT_Buffer fmt_buffer(u8 *memory, i64 capacity);
+internal void       fmt_buffer_write(FMT_Buffer *buffer, const void *src, i64 size);
+internal void       fmt_buffer_fill(FMT_Buffer *buffer, u8 c, i64 count);
+internal void       fmt_buffer_write_char(FMT_Buffer *buffer, u8 c);
+internal void       fmt_buffer_write_cstr(FMT_Buffer *buffer, char *cstr);
+internal void       fmt_buffer_write_string8(FMT_Buffer *buffer, String8 string);
+internal b32        fmt_buffer_truncated(FMT_Buffer buffer);
+internal String8    str8_from_fmt_buffer(FMT_Buffer buffer);
 
 ////////////////////////////////////////////////////////////////
 /// FORMAT

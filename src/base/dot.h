@@ -295,23 +295,23 @@
 //
 // Useful it from raddebugger
 
-#define EACH_INDEX(it, count)               (u64 it = 0; it < (count); ++it)
-#define EACH_ELEMENT(it, array)             (u64 it = 0; it < CountOfArray(array); ++it)
-#define EACH_ENUM_VAL(type, it)             (type it = (type)0; it < type##_Count; it = (type)(it + 1))
-#define EACH_NON_ZERO_ENUM_VAL(type, it)    (type it = (type)1; it < type##_Count; it = (type)(it + 1))
-#define EACH_IN_RANGE(it, range)            (u64 it = (range).min; it < (range).max; it += 1)
-#define EACH_NODE(T, it, first)             (T *it = first; it != 0; it = it->next)
+#define EachIndex(it, count)            (u64 it = 0; it < (count); ++it)
+#define EachElement(it, array)          (u64 it = 0; it < CountOfArray(array); ++it)
+#define EachEnumVal(type, it)           (type it = (type)0; it < type##_Count; it = (type)(it + 1))
+#define EachNonZeroEnumVal(type, it)    (type it = (type)1; it < type##_Count; it = (type)(it + 1))
+#define EachInRange(it, range)          (u64 it = (range).min; it < (range).max; it += 1)
+#define EachNode(T, it, first)          (T *it = first; it != 0; it = it->next)
 
 ////////////////////////////////////////////////////////////////
 //
 // Defer for profile blocks, lock/unlock...
 // This accepts expressions that will run before and after a scope block once
 
-#define DEFER_LOOP(before, after) \
+#define DeferLoop(before, after) \
     for(int DOT_CONCAT(_once_defer_, __LINE__) = 0; DOT_CONCAT(_once_defer_, __LINE__) == 0;) \
         for(before; DOT_CONCAT(_once_defer_, __LINE__)++ == 0; after)
 
-#define DEFER_LOOP_COND(before, cond, after) \
+#define DeferLoopCond(before, cond, after) \
     for(int DOT_CONCAT(_once_cond_defer_, __LINE__) = 0; DOT_CONCAT(_once_cond_defer_, __LINE__) == 0;) \
         for(before; DOT_CONCAT(_once_cond_defer_, __LINE__)++ == 0 && (cond); after)
 
@@ -517,7 +517,7 @@ internal void *dot__section_padding_check(void *begin, void *end, u64 item_size,
 #   define LINKER_SECTION_BEGIN_CHECKED(T)  LINKER_SECTION_BEGIN(T)
 #endif
 
-#define EACH_LINKER_SECTION_ITEM(T, it)  (T *it = LINKER_SECTION_BEGIN_CHECKED(T); it < LINKER_SECTION_END(T); ++it)
-#define LINKER_SECTION_COUNT(T)        cast(u64)(LINKER_SECTION_END(T) - LINKER_SECTION_BEGIN(T))
+#define EachLinkerSectionItem(T, it)  (T *it = LINKER_SECTION_BEGIN_CHECKED(T); it < LINKER_SECTION_END(T); ++it)
+#define CountOfLinkerSectionItems(T)  cast(u64)(LINKER_SECTION_END(T) - LINKER_SECTION_BEGIN(T))
 
 #endif // !DOT_H

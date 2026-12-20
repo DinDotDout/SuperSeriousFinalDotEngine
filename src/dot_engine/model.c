@@ -260,7 +260,7 @@ dot_model_from_tables(DOT_ModelStore *store, DOT_ModelFileTables *tables)
     for(u32 i = 0; i < header->material_count; ++i){
         RN_MaterialData *material = &materials[i];
         *material = tables->materials[i].material;
-        for EACH_INDEX(k, RN_PBRTextureKind_Count){
+        for EachIndex(k, RN_PBRTextureKind_Count){
             u32 file_texture_slot = material->texture_slots[k];
             u32 file_sampler_slot = material->sampler_slots[k];
             material->texture_slots[k] = file_texture_slot != DOT_MODEL_FILE_NONE ? texture_slots[file_texture_slot - 1] : RN_NULL_TEXTURE_SLOT;
@@ -295,7 +295,7 @@ dot_model_from_tables(DOT_ModelStore *store, DOT_ModelFileTables *tables)
 internal void
 dot_model_store_release(DOT_ModelStore *store, DOT_Model *model)
 {
-    for EACH_INDEX(i, model->texture_count){
+    for EachIndex(i, model->texture_count){
         Hash128 hash = model->texture_hashes[i];
         DOT_StoredTexture *stored = hm_get(&store->textures, hash);
         Assert(stored && stored->ref_count > 0, "Model releases texture {} it doesn't hold", fmt_uint(i));
@@ -305,7 +305,7 @@ dot_model_store_release(DOT_ModelStore *store, DOT_Model *model)
             hm_remove(&store->textures, hash);
         }
     }
-    for EACH_INDEX(i, model->mesh_count){
+    for EachIndex(i, model->mesh_count){
         Hash128 hash = model->mesh_hashes[i];
         DOT_StoredMesh *stored = hm_get(&store->meshes, hash);
         Assert(stored && stored->ref_count > 0, "Model releases mesh {} it doesn't hold", fmt_uint(i));

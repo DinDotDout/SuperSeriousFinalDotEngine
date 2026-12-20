@@ -339,7 +339,7 @@ internal void
 dot_texture_encode_psos_end(RN_RenderCtx *renderer, DOT_TextureEncodePSOs *psos)
 {
     RN_PSO handles[] = { psos->bc7_try_mode_456, psos->bc7_try_mode_137, psos->bc7_try_mode_02, psos->bc7_encode_block, psos->bc5_encode, psos->mip_downsample };
-    for EACH_INDEX(i, CountOfArray(handles)){
+    for EachIndex(i, CountOfArray(handles)){
         if(RB_HANDLE_VALID(handles[i])){
             rn_pso_destroy(renderer, handles[i]);
         }
@@ -702,7 +702,7 @@ dot_bake_batch_swap_wait(DOT_ModelBakeCtx *ctx)
 internal void
 dot_bake_batch_wait_all(DOT_ModelBakeCtx *ctx)
 {
-    for EACH_INDEX(i, DOT_BAKE_BATCH_COUNT){
+    for EachIndex(i, DOT_BAKE_BATCH_COUNT){
         dot_bake_batch_swap_wait(ctx);
     }
 }
@@ -918,7 +918,7 @@ dot_model_importer_init(DOT_ModelImporter *importer, RN_RenderCtx *renderer)
 {
     RB_Device device = renderer->device;
     importer->renderer = renderer;
-    for EACH_INDEX(i, DOT_BAKE_BATCH_COUNT){
+    for EachIndex(i, DOT_BAKE_BATCH_COUNT){
         importer->batch_command_allocator[i] = rb_cmd_allocator_create(device, RB_QueueKind_General);
         importer->batch_staging[i]  = rb_gpu_arena_create(device, RB_MemoryKind_Staging,  dot_g_bake_staging_size_b);
         importer->batch_scratch[i]  = rb_gpu_arena_create(device, RB_MemoryKind_GpuOnly,  dot_g_bake_scratch_size_b);
@@ -932,7 +932,7 @@ dot_model_importer_init(DOT_ModelImporter *importer, RN_RenderCtx *renderer)
 internal void
 dot_model_importer_end(DOT_ModelImporter *importer)
 {
-    for EACH_INDEX(i, DOT_BAKE_BATCH_COUNT){
+    for EachIndex(i, DOT_BAKE_BATCH_COUNT){
         rb_cmd_allocator_destroy(importer->batch_command_allocator[i]);
         rb_gpu_arena_destroy(&importer->batch_staging[i]);
         rb_gpu_arena_destroy(&importer->batch_scratch[i]);
@@ -1002,7 +1002,7 @@ dot_model_import(DOT_ModelImporter *importer, DOT_ModelStore *store, String8 glt
     ctx.file_ok      = os_file_is_open(ctx.file);
     ctx.file_cursor  = cursor;
     ctx.written_data = dot_model_file_written_data_create(s.arena, cast(u64)header.texture_count + header.mesh_count);
-    for EACH_INDEX(i, DOT_BAKE_BATCH_COUNT){
+    for EachIndex(i, DOT_BAKE_BATCH_COUNT){
         ctx.batches[i].pool     = importer->batch_command_allocator[i];
         ctx.batches[i].staging  = &importer->batch_staging[i];
         ctx.batches[i].scratch  = &importer->batch_scratch[i];
@@ -1022,7 +1022,7 @@ dot_model_import(DOT_ModelImporter *importer, DOT_ModelStore *store, String8 glt
             { &material->pbr_metallic_roughness.metallic_roughness_texture, DOT_ModelBakeTextureUseBit_Data   },
             { &material->occlusion_texture,                                 DOT_ModelBakeTextureUseBit_Data   },
         };
-        for EACH_INDEX(v, CountOfArray(views)){
+        for EachIndex(v, CountOfArray(views)){
             if(views[v].view->texture && views[v].view->texture->image){
                 texture_use[cgltf_image_index(gltf_data, views[v].view->texture->image)] |= views[v].use;
             }

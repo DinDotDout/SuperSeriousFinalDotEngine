@@ -48,9 +48,9 @@ test_suite_status_name(DOT_TestResults results)
 internal inline b8
 dot_test_suites_print()
 {
-    log_report("Total suites: {}\n", fmt_uint(LINKER_SECTION_COUNT(DOT_Test)));
+    log_report("Total suites: {}\n", fmt_uint(CountOfLinkerSectionItems(DOT_Test)));
     b8 succeeded = true;
-    for EACH_LINKER_SECTION_ITEM(DOT_Test, test){
+    for EachLinkerSectionItem(DOT_Test, test){
         log_report(" Suite name: {} at {}:{}\n", fmt_cstr(test->name), fmt_str8(test->location.file), fmt_uint(test->location.line));
     }
     return succeeded;
@@ -92,14 +92,14 @@ test_run_summary_report(DOT_TestRun *run)
     String8 dim   = test_color(test_color_dim);
     String8 reset = test_color(test_color_reset);
 
-    u64 suite_count        = LINKER_SECTION_COUNT(DOT_Test);
+    u64 suite_count        = CountOfLinkerSectionItems(DOT_Test);
     u64 suite_passed_count = 0;
     u64 check_count        = 0;
     u64 check_passed_count = 0;
 
     log_report("{}Test summary{}\n", fmt_str8(bold), fmt_str8(reset));
     u64 suite_index = 0;
-    for EACH_LINKER_SECTION_ITEM(DOT_Test, test){
+    for EachLinkerSectionItem(DOT_Test, test){
         DOT_TestResults results      = run->suite_results[suite_index];
         String8         status_color = test_suite_status_color(results);
         String8         status_name  = test_suite_status_name(results);
@@ -140,7 +140,7 @@ test_run_summary_report(DOT_TestRun *run)
 internal inline b8
 dot_test_suites_run()
 {
-    u64 suite_count = LINKER_SECTION_COUNT(DOT_Test);
+    u64 suite_count = CountOfLinkerSectionItems(DOT_Test);
 
     DOT_TestRun run      = {0};
     run.arena            = arena_create(.name = str8("Test Run Arena"));
@@ -154,7 +154,7 @@ dot_test_suites_run()
 
     b8  succeeded   = true;
     u64 suite_index = 0;
-    for EACH_LINKER_SECTION_ITEM(DOT_Test, test){
+    for EachLinkerSectionItem(DOT_Test, test){
         run.current_test = test;
         log_report("{}{}{}\n", fmt_str8(bold), fmt_cstr(test->name), fmt_str8(reset));
 

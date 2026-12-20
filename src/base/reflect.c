@@ -760,8 +760,8 @@ rfl_resolve_alias(RFL_Type *type)
 internal void
 rfl_register_tag_defs(Arena *arena)
 {
-    hm_init(arena, &rfl_g_registry->tag_defs, rfl_bucket_count(LINKER_SECTION_COUNT(RFL_TagDef)), hm_hasheq_string8);
-    for EACH_LINKER_SECTION_ITEM(RFL_TagDef, def){
+    hm_init(arena, &rfl_g_registry->tag_defs, rfl_bucket_count(CountOfLinkerSectionItems(RFL_TagDef)), hm_hasheq_string8);
+    for EachLinkerSectionItem(RFL_TagDef, def){
         RFL_TagDef **def_slot     = hm_get_or_create(arena, &rfl_g_registry->tag_defs, def->name);
         RFL_TagDef  *existing_def = *def_slot;
         if(existing_def && existing_def->args_type->canonical == def->args_type->canonical){
@@ -779,7 +779,7 @@ internal void
 rfl_parse_tag_args(Arena *arena)
 {
     u64 data_size = 0;
-    for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
+    for EachLinkerSectionItem(RFL_Type, type){
         if(type->canonical != type){
             continue;
         }
@@ -796,7 +796,7 @@ rfl_parse_tag_args(Arena *arena)
     }
 
     u8 *next_data = arena_push(arena, data_size, 16, true);
-    for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
+    for EachLinkerSectionItem(RFL_Type, type){
         if(type->canonical != type){
             continue;
         }
@@ -807,7 +807,7 @@ rfl_parse_tag_args(Arena *arena)
             }
             tag->data  = next_data;
             next_data += AlignPow2(cast(u64)tag->def->args_type->canonical->size, 16);
-            if(tag->args.size && !rfl_any_set_from_string8(rfl_any_from_type(tag->def->args_type, tag->data), tag->args)){
+            if(tag->args.size && !rfl_any_set_from_string8(rfl_any_make(tag->def->args_type, tag->data), tag->args)){
                 FatalErrorAt(type->location, "Reflect {}: tag '{}' arguments '{}' don't fit {}", fmt_str8(type->name), fmt_str8(tag->name), fmt_str8(tag->args), fmt_str8(tag->def->args_type->name));
             }
         }
@@ -828,9 +828,9 @@ rfl_types_register(void)
     Arena *arena = rfl_g_registry->arena;
     rfl_char_flags_init();
 
-    hm_init(arena, &rfl_g_registry->types, rfl_bucket_count(LINKER_SECTION_COUNT(RFL_Type)), hm_hasheq_string8);
+    hm_init(arena, &rfl_g_registry->types, rfl_bucket_count(CountOfLinkerSectionItems(RFL_Type)), hm_hasheq_string8);
 
-    for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
+    for EachLinkerSectionItem(RFL_Type, type){
         RFL_Type **type_slot = hm_get_or_create(arena, &rfl_g_registry->types, type->name);
         if(*type_slot && rfl_type_same_definition(*type_slot, type)){
             type->canonical = *type_slot;
@@ -844,12 +844,12 @@ rfl_types_register(void)
         type->canonical = type;
     }
 
-    for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
+    for EachLinkerSectionItem(RFL_Type, type){
         if(type->canonical == type && type->base){
             type->base = type->base->canonical;
         }
     }
-    for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
+    for EachLinkerSectionItem(RFL_Type, type){
         if(type->canonical == type && type->kind == RFL_TypeKind_Alias){
             rfl_resolve_alias(type);
         }
@@ -858,7 +858,7 @@ rfl_types_register(void)
     u64 value_total = 0;
     u64 field_total = 0;
     u64 tag_total   = 0;
-    for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
+    for EachLinkerSectionItem(RFL_Type, type){
         if(type->canonical != type){
             continue;
         }
@@ -879,7 +879,7 @@ rfl_types_register(void)
     RFL_EnumValue *next_values = push_array(arena, RFL_EnumValue, value_total);
     RFL_Field     *next_fields = push_array(arena, RFL_Field, field_total);
     RFL_Tag       *next_tags   = push_array(arena, RFL_Tag, tag_total);
-    for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
+    for EachLinkerSectionItem(RFL_Type, type){
         if(type->canonical != type){
             continue;
         }
@@ -891,9 +891,9 @@ rfl_types_register(void)
         next_tags    += type->tag_count;
     }
 
-    hm_init(arena, &rfl_g_registry->consts, rfl_bucket_count(LINKER_SECTION_COUNT(RFL_ConstDef) + value_total), hm_hasheq_string8);
+    hm_init(arena, &rfl_g_registry->consts, rfl_bucket_count(CountOfLinkerSectionItems(RFL_ConstDef) + value_total), hm_hasheq_string8);
 
-    for EACH_LINKER_SECTION_ITEM(RFL_ConstDef, def){
+    for EachLinkerSectionItem(RFL_ConstDef, def){
         RFL_Const *constant = hm_get_or_create(arena, &rfl_g_registry->consts, def->name);
         if(constant->def && constant->def->value == def->value){
             continue;
@@ -907,13 +907,13 @@ rfl_types_register(void)
         constant->value_resolved = true;
     }
 
-    for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
+    for EachLinkerSectionItem(RFL_Type, type){
         if(type->kind == RFL_TypeKind_Enum && type->canonical == type){
             rfl_register_enum_constants(type);
         }
     }
 
-    for EACH_LINKER_SECTION_ITEM(RFL_Type, type){
+    for EachLinkerSectionItem(RFL_Type, type){
         if(type->canonical == type){
             rfl_resolve_type(type);
         }
@@ -937,7 +937,7 @@ rfl_any_field(RFL_Any value, RFL_Field *field, u32 element_index)
 }
 
 internal RFL_Any
-rfl_any_from_type(RFL_Type *type, void *data)
+rfl_any_make(RFL_Type *type, void *data)
 {
     return((RFL_Any){ .type = type->canonical, .data = data });
 }
