@@ -309,12 +309,12 @@ DOT_ENGINE_API RB_FormatKind        rn_format_resolve(RN_RenderCtx *renderer, RN
 ////////////////////////////////////////////////////////////////
 /// RN_UPLOAD
 
-DOT_ENGINE_API void             *rn_upload_memory_reserve(RN_RenderCtx *renderer, RB_GpuAddress dst, i64 size);
-DOT_ENGINE_API void              rn_upload_texture_reserve(RN_RenderCtx *renderer, RB_Texture texture, RN_UploadTextureRegion *regions, i64 region_count);
-DOT_ENGINE_API void              rn_upload_commit(RN_RenderCtx *renderer);
-DOT_ENGINE_API void              rn_upload_memory(RN_RenderCtx *renderer, RB_GpuAddress dst, void *src, i64 size);
-DOT_ENGINE_API RB_TimelinePoint  rn_upload_flush(RN_RenderCtx *renderer);
-DOT_ENGINE_API void              rn_upload_flush_wait(RN_RenderCtx *renderer);
+DOT_ENGINE_API void            *rn_upload_memory_reserve(RN_RenderCtx *renderer, RB_GpuAddress dst, i64 size);
+DOT_ENGINE_API void             rn_upload_texture_reserve(RN_RenderCtx *renderer, RB_Texture texture, RN_UploadTextureRegion *regions, i64 region_count);
+DOT_ENGINE_API void             rn_upload_commit(RN_RenderCtx *renderer);
+DOT_ENGINE_API void             rn_upload_memory(RN_RenderCtx *renderer, RB_GpuAddress dst, void *src, i64 size);
+DOT_ENGINE_API RB_TimelinePoint rn_upload_flush(RN_RenderCtx *renderer);
+DOT_ENGINE_API void             rn_upload_flush_wait(RN_RenderCtx *renderer);
 
 internal RB_TimelinePoint rn_upload_submit(RN_RenderCtx *renderer);
 internal RB_CpuGpuRange   rn_upload_reserve(RN_RenderCtx *renderer, i64 size);
@@ -330,9 +330,12 @@ DOT_ENGINE_API RN_SamplerSlot rn_sampler_slot_get_or_create(RN_RenderCtx *render
 DOT_ENGINE_API RB_RenderView  rn_render_view_create(RN_RenderCtx *renderer, RB_Texture texture, RB_RenderViewDesc desc);
 DOT_ENGINE_API void           rn_render_view_destroy(RN_RenderCtx *renderer, RB_RenderView handle);
 
-internal void       rn_texture_upload(RN_RenderCtx *renderer, RB_Texture texture, RB_TextureDesc *desc, void *data);
-internal RB_Texture rn_texture_handle_create(RN_RenderCtx *renderer, RB_TextureDesc *desc, void *data, RB_TlsfAllocation *heap_allocation);
-internal void       rn_texture_slots_reclaim(RN_RenderCtx *renderer, u64 last_completed_frame);
+internal void           rn_texture_upload(RN_RenderCtx *renderer, RB_Texture texture, RB_TextureDesc *desc, void *data);
+internal RB_Texture     rn_texture_handle_create(RN_RenderCtx *renderer, RB_TextureDesc *desc, void *data, RB_TlsfAllocation *heap_allocation);
+internal void           rn_texture_slots_reclaim(RN_RenderCtx *renderer, u64 last_completed_frame);
+internal RN_Texture     rn_texture_create_placed(RN_RenderCtx *renderer, RB_TextureDesc *desc, RB_TextureHeap heap, i64 offset);
+internal RB_TextureHeap rn_texture_heap_create(RN_RenderCtx *renderer, i64 size);
+internal void           rn_texture_heap_destroy(RN_RenderCtx *renderer, RB_TextureHeap heap);
 
 ////////////////////////////////////////////////////////////////
 /// RN_PSO

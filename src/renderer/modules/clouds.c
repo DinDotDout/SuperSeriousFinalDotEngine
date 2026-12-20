@@ -192,7 +192,7 @@ rn_clouds_record(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_RenderGrap
     root.camera_up           = view->up;
     root.z_near              = view->z_near;
     root.z_far               = view->z_far;
-    root.depth_slot          = rn_render_graph_texture_slot(graph, blackboard->depth);
+    root.depth_slot          = rn_render_graph_sampled_slot(graph, blackboard->depth);
     root.repeat_sampler_slot = clouds->repeat_sampler_slot;
     root.clamp_sampler_slot  = clouds->clamp_sampler_slot;
     root.weather_map_slot    = clouds->weather_map.slot;

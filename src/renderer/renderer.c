@@ -226,13 +226,32 @@ rn_texture_destroy(RN_RenderCtx *renderer, RN_Texture texture)
 {
     b32 is_null_texture = texture.handle.h == renderer->null_texture.handle.h;
     if(is_null_texture){ return; } // failed loads fall back to it
+    b32 is_in_shared_texture_heap = texture.heap_allocation.block != 0;
     MutexScope(renderer->resources.mutex)
     {
         rn_live_handles_remove(&renderer->resources.live_textures, texture.handle.h);
         rb_delete_queue_defer_texture(&renderer->resources.delete_queue, texture.handle);
-        rb_delete_queue_defer_tlsf_free(&renderer->resources.delete_queue, &renderer->resources.texture_heap.tlsf, texture.heap_allocation);
+        if(is_in_shared_texture_heap){
+            rb_delete_queue_defer_tlsf_free(&renderer->resources.delete_queue, &renderer->resources.texture_heap.tlsf, texture.heap_allocation);
+        }
     }
     rn_texture_slot_free(renderer, texture.slot);
+}
+
+internal RB_TextureHeap
+rn_texture_heap_create(RN_RenderCtx *renderer, i64 size)
+{
+    RB_TextureHeap heap = rb_texture_heap_create(renderer->device, size);
+    return(heap);
+}
+
+internal void
+rn_texture_heap_destroy(RN_RenderCtx *renderer, RB_TextureHeap heap)
+{
+    MutexScope(renderer->resources.mutex)
+    {
+        rb_delete_queue_defer_texture_heap(&renderer->resources.delete_queue, heap);
+    }
 }
 
 void
@@ -815,6 +834,23 @@ rn_texture_create(RN_RenderCtx *renderer, RB_TextureDesc *desc, void *data)
     texture.handle          = handle;
     texture.slot            = rn_texture_slot_alloc(renderer, handle, RB_TextureDescriptorKind_Sampled);
     texture.heap_allocation = heap_allocation;
+    return(texture);
+}
+
+// Placed in a heap the caller owns, uninitialized: the caller records rb_cmd_list_texture_initialize
+// before the first use
+internal RN_Texture
+rn_texture_create_placed(RN_RenderCtx *renderer, RB_TextureDesc *desc, RB_TextureHeap heap, i64 offset)
+{
+    RB_Texture handle = rb_texture_create(desc, heap, offset);
+    Assert(RB_HANDLE_VALID(handle), "Couldn't create placed texture {}", fmt_str8(desc->debug_name));
+    MutexScope(renderer->resources.mutex)
+    {
+        rn_live_handles_add(&renderer->resources.live_textures, handle.h);
+    }
+    RN_Texture texture = {0};
+    texture.handle = handle;
+    texture.slot   = rn_texture_slot_alloc(renderer, handle, RB_TextureDescriptorKind_Sampled);
     return(texture);
 }
 

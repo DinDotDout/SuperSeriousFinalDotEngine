@@ -76,7 +76,7 @@ rn_shadow_prepare(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_RenderGra
     }
     RN_ShadowMapSampling sampling = {
         .light_clip_from_world = rn_shadow_light_clip_from_world(data, &blackboard->sun),
-        .shadow_slot           = rn_render_graph_texture_slot(graph, blackboard->shadow_map),
+        .shadow_slot           = rn_render_graph_sampled_slot(graph, blackboard->shadow_map),
         .map_size              = RN_SHADOW_MAP_SIZE,
         .enabled               = 1u,
         .depth_bias            = data->depth_bias,

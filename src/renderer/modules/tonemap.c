@@ -52,7 +52,7 @@ rn_tonemap_record(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_RenderGra
     rn_bind_pso(cmd, tonemap->pso);
 
     RN_TonemapRoot root = {
-        .hdr_slot = rn_render_graph_texture_slot(graph, blackboard->output_color),
+        .hdr_slot = rn_render_graph_sampled_slot(graph, blackboard->output_color),
         .exposure = rn_g_tonemap_data->exposure,
         .bypass   = rn_g_tonemap_data->bypass ? 1u : 0u,
     };
