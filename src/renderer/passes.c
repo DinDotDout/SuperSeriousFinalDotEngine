@@ -26,7 +26,7 @@ rn_pass_register(RN_PassList *list, RN_Pass *pass)
 internal void
 rn_frame_targets_add(RN_RenderCtx *renderer, RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard)
 {
-    RN_RenderGraphTexture swapchain = { .view = renderer->swapchain_frame.view };
+    RN_RenderGraphTexture swapchain = { .render_view = renderer->swapchain_frame.view };
     blackboard->swapchain = rn_render_graph_texture_import(graph, str8("Swapchain"), swapchain);
 
     RB_TextureDesc depth_desc = {0};

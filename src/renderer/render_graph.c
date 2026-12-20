@@ -173,7 +173,6 @@ rn_render_graph_use_declared_assert(RN_RenderGraph *graph, RN_RenderGraphResourc
         is_declared = is_declared || pass->uses[i].resource.h == resource.h;
     }
     RN_RenderGraphResourceData *data = rn_render_graph_resource_data(graph, resource);
-    DOT_UNUSED(data);
     Assert(is_declared, "Pass {} didn't declare a use of {}", fmt_str8(pass->name), fmt_str8(data->name));
 }
 
@@ -407,9 +406,9 @@ rn_render_graph_realize(RN_RenderCtx *renderer, RN_RenderGraph *graph)
         }
         cached->last_used_build = graph->build_count;
         data->texture = (RN_RenderGraphTexture){
-            .texture = cached->texture.handle,
-            .view    = cached->view,
-            .slot    = cached->texture.slot,
+            .texture      = cached->texture.handle,
+            .render_view  = cached->view,
+            .sampled_slot = cached->texture.slot,
         };
     }
 
@@ -456,7 +455,7 @@ rn_render_graph_render_view(RN_RenderGraph *graph, RN_RenderGraphResource resour
 {
     rn_render_graph_use_declared_assert(graph, resource);
     RN_RenderGraphResourceData *data = rn_render_graph_resource_data(graph, resource);
-    return(data->texture.view);
+    return(data->texture.render_view);
 }
 
 internal RN_TextureSlot
@@ -464,7 +463,7 @@ rn_render_graph_texture_slot(RN_RenderGraph *graph, RN_RenderGraphResource resou
 {
     rn_render_graph_use_declared_assert(graph, resource);
     RN_RenderGraphResourceData *data = rn_render_graph_resource_data(graph, resource);
-    return(data->texture.slot);
+    return(data->texture.sampled_slot);
 }
 
 ////////////////////////////////////////////////////////////////

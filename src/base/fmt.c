@@ -218,13 +218,12 @@ fmt_u64(FMT_Buffer *buffer, u64 value, FMT_Radix radix)
 internal void
 fmt_bad_spec(FMT_Buffer *buffer, FMT_Spec spec)
 {
+    DOT_UNUSED(buffer, spec);
 #if DOT_DEBUG
     if(spec.radix != FMT_RadixKind_Decimal){
         String8 text = str8("{BAD SPEC}");
         fmt_buffer_write_string8(buffer, text);
     }
-#else
-    DOT_UNUSED(buffer, spec);
 #endif
 }
 

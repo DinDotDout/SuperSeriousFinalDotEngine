@@ -138,7 +138,7 @@ do{ \
         } \
     }while(0)
 #else
-#   define AssertAt(location, cond, ...)  do{ DOT_UNUSED(location, cond); }while(0)
+#   define AssertAt(location, cond, ...)  do{ DOT_UNUSED(location, cond, "" __VA_ARGS__); }while(0)
 #endif // !DOT_DEBUG
 
 #define Assert(cond, ...)       AssertAt(SourceLocation(), cond, __VA_ARGS__)

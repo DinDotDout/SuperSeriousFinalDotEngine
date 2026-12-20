@@ -277,12 +277,12 @@ os_cpu_timer_estimate_freq(void)
 internal b32
 os_window_system_is_native(OS_WindowSystemKind kind)
 {
+    DOT_UNUSED(kind);
 #if DOT_OS_WINDOWS
     return(kind == OS_WindowSystemKind_Win32);
 #elif DOT_OS_LINUX
     return(kind == OS_WindowSystemKind_Xlib || kind == OS_WindowSystemKind_Wayland);
 #else
-    DOT_UNUSED(kind);
     return(false);
 #endif
 }

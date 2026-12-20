@@ -25,7 +25,7 @@ DOT_DIAGNOSTIC_POP
 #include "dot_engine/plugin.h"
 #include "dot_engine/profiler.h"
 #include "renderer/renderer_include.h"
-#include "dot_engine/ui/ui.h"
+#include "dot_engine/ui.h"
 #include "dot_engine/model.h"
 #include "dot_engine/model_bake.h"
 #include "dot_engine/scene.h"

@@ -135,8 +135,8 @@ typedef struct RN_RenderGraphTimelineEntry
 typedef struct RN_RenderGraphTexture
 {
     RB_Texture     texture;
-    RB_RenderView  view;
-    RN_TextureSlot slot;
+    RB_RenderView  render_view;
+    RN_TextureSlot sampled_slot;
 }RN_RenderGraphTexture;
 
 typedef struct RN_RenderGraphResourceData

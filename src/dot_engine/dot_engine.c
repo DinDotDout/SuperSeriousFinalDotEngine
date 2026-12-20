@@ -2,7 +2,7 @@
 
 #include "renderer/renderer_include.c"
 #include "dot_engine/window.c"
-#include "dot_engine/ui/ui.c"
+#include "dot_engine/ui.c"
 #include "dot_engine/model.c"
 #include "dot_engine/model_bake.c"
 #include "dot_engine/scene.c"
