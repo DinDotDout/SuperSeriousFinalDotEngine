@@ -72,14 +72,13 @@
 #define RB_VK_DeviceProcedureXList \
     X(vkAcquireNextImageKHR) \
     X(vkAllocateCommandBuffers) \
-    X(vkAllocateDescriptorSets) \
     X(vkAllocateMemory) \
     X(vkBeginCommandBuffer) \
     X(vkBindBufferMemory) \
     X(vkBindImageMemory) \
     X(vkCmdBeginDebugUtilsLabelEXT) \
     X(vkCmdBeginRendering) \
-    X(vkCmdBindDescriptorSets2) \
+    X(vkCmdBindDescriptorBuffersEXT) \
     X(vkCmdBindIndexBuffer) \
     X(vkCmdBindIndexBuffer3KHR) \
     X(vkCmdBindPipeline) \
@@ -109,6 +108,7 @@
     X(vkCmdPushConstants2) \
     X(vkCmdPushDataEXT) \
     X(vkCmdSetDepthCompareOp) \
+    X(vkCmdSetDescriptorBufferOffsetsEXT) \
     X(vkCmdSetDepthTestEnable) \
     X(vkCmdSetDepthWriteEnable) \
     X(vkCmdSetScissor) \
@@ -122,7 +122,6 @@
     X(vkCreateBuffer) \
     X(vkCreateCommandPool) \
     X(vkCreateComputePipelines) \
-    X(vkCreateDescriptorPool) \
     X(vkCreateDescriptorSetLayout) \
     X(vkCreateFence) \
     X(vkCreateGraphicsPipelines) \
@@ -136,7 +135,6 @@
     X(vkCreateSwapchainKHR) \
     X(vkDestroyBuffer) \
     X(vkDestroyCommandPool) \
-    X(vkDestroyDescriptorPool) \
     X(vkDestroyDescriptorSetLayout) \
     X(vkDestroyDevice) \
     X(vkDestroyFence) \
@@ -153,7 +151,10 @@
     X(vkEndCommandBuffer) \
     X(vkFreeMemory) \
     X(vkGetBufferDeviceAddress) \
+    X(vkGetBufferMemoryRequirements2) \
     X(vkGetCalibratedTimestampsKHR) \
+    X(vkGetDescriptorEXT) \
+    X(vkGetDescriptorSetLayoutBindingOffsetEXT) \
     X(vkGetDeviceBufferMemoryRequirements) \
     X(vkGetDeviceImageMemoryRequirements) \
     X(vkGetDeviceQueue) \
@@ -168,7 +169,6 @@
     X(vkResetFences) \
     X(vkResetQueryPool) \
     X(vkSetDebugUtilsObjectNameEXT) \
-    X(vkUpdateDescriptorSets) \
     X(vkWaitForFences) \
     X(vkWaitSemaphores) \
     X(vkWriteResourceDescriptorsEXT) \
@@ -270,12 +270,6 @@ typedef struct RB_VK_Device
 ////////////////////////////////////////////////////////////////
 /// RB_VK_MEMORY
 
-typedef enum RB_VK_GpuHeapBackingKind
-{
-    RB_VK_GpuHeapBackingKind_Memory,
-    RB_VK_GpuHeapBackingKind_DescriptorSet,
-}RB_VK_GpuHeapBackingKind;
-
 typedef struct RB_VK_GpuHeap RB_VK_GpuHeap;
 struct RB_VK_GpuHeap{
     RB_VK_GpuHeap       *next;
@@ -284,26 +278,19 @@ struct RB_VK_GpuHeap{
     i64                  size;
     RB_MemoryKind        memory_kind;
 
-    RB_VK_GpuHeapBackingKind backing_kind;
-    union
+    struct
     {
-        struct
-        {
-            VkDeviceMemory  vk_memory;
+        VkDeviceMemory  vk_memory;
 
-            // (jd) Unused if GPU only memory
-            void           *cpu_base;
-            VkDeviceAddress gpu_base;
-            VkBuffer        vk_buffer; // We need to keep this around to obtain VkDeviceAddress
-        }memory;
-        struct
-        {
-            VkDescriptorPool vk_pool;
-            VkDescriptorSet  vk_set;
-            VkSampler       *vk_samplers;
-            VkImageView     *vk_image_views; // one per texture slot, replaced when the slot is rewritten
-        }descriptor_set;
-    };
+        // (jd) Unused if GPU only memory
+        void           *cpu_base;
+        VkDeviceAddress gpu_base;
+        VkBuffer        vk_buffer; // We need to keep this around to obtain VkDeviceAddress
+    }memory;
+
+    // Descriptor buffer heaps only: one object per slot, replaced when the slot is rewritten
+    VkSampler   *vk_samplers;
+    VkImageView *vk_image_views;
 };
 
 // (jd) Live Heaps kept sorted by base address so we can resolve them when no device_address_commands
@@ -316,7 +303,7 @@ typedef struct RB_VK_GpuHeapRange
 }RB_VK_GpuHeapRange;
 
 ////////////////////////////////////////////////////////////////
-/// RB_VK_DESCRIPTOR_SET
+/// RB_VK_DESCRIPTOR_BUFFER
 
 enum
 {
@@ -325,14 +312,21 @@ enum
     RB_VK_BINDLESS_SET_COUNT          = 2,
 };
 
-typedef struct RB_VK_DescriptorSetLayout
+typedef struct RB_VK_DescriptorBufferLayout
 {
+    VkPhysicalDeviceDescriptorBufferPropertiesEXT properties;
+
     VkDescriptorSetLayout vk_texture_set_layout;
     VkDescriptorSetLayout vk_sampler_set_layout;
     VkPipelineLayout      vk_pipeline_layout;
-    u32                   texture_max;
-    u32                   sampler_max;
-}RB_VK_DescriptorSetLayout;
+
+    u32 texture_max;
+    u32 sampler_max;
+
+    i64 texture_descriptor_size; // a mutable slot fits a sampled or a storage image descriptor
+    i64 texture_binding_offset;
+    i64 sampler_binding_offset;
+}RB_VK_DescriptorBufferLayout;
 
 ////////////////////////////////////////////////////////////////
 /// RB_VK_TEXTURE
@@ -524,7 +518,7 @@ struct RB_VK_BackendCtx
     union
     {
         VkPhysicalDeviceDescriptorHeapPropertiesEXT heap_properties;
-        RB_VK_DescriptorSetLayout                   descriptor_set_layout;
+        RB_VK_DescriptorBufferLayout                descriptor_buffer_layout;
     }bindless_info;
     RB_VK_GpuHeap *head;
  
