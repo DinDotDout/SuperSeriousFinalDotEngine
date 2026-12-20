@@ -1,60 +1,60 @@
 typedef void (*JobFn)(void *ctx);
 typedef struct Job Job;
 struct Job{
-    JobFn fn;
-    void *ctx;
+  JobFn fn;
+  void *ctx;
 };
 
 static inline void job_run(Job *j) {
-    j->fn(j->ctx);
+  j->fn(j->ctx);
 }
 
 static inline Job job_make(Arena *arena, JobFn fn,
-    const void *ctx_init,
-    usize ctx_size,
-    usize ctx_align)
+  const void *ctx_init,
+  usize ctx_size,
+  usize ctx_align)
 {
-    // (void)ctx_align; /* malloc is sufficiently aligned */
-        // void *ctx = malloc(ctx_size);
-    void *ctx = arena_push(arena, ctx_size, ctx_align, false);
-    MemoryCopy(ctx, ctx_init, ctx_size);
-    return (Job){ fn, ctx };
+  // (void)ctx_align; /* malloc is sufficiently aligned */
+  // void *ctx = malloc(ctx_size);
+  void *ctx = arena_push(arena, ctx_size, ctx_align, false);
+  MemoryCopy(ctx, ctx_init, ctx_size);
+  return (Job){ fn, ctx };
 }
 
 #define JOB_DEFINE(fn, T)\
-void fn(T args); \
-static void tramp_##fn(void *p){ \
+  void fn(T args); \
+  static void tramp_##fn(void *p){ \
     T ctx = (T)p; \
     fn(ctx); \
-}
+  }
 
 #define JOB_DEFINE_INLINE(fn, T, var_name) \
-    JOB_DEFINE(fn, T) \
-    void fn(T var_name)
+  JOB_DEFINE(fn, T) \
+  void fn(T var_name)
 
 #define JOB_CREATE(a, fn, ptr)       job_make(a, tramp_##fn, (ptr), sizeof(*(ptr)), AlignOf(*(ptr)))
 
 typedef struct DOT_TestJobSystem{
-    int x;
-    int y;
+  int x;
+  int y;
 }DOT_TestJobSystem;
 
 void random_name(DOT_TestJobSystem *t)
 {
-    (void)t;
+  (void)t;
 }
 
 JOB_DEFINE(random_name, DOT_TestJobSystem*);
 JOB_DEFINE_INLINE(random_name2, DOT_TestJobSystem*, arg)
 {
-    (void)arg;
+  (void)arg;
 }
 
 DOT_TEST_SUITE(dot_job_system){
-    Arena *a = arena_create();
-    // Job job = JOB_CREATE_LIT(a, random_name, DOT_TestJobSystem, .x = 5);
-    DOT_TestJobSystem b = {0};
-    Job job = JOB_CREATE(a, random_name, &b);
-    (void)job;
-    return (DOT_TestResults){0};
+  Arena *a = arena_create();
+  // Job job = JOB_CREATE_LIT(a, random_name, DOT_TestJobSystem, .x = 5);
+  DOT_TestJobSystem b = {0};
+  Job job = JOB_CREATE(a, random_name, &b);
+  (void)job;
+  return (DOT_TestResults){0};
 }

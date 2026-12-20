@@ -4,13 +4,13 @@
 // The game tunes each module's data, the passes registered on init and on every load build the graph every frame
 typedef struct DOT_RenderModules
 {
-    RN_PassList    passes;
-    RN_RenderGraph graph;
+  RN_PassList    passes;
+  RN_RenderGraph graph;
 
-    RN_ShadowModule  shadow;
-    RN_OpaqueModule  opaque;
-    RN_CloudsModule  clouds;
-    RN_TonemapModule tonemap;
+  RN_ShadowModule  shadow;
+  RN_OpaqueModule  opaque;
+  RN_CloudsModule  clouds;
+  RN_TonemapModule tonemap;
 }DOT_RenderModules;
 
 internal void dot_render_modules_init(DOT_RenderModules *modules, RN_RenderCtx *renderer, DOT_UI *ui);

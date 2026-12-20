@@ -25,8 +25,8 @@
 
 struct SourceLocation
 {
-    String8 file;
-    u32     line;
+  String8 file;
+  u32     line;
 };
 
 #define SourceLocationLit()     { .file = str8_lit(__FILE__), .line = __LINE__ }
@@ -35,14 +35,14 @@ struct SourceLocation
 internal inline SourceLocation
 source_location_make(String8 file, u32 line)
 {
-    SourceLocation result = { .file = file, .line = line };
-    return(result);
+  SourceLocation result = { .file = file, .line = line };
+  return(result);
 }
 
 internal inline b32
 source_location_equal(SourceLocation a, SourceLocation b)
 {
-    return(a.line == b.line && str8_equal(a.file, b.file));
+  return(a.line == b.line && str8_equal(a.file, b.file));
 }
 
 ////////////////////////////////////////////////////////////////
@@ -52,21 +52,21 @@ source_location_equal(SourceLocation a, SourceLocation b)
 typedef i32 LOG_SeverityKind;
 enum
 {
-    LOG_SeverityKind_Debug,
-    LOG_SeverityKind_Info,
-    LOG_SeverityKind_Warning,
-    LOG_SeverityKind_Error,
-    LOG_SeverityKind_Fatal,
-    LOG_SeverityKind_Assert,
-    LOG_SeverityKind_Count,
+  LOG_SeverityKind_Debug,
+  LOG_SeverityKind_Info,
+  LOG_SeverityKind_Warning,
+  LOG_SeverityKind_Error,
+  LOG_SeverityKind_Fatal,
+  LOG_SeverityKind_Assert,
+  LOG_SeverityKind_Count,
 };
 
 typedef struct LOG_Ctx
 {
-    b8 initialized;
-    b8 stderr_has_color;
+  b8 initialized;
+  b8 stderr_has_color;
 
-    LOG_SeverityKind min_severity;
+  LOG_SeverityKind min_severity;
 }LOG_Ctx;
 
 BASE_STATE(LOG_Ctx, g_log);
@@ -91,13 +91,13 @@ internal void log__stacktrace_item(OS_StacktraceItem *item);
 #   define log_warning_at(location, fmt, ...)  log_at(LOG_SeverityKind_Warning, location, str8(), fmt, __VA_ARGS__)
 
 #   define log_warning_once(...) \
-    do{ \
-        local_persist b8 log_once_done_ = false; \
-        if(!log_once_done_){ \
-            log_once_done_ = true; \
-            log_warning(__VA_ARGS__); \
-        } \
-    }while(0)
+  do{ \
+    local_persist b8 log_once_done_ = false; \
+    if(!log_once_done_){ \
+      log_once_done_ = true; \
+      log_warning(__VA_ARGS__); \
+    } \
+  }while(0)
 #else
 #   define log_debug_at(location, ...)         do{ DOT_UNUSED(location, __VA_ARGS__); }while(0)
 #   define log_info_at(location, ...)          do{ DOT_UNUSED(location, __VA_ARGS__); }while(0)
@@ -114,29 +114,29 @@ internal void log__stacktrace_item(OS_StacktraceItem *item);
 // Assert and fatal error
 
 #define FatalErrorAt(location, fmt, ...) \
-do{ \
+  do{ \
     log_at(LOG_SeverityKind_Fatal, location, str8(), fmt, __VA_ARGS__); \
     log_stacktrace(); \
     if(os_debugger_attached()){ \
-        DEBUG_BREAK; \
+      DEBUG_BREAK; \
     } \
     os_abort(); \
-}while(0)
+  }while(0)
 
 #define FatalError(fmt, ...)    FatalErrorAt(SourceLocation(), fmt, __VA_ARGS__)
 #define dot_todo(msg)           FatalError("TODO: " msg)
 
 #if DOT_DEBUG
 #   define AssertAt(location, cond, ...) \
-    do{ \
-        if(!(cond)){ \
-            log_at(LOG_SeverityKind_Assert, location, (String8)str8_lit(#cond), "" __VA_ARGS__); \
-            log_stacktrace(); \
-            if(os_debugger_attached()){ \
-                DEBUG_BREAK; \
-            } \
-        } \
-    }while(0)
+  do{ \
+    if(!(cond)){ \
+      log_at(LOG_SeverityKind_Assert, location, (String8)str8_lit(#cond), "" __VA_ARGS__); \
+      log_stacktrace(); \
+      if(os_debugger_attached()){ \
+        DEBUG_BREAK; \
+      } \
+    } \
+  }while(0)
 #else
 #   define AssertAt(location, cond, ...)  do{ DOT_UNUSED(location, cond, "" __VA_ARGS__); }while(0)
 #endif // !DOT_DEBUG
@@ -151,12 +151,12 @@ internal void dot_debug_name_set(i64 capacity, char *ptr, String8 src);
 
 typedef struct DOT_DebugName16
 {
-    char buff[16];
+  char buff[16];
 }DOT_DebugName16;
 
 typedef struct DOT_DebugName8
 {
-    char buff[8];
+  char buff[8];
 }DOT_DebugName;
 
 #if DOT_DEBUG

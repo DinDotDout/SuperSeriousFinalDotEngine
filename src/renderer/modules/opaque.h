@@ -3,7 +3,7 @@
 
 typedef struct RN_OpaqueModule
 {
-    RN_PSO pso;
+  RN_PSO pso;
 }RN_OpaqueModule;
 
 internal void rn_opaque_init(RN_RenderCtx *renderer, RN_OpaqueModule *opaque);

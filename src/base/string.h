@@ -8,27 +8,27 @@
 
 struct String8
 {
-    union{
-        u8 *str;
-        char *cstr;
-    };
+  union{
+    u8 *str;
+    char *cstr;
+  };
 
-    i64 size;
+  i64 size;
 };
 
 typedef struct String8Node String8Node;
 struct String8Node
 {
-    String8Node *next;
-    String8 str;
+  String8Node *next;
+  String8 str;
 };
 
 typedef struct String8List
 {
-    String8Node *first;
-    String8Node *last;
-    u64 count;
-    u64 total_size;
+  String8Node *first;
+  String8Node *last;
+  u64 count;
+  u64 total_size;
 }String8List;
 
 #define str8(s)     str8_make((u8*)("" s ""), sizeof("" s "") - 1)

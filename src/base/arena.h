@@ -17,32 +17,32 @@
 
 enum
 {
-    ARENA_HEADER_SIZE_B     = ARCH_FALSE_SHARING_SIZE,
-    ARENA_HEADER_ALIGN      = ARCH_FALSE_SHARING_SIZE,
+  ARENA_HEADER_SIZE_B     = ARCH_FALSE_SHARING_SIZE,
+  ARENA_HEADER_ALIGN      = ARCH_FALSE_SHARING_SIZE,
 
-    ARENA_DEFAULT_ALIGNMENT = 8,
+  ARENA_DEFAULT_ALIGNMENT = 8,
 };
 
 typedef enum ArenaFlags
 {
-    ArenaFlags_LargePages = DOT_BIT(0),
+  ArenaFlags_LargePages = DOT_BIT(0),
 }ArenaFlags;
 
 struct Arena
 {
-    u64 used;
-    u8 *base;
+  u64 used;
+  u8 *base;
 
-    u64 reserved; // Total usable memory
-    u64 committed;
-    u64 commit_size;
+  u64 reserved; // Total usable memory
+  u64 committed;
+  u64 commit_size;
 
-    ArenaFlags flags;
+  ArenaFlags flags;
 
-    String8 name;
+  String8 name;
 
-    // Slot in BaseState's tracked arena list, DOT_TRACK_ARENAS only
-    i64 tracked_index;
+  // Slot in BaseState's tracked arena list, DOT_TRACK_ARENAS only
+  i64 tracked_index;
 };
 
 StaticAssert(ARENA_HEADER_SIZE_B <= OS_REGULAR_PAGE_SIZE, "Arena header doesn't fit min allocation granularity");
@@ -50,14 +50,14 @@ StaticAssert(sizeof(Arena) <= ARENA_HEADER_SIZE_B, "Arena header should fit in A
 
 typedef struct ArenaInitParams
 {
-    u64 reserve_size; // Virt reserved memory
-    u64 commit_size; // Initial commit and the step every later commit grows by
-    bool large_pages;
+  u64 reserve_size; // Virt reserved memory
+  u64 commit_size; // Initial commit and the step every later commit grows by
+  bool large_pages;
 
-    String8 name;
+  String8 name;
 
-    // Debug
-    SourceLocation location;
+  // Debug
+  SourceLocation location;
 }ArenaInitParams;
 
 internal Arena *_arena_create(ArenaInitParams *);
@@ -75,15 +75,15 @@ internal String8    arena_to_string(Arena *arena);
 
 
 #define arena_create(...) _arena_create( \
-    &(ArenaInitParams){ \
-        .reserve_size       = ARENA_DEFAULT_RESERVE_SIZE,\
-        .commit_size       = ARENA_DEFAULT_COMMIT_SIZE, \
-        .large_pages        = false, \
-        .name               = DOT_FILE_LINE, \
-        .location           = SourceLocation(), \
-        __VA_ARGS__ \
-    } \
-)
+  &(ArenaInitParams){ \
+  .reserve_size       = ARENA_DEFAULT_RESERVE_SIZE,\
+  .commit_size       = ARENA_DEFAULT_COMMIT_SIZE, \
+  .large_pages        = false, \
+  .name               = DOT_FILE_LINE, \
+  .location           = SourceLocation(), \
+  __VA_ARGS__ \
+  } \
+  )
 
 #define arena_reset(a)              _arena_reset((a), SourceLocation())
 #define arena_destroy(a)            _arena_destroy((a), SourceLocation())
@@ -103,8 +103,8 @@ internal String8    arena_to_string(Arena *arena);
 /// 
 
 typedef struct TempArena{
-    u64    prev_offset;
-    Arena *arena;
+  u64    prev_offset;
+  Arena *arena;
 }TempArena;
 
 internal TempArena temp_arena_start(Arena *arena);

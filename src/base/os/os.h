@@ -5,76 +5,76 @@
 // Reserve granularity is 64KB even though commit granularity is 4KB
 enum
 {
-    OS_REGULAR_PAGE_SIZE    = DOT_KB(64),
-    OS_LARGE_PAGE_SIZE      = DOT_MB(2),
+  OS_REGULAR_PAGE_SIZE    = DOT_KB(64),
+  OS_LARGE_PAGE_SIZE      = DOT_MB(2),
 };
 #elif DOT_OS_MAC && DOT_ARCH_ARM64
 enum
 {
-    OS_REGULAR_PAGE_SIZE    = DOT_KB(16),
-    OS_LARGE_PAGE_SIZE      = DOT_MB(2),
+  OS_REGULAR_PAGE_SIZE    = DOT_KB(16),
+  OS_LARGE_PAGE_SIZE      = DOT_MB(2),
 };
 #else
 enum
 {
-    OS_REGULAR_PAGE_SIZE    = DOT_KB(4),
-    OS_LARGE_PAGE_SIZE      = DOT_MB(2),
+  OS_REGULAR_PAGE_SIZE    = DOT_KB(4),
+  OS_LARGE_PAGE_SIZE      = DOT_MB(2),
 };
 #endif
 
 enum
 {
-    OS_PATH_MAX = 4096,
+  OS_PATH_MAX = 4096,
 };
 
 typedef u32 OS_FileAccessFlags;
 enum
 {
-    OS_FileAccessFlag_Read      = (1 << 0),
-    OS_FileAccessFlag_Write     = (1 << 1),
-    OS_FileAccessFlag_Create    = (1 << 2), // create the file if it doesn't exist
-    OS_FileAccessFlag_Truncate  = (1 << 3), // drop the existing contents
+  OS_FileAccessFlag_Read      = (1 << 0),
+  OS_FileAccessFlag_Write     = (1 << 1),
+  OS_FileAccessFlag_Create    = (1 << 2), // create the file if it doesn't exist
+  OS_FileAccessFlag_Truncate  = (1 << 3), // drop the existing contents
 };
 
 // fd / HANDLE, implemented in os_posix.c / os_windows.c. Zero when not open
 typedef struct OS_File
 {
-    u64 handle;
+  u64 handle;
 }OS_File;
 
 typedef struct OS_FileProperties
 {
-    u64  size;
-    u64  modified_ns;
-    bool exists;
+  u64  size;
+  u64  modified_ns;
+  bool exists;
 }OS_FileProperties;
 
 typedef enum OS_WindowSystemKind
 {
-    OS_WindowSystemKind_None,
-    OS_WindowSystemKind_Win32,
-    OS_WindowSystemKind_Xlib,
-    OS_WindowSystemKind_Wayland,
-    OS_WindowSystemKind_Count,
+  OS_WindowSystemKind_None,
+  OS_WindowSystemKind_Win32,
+  OS_WindowSystemKind_Xlib,
+  OS_WindowSystemKind_Wayland,
+  OS_WindowSystemKind_Count,
 }OS_WindowSystemKind;
 
 typedef struct OS_NativeWindow
 {
-    OS_WindowSystemKind kind;
-    void *display;
-    void *window;
+  OS_WindowSystemKind kind;
+  void *display;
+  void *window;
 }OS_NativeWindow;
 
 typedef struct OS_StacktraceItem
 {
-    u32 index;
-    u64 address;
+  u32 index;
+  u64 address;
 
-    String8 binary_name;
-    String8 func;
-    String8 file;
-    i64     line;
-    b8      inlined;
+  String8 binary_name;
+  String8 func;
+  String8 file;
+  i64     line;
+  b8      inlined;
 }OS_StacktraceItem;
 
 typedef void OS_StacktraceItemFn(OS_StacktraceItem *item);

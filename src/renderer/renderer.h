@@ -5,7 +5,7 @@
 #define RN_MODULE_SHADER_PATH "src/renderer/modules/shaders/"
 
 #ifndef RN_SHADER_RELOAD
-#   define RN_SHADER_RELOAD DOT_DEBUG
+# define RN_SHADER_RELOAD DOT_DEBUG
 #endif
 
 ////////////////////////////////////////////////////////////////
@@ -359,6 +359,6 @@ DOT_ENGINE_API void        rn_gpu_profile_end(RN_FrameRecordCtx *record);
 
 // Debug label around the commands recorded inside, plus a Tracy GPU zone when TRACY_ENABLE is on
 #define RN_GPU_PROFILE_BLOCK(record, name) \
-    DeferLoop(rn_gpu_profile_begin((record), str8(name), SourceLocation(), DOT_FUNC), rn_gpu_profile_end(record))
+  DeferLoop(rn_gpu_profile_begin((record), str8(name), SourceLocation(), DOT_FUNC), rn_gpu_profile_end(record))
 
 #endif // !RENDERER_H

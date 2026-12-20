@@ -7,15 +7,15 @@
 
 DOT_DIAGNOSTIC_PUSH
 #if DOT_COMPILER_CLANG || defined(__GNUC__)
-    DOT_DIAGNOSTIC_ERROR("-Wimplicit-fallthrough")
-    DOT_DIAGNOSTIC_ERROR("-Wswitch-enum")
-    DOT_DIAGNOSTIC_ERROR("-Wvla")
-    DOT_DIAGNOSTIC_ERROR("-Wconversion")
-    DOT_DIAGNOSTIC_ERROR("-Wimplicit-int-conversion")
-    DOT_DIAGNOSTIC_IGNORE("-Wsign-conversion")
+DOT_DIAGNOSTIC_ERROR("-Wimplicit-fallthrough")
+DOT_DIAGNOSTIC_ERROR("-Wswitch-enum")
+DOT_DIAGNOSTIC_ERROR("-Wvla")
+DOT_DIAGNOSTIC_ERROR("-Wconversion")
+DOT_DIAGNOSTIC_ERROR("-Wimplicit-int-conversion")
+DOT_DIAGNOSTIC_IGNORE("-Wsign-conversion")
 #elif DOT_COMPILER_MSVC
-    DOT_DIAGNOSTIC_IGNORE(5287) // operands are different enum types
-    DOT_DIAGNOSTIC_IGNORE(4456) // declaration hides previous local declaration
+  DOT_DIAGNOSTIC_IGNORE(5287) // operands are different enum types
+DOT_DIAGNOSTIC_IGNORE(4456) // declaration hides previous local declaration
 #endif
 
 #include "base/string.h"
@@ -36,16 +36,16 @@ DOT_DIAGNOSTIC_PUSH
 
 DOT_DIAGNOSTIC_PUSH
 #if DOT_COMPILER_CLANG || DOT_COMPILER_GCC
-    DOT_DIAGNOSTIC_IGNORE("-Wimplicit-fallthrough")
+  DOT_DIAGNOSTIC_IGNORE("-Wimplicit-fallthrough")
 #endif
-#   define STB_SPRINTF_STATIC
-#   define STB_SPRINTF_NOUNALIGNED
-#   define STB_SPRINTF_DECORATE(name) dot_##name
-#   define STB_SPRINTF_DEFAULT_PRECISION FMT_FLOAT_DEFAULT_PRECISION
-#   define STB_SPRINTF_IMPLEMENTATION
-#   include "third_party/stb/stb_sprintf.h"
-#   define XXH_INLINE_ALL
-#   include "third_party/xxhash/xxhash.h"
+#define STB_SPRINTF_STATIC
+#define STB_SPRINTF_NOUNALIGNED
+#define STB_SPRINTF_DECORATE(name) dot_##name
+#define STB_SPRINTF_DEFAULT_PRECISION FMT_FLOAT_DEFAULT_PRECISION
+#define STB_SPRINTF_IMPLEMENTATION
+#include "third_party/stb/stb_sprintf.h"
+#define XXH_INLINE_ALL
+#include "third_party/xxhash/xxhash.h"
 DOT_DIAGNOSTIC_POP
 
 #include "base/dot.c"

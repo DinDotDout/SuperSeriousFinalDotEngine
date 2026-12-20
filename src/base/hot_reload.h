@@ -2,15 +2,15 @@
 #define HOT_RELOAD_H
 
 #if DOT_HOT_RELOAD_MODULE
-#   define HOT_RELOAD_MODULE_EXPORT DOT_VISIBILITY_DEFAULT
+# define HOT_RELOAD_MODULE_EXPORT DOT_VISIBILITY_DEFAULT
 #endif
 
 #if DOT_OS_WINDOWS
-#   define HOT_RELOAD_MODULE_FILE DOT_HOT_RELOAD_MODULE_NAME ".dll"
+# define HOT_RELOAD_MODULE_FILE DOT_HOT_RELOAD_MODULE_NAME ".dll"
 #elif DOT_OS_MAC
-#   define HOT_RELOAD_MODULE_FILE "lib" DOT_HOT_RELOAD_MODULE_NAME ".dylib"
+# define HOT_RELOAD_MODULE_FILE "lib" DOT_HOT_RELOAD_MODULE_NAME ".dylib"
 #else
-#   define HOT_RELOAD_MODULE_FILE "lib" DOT_HOT_RELOAD_MODULE_NAME ".so"
+# define HOT_RELOAD_MODULE_FILE "lib" DOT_HOT_RELOAD_MODULE_NAME ".so"
 #endif
 
 ////////////////////////////////////////////////////////////////
@@ -33,13 +33,13 @@ typedef void HotReloadEntryProc(void *api);
 // entry_point_fn is kept as given
 typedef struct HotReloadModule
 {
-    u8       path_memory[OS_PATH_MAX];
-    String8  path;
-    String8  entry_point_fn;
-    void    *api;
-    void    *library;
-    u64      modified_ns;
-    u32      load_count;
+  u8       path_memory[OS_PATH_MAX];
+  String8  path;
+  String8  entry_point_fn;
+  void    *api;
+  void    *library;
+  u64      modified_ns;
+  u32      load_count;
 }HotReloadModule;
 
 ////////////////////////////////////////////////////////////////

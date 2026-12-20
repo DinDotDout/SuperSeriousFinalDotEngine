@@ -25,28 +25,28 @@ internal void *ptr_replace(void *dst, void *src); // Returns old value in dst
 #define DLL_PUSH_FRONT(head, node) DLL_PUSH_FRONT_NEXT_PREV(head, node, next, prev)
 #define DLL_PUSH_FRONT_NEXT_PREV(head, node, next, prev) \
 do{ \
-    (node)->prev = 0; \
-    (node)->next = (head); \
-    if(head){ (head)->prev = (node); } \
-    (head) = (node); \
+  (node)->prev = 0; \
+  (node)->next = (head); \
+  if(head){ (head)->prev = (node); } \
+  (head) = (node); \
 }while(0)
 
 #define DLL_REMOVE(head, node) DLL_REMOVE_NEXT_PREV(head, node, next, prev)
 #define DLL_REMOVE_NEXT_PREV(head, node, next, prev) \
 ( \
-    ((node)->prev ? ((node)->prev->next = (node)->next) : ((head) = (node)->next)), \
-    ((node)->next ? ((node)->next->prev = (node)->prev) : 0), \
-    (node)->next = 0, \
-    (node)->prev = 0, \
-    (node) \
+  ((node)->prev ? ((node)->prev->next = (node)->next) : ((head) = (node)->next)), \
+  ((node)->next ? ((node)->next->prev = (node)->prev) : 0), \
+  (node)->next = 0, \
+  (node)->prev = 0, \
+  (node) \
 )
 
 #define SLL_QUEUE_PUSH(first, last, node) SLL_QUEUE_PUSH_NEXT(first, last, node, next)
 #define SLL_QUEUE_PUSH_NEXT(first, last, node, next) \
 do{ \
-    (node)->next = 0; \
-    if(last){ (last)->next = (node); }else{ (first) = (node); } \
-    (last) = (node); \
+  (node)->next = 0; \
+  if(last){ (last)->next = (node); }else{ (first) = (node); } \
+  (last) = (node); \
 }while(0)
 
 ////////////////////////////////////////////////////////////////
@@ -55,26 +55,26 @@ do{ \
 
 #define Slice(T) \
 struct{ \
-    i64 count; \
-    T   *data; \
+  i64 count; \
+  T   *data; \
 }
 
 #define slice_lit(T, ...) \
 { \
-    .count = CountOfArgs(T, __VA_ARGS__), \
-    .data = (T[]){__VA_ARGS__}, \
+  .count = CountOfArgs(T, __VA_ARGS__), \
+  .data = (T[]){__VA_ARGS__}, \
 }
 
 #define slice_init(arena, slc, c)\
 do{ \
-    (slc)->count = c; \
-    (slc)->data = arena_push((arena), sizeof(*(slc)->data) * (c), DOT_MAX(ARENA_DEFAULT_ALIGNMENT, DOT_ALIGNOF_EXPR(*(slc)->data)), true); \
+  (slc)->count = c; \
+  (slc)->data = arena_push((arena), sizeof(*(slc)->data) * (c), DOT_MAX(ARENA_DEFAULT_ALIGNMENT, DOT_ALIGNOF_EXPR(*(slc)->data)), true); \
 }while(0)
 
 #define slice_create(arena, T, c) \
 { \
-    .count = c, \
-    .data = push_array(arena, T, c), \
+  .count = c, \
+  .data = push_array(arena, T, c), \
 }
 
 #define slice_get(arr, idx) ((arr).data[array_bounds_check((idx), (arr).count, SourceLocation())])
@@ -86,20 +86,20 @@ do{ \
 
 #define Array(T, capacity) \
 struct{ \
-    i64 count; \
-    T   data[capacity]; \
+  i64 count; \
+  T   data[capacity]; \
 }
 
 #define array_init(arr, T, ...) \
 do{ \
-    .count = CountOfArgs(T, __VA_ARGS__) \
-    (arr)->data = {__VA_ARGS__}; \
+  .count = CountOfArgs(T, __VA_ARGS__) \
+  (arr)->data = {__VA_ARGS__}; \
 }while(0)
 
 #define array_lit(T, ...) \
 { \
-    .data = {__VA_ARGS__}, \
-    .count= sizeof((T[]){__VA_ARGS__}) / sizeof(T) \
+  .data = {__VA_ARGS__}, \
+  .count= sizeof((T[]){__VA_ARGS__}) / sizeof(T) \
 }
 
 #define array_get(arr, idx)     ((arr).data[array_bounds_check((idx), CountOfArray((arr).data), SourceLocation())])
@@ -110,7 +110,7 @@ do{ \
 ///
 /// Binary search
 /// Define a compare for your element type and call through the macros:
-///   internal i32 heap_range_compare(void *element, void *key){ ... return < 0, 0, > 0; }
+/// internal i32 heap_range_compare(void *element, void *key){ ... return < 0, 0, > 0; }
 ///   i64 idx = BINARY_SEARCH_LAST_LE(ranges, count, &address, heap_range_compare);
 
 // (jd) Compares the element against the searched key, element side first.
@@ -120,69 +120,69 @@ typedef i32 BinarySearchCompare(void *element, void *key);
 internal force_inline i64
 binary_search__lower_bound(void *base, i64 count, u64 elem_size, void *key, BinarySearchCompare *compare)
 {
-    i64 lo = 0;
-    i64 hi = count;
-    while(lo < hi){
-        i64 mid = lo + (hi - lo) / 2;
-        if(compare(cast(u8*) base + cast(u64) mid * elem_size, key) < 0){ lo = mid + 1; }else{ hi = mid; }
-    }
-    return(lo);
+  i64 lo = 0;
+  i64 hi = count;
+  while(lo < hi){
+    i64 mid = lo + (hi - lo) / 2;
+    if(compare(cast(u8*) base + cast(u64) mid * elem_size, key) < 0){ lo = mid + 1; }else{ hi = mid; }
+  }
+  return(lo);
 }
 
 // (jd) First index whose element is > key, count if there's none
 internal force_inline i64
 binary_search__upper_bound(void *base, i64 count, u64 elem_size, void *key, BinarySearchCompare *compare)
 {
-    i64 lo = 0;
-    i64 hi = count;
-    while(lo < hi){
-        i64 mid = lo + (hi - lo) / 2;
-        if(compare(cast(u8*) base + cast(u64) mid * elem_size, key) <= 0){ lo = mid + 1; }else{ hi = mid; }
-    }
-    return(lo);
+  i64 lo = 0;
+  i64 hi = count;
+  while(lo < hi){
+    i64 mid = lo + (hi - lo) / 2;
+    if(compare(cast(u8*) base + cast(u64) mid * elem_size, key) <= 0){ lo = mid + 1; }else{ hi = mid; }
+  }
+  return(lo);
 }
 
 // (jd) Last index whose element is <= key, -1 if there's none. What range lookups want
 internal force_inline i64
 binary_search__last_le(void *base, i64 count, u64 elem_size, void *key, BinarySearchCompare *compare)
 {
-    return(binary_search__upper_bound(base, count, elem_size, key, compare) - 1);
+  return(binary_search__upper_bound(base, count, elem_size, key, compare) - 1);
 }
 
 // (jd) Index of an element matching key, -1 if there's none.
 internal force_inline i64
 binary_search__find(void *base, i64 count, u64 elem_size, void *key, BinarySearchCompare *compare)
 {
-    i64 idx = binary_search__lower_bound(base, count, elem_size, key, compare);
-    if(idx < count && compare(cast(u8*) base + cast(u64) idx * elem_size, key) == 0){
-        return(idx);
-    }
-    return(-1);
+  i64 idx = binary_search__lower_bound(base, count, elem_size, key, compare);
+  if(idx < count && compare(cast(u8*) base + cast(u64) idx * elem_size, key) == 0){
+    return(idx);
+  }
+  return(-1);
 }
 
 // (jd) Inserts keeping the array sorted, shifting the tail up. Returns the index written to.
 internal force_inline i64
 binary_search__insert(void *base, i64 *count, i64 capacity, u64 elem_size, void *element, void *key, BinarySearchCompare *compare)
 {
-    Assert(*count < capacity, "Sorted array is full ({} elements)", fmt_int(capacity));
-    i64 idx = binary_search__upper_bound(base, *count, elem_size, key, compare);
-    u8 *slot = cast(u8*) base + cast(u64) idx * elem_size;
+  Assert(*count < capacity, "Sorted array is full ({} elements)", fmt_int(capacity));
+  i64 idx = binary_search__upper_bound(base, *count, elem_size, key, compare);
+  u8 *slot = cast(u8*) base + cast(u64) idx * elem_size;
 
-    MemoryCopy(slot + elem_size, slot, cast(u64)(*count - idx) * elem_size);
-    MemoryCopy(slot, element, elem_size);
-    *count += 1;
-    return(idx);
+  MemoryCopy(slot + elem_size, slot, cast(u64)(*count - idx) * elem_size);
+  MemoryCopy(slot, element, elem_size);
+  *count += 1;
+  return(idx);
 }
 
 // (jd) Removes a known index, shifting the tail down.
 internal inline void
 _remove_swap(void *base, i64 *count, u64 elem_size, i64 idx)
 {
-    Assert(idx >= 0 && idx < *count, "Sorted array remove index {} out of range", fmt_int(idx));
-    u8 *slot = cast(u8*) base + cast(u64) idx * elem_size;
+  Assert(idx >= 0 && idx < *count, "Sorted array remove index {} out of range", fmt_int(idx));
+  u8 *slot = cast(u8*) base + cast(u64) idx * elem_size;
 
-    *count -= 1;
-    MemoryCopy(slot, slot + elem_size, cast(u64)(*count - idx) * elem_size);
+  *count -= 1;
+  MemoryCopy(slot, slot + elem_size, cast(u64)(*count - idx) * elem_size);
 }
 
 #define BINARY_SEARCH_LOWER_BOUND(arr, count, key, compare) binary_search__lower_bound((arr), (count), sizeof(*(arr)), (key), (compare))
@@ -204,36 +204,36 @@ _remove_swap(void *base, i64 *count, u64 elem_size, i64 idx)
 internal force_inline i64
 _linear_search_find(void *base, i64 count, u64 elem_size, void *element)
 {
-    for(i64 i = 0; i < count; ++i){
-        if(MemoryEqual(cast(u8*) base + cast(u64) i * elem_size, element, elem_size)){
-            return(i);
-        }
+  for(i64 i = 0; i < count; ++i){
+    if(MemoryEqual(cast(u8*) base + cast(u64) i * elem_size, element, elem_size)){
+      return(i);
     }
-    return(-1);
+  }
+  return(-1);
 }
 
 internal force_inline void
 _swap_remove_at(void *base, i64 *count, u64 elem_size, i64 idx)
 {
-    Assert(idx >= 0 && idx < *count, "Swap remove index {} out of range", fmt_int(idx));
-    *count -= 1;
-    u8 *slot = cast(u8*) base + cast(u64) idx * elem_size;
-    u8 *last = cast(u8*) base + cast(u64) *count * elem_size;
-    if(slot != last){
-        MemoryCopyNoAlias(slot, last, elem_size);
-    }
+  Assert(idx >= 0 && idx < *count, "Swap remove index {} out of range", fmt_int(idx));
+  *count -= 1;
+  u8 *slot = cast(u8*) base + cast(u64) idx * elem_size;
+  u8 *last = cast(u8*) base + cast(u64) *count * elem_size;
+  if(slot != last){
+    MemoryCopyNoAlias(slot, last, elem_size);
+  }
 }
 
 // Removes the first element with the same bytes as element, returns whether there was one
 internal force_inline b32
 _swap_remove(void *base, i64 *count, u64 elem_size, void *element)
 {
-    i64 idx = _linear_search_find(base, *count, elem_size, element);
-    if(idx < 0){
-        return(false);
-    }
-    _swap_remove_at(base, count, elem_size, idx);
-    return(true);
+  i64 idx = _linear_search_find(base, *count, elem_size, element);
+  if(idx < 0){
+    return(false);
+  }
+  _swap_remove_at(base, count, elem_size, idx);
+  return(true);
 }
 
 #define LINEAR_SEARCH_FIND(arr, count, element) _linear_search_find((arr), (count), sizeof(*(arr)), (element))
@@ -248,9 +248,9 @@ _swap_remove(void *base, i64 *count, u64 elem_size, void *element)
 /// Go to definition for example usage: pool_tests()
 
 typedef struct PoolHandle{
-    u32 idx;
-    u32 gen;
-    // u16 kind; // Use in multipool
+  u32 idx;
+  u32 gen;
+  // u16 kind; // Use in multipool
 }PoolHandle;
 
 internal u64        pool_handle_pack(PoolHandle h);
@@ -260,11 +260,11 @@ internal b32        pool_handle_is_default(PoolHandle h);
 #define POOL_DEFAULT_HANDLE (PoolHandle){0}
 
 typedef struct Pool{
-    u32 *idx_buffer; // allocated_count; maps handle -> raw_buffer index
-    u32  allocated_count;
-    // u32  head; // Make it a ring buffer when adding refcount to spread gen usage
-    // u32  tail;
-    u32  capacity;
+  u32 *idx_buffer; // allocated_count; maps handle -> raw_buffer index
+  u32  allocated_count;
+  // u32  head; // Make it a ring buffer when adding refcount to spread gen usage
+  // u32  tail;
+  u32  capacity;
 }Pool;
 
 internal void*      pool_init(Arena *arena, Pool *p, u32 capacity, u32 elem_size, u32 alignment);
@@ -275,8 +275,8 @@ internal PoolHandle pool_handle_get_default(Pool *p);
 // internal PoolHandle pool_handle_get_default(Pool *p, u32 elem_size, u8 *data);
 
 #define POOL(T) struct{ \
-    Pool pool; \
-    T *data; \
+  Pool pool; \
+  T *data; \
 }
 
 #define POOL_ELEM_(tp) (*(tp)->data)
@@ -299,17 +299,17 @@ internal PoolHandle pool_handle_get_default(Pool *p);
 typedef struct MemoryPoolBlock MemoryPoolBlock;
 struct MemoryPoolBlock
 {
-    MemoryPoolBlock *next;
+  MemoryPoolBlock *next;
 #if DOT_DEBUG
-    u64 tag;
+  u64 tag;
 #endif
-    u8 memory[];
+  u8 memory[];
 };
 
 typedef struct MemoryPool
 {
-    u32             block_size_b;
-    MemoryPoolBlock *next_free_block;
+  u32             block_size_b;
+  MemoryPoolBlock *next_free_block;
 }MemoryPool;
 
 internal MemoryPool memory_pool_create(u32 block_size);
@@ -323,14 +323,14 @@ internal void       memory_pool_free(MemoryPool *memory_pool, u8 *ptr);
 
 typedef struct
 {
-    u32 count;
-    u32 *data;
+  u32 count;
+  u32 *data;
 }MultiMemoryPoolBlockSizes;
 
 typedef struct MultiMemoryPool
 {
-    u32 pools_count;
-    MemoryPool *memoy_pools;
+  u32 pools_count;
+  MemoryPool *memoy_pools;
 }MultiMemoryPool;
 
 internal MultiMemoryPool multi_memory_pool_create(Arena *arena, MultiMemoryPoolBlockSizes create_info);
@@ -345,27 +345,27 @@ internal u8              *multi_memory_pool_alloc(Arena *arena, MultiMemoryPool 
 
 typedef struct TreePool
 {
-    Pool         pool;
-    PoolHandle  tree_root;
- 
-    // Offset off TreeHeader in node. Caching this to avoid passing T, node each time
-    u32         offsetoff_header;
+  Pool         pool;
+  PoolHandle  tree_root;
+
+  // Offset off TreeHeader in node. Caching this to avoid passing T, node each time
+  u32         offsetoff_header;
 }TreePool;
 
 typedef struct TreeHeader
 {
-    PoolHandle sibling;
-    PoolHandle last_child; // should we embed the pool? or just pass it in in the methods
+  PoolHandle sibling;
+  PoolHandle last_child; // should we embed the pool? or just pass it in in the methods
 }TreeHeader;
 
 typedef struct TreeIterator
 {
-    TreePool   *tree_pool;
-    PoolHandle *stack;
-    u32         elem_size;
-    u8         *data;
-    u32         stack_idx;
-    u32         stack_capacity;
+  TreePool   *tree_pool;
+  PoolHandle *stack;
+  u32         elem_size;
+  u8         *data;
+  u32         stack_idx;
+  u32         stack_capacity;
 }TreeIterator;
 
 // internal u8 *tree_push_front(Pool *p, TreeHeader *header, u32 elem_size, u32 header_offset);
@@ -381,9 +381,10 @@ internal TreeIterator   tree_iter_begin(Arena *arena, TreePool *tree_pool, u32 e
 internal PoolHandle     tree_iter_next(TreeIterator *it);
 
 #define TREE_POOL(T) \
-struct{ \
-    TreePool tree_pool; \
-    T *data; \
+struct \
+{ \
+  TreePool tree_pool; \
+  T *data; \
 }
 
 #define TREE_BASE_(ttp) (ttp)->tree_pool

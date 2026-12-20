@@ -8,8 +8,8 @@
 // reached, exit_point_requested turns true and the main loop shuts down normally
 typedef struct ExitPointCtx
 {
-    String8 target;
-    b8      requested;
+  String8 target;
+  b8      requested;
 }ExitPointCtx;
 
 ////////////////////////////////////////////////////////////////

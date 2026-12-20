@@ -37,8 +37,8 @@ typedef struct FMT_Args FMT_Args;
 
 typedef struct SizeAlign
 {
-    i64 size;
-    i64 align;
+  i64 size;
+  i64 align;
 }SizeAlign;
 
 #endif // !BASE_TYPES_H

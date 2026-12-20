@@ -29,34 +29,34 @@
 #define global          static
 
 #if DOT_COMPILER_MSVC || (DOT_COMPILER_CLANG && DOT_OS_WINDOWS)
-#   pragma section(".rdata$", read)
-#   define read_only __declspec(allocate(".rdata$"))
+# pragma section(".rdata$", read)
+# define read_only __declspec(allocate(".rdata$"))
 #elif DOT_COMPILER_CLANG && DOT_OS_POSIX
-// #   define read_only __attribute__((section(".rodata")))
-#   define read_only const
+// # define read_only __attribute__((section(".rodata")))
+# define read_only const
 #else
-#   define read_only
+# define read_only
 #endif
 //
 // Keep this around for when using sorting functions
 #if DOT_COMPILER_MSVC
-#   define force_inline         __forceinline
-#   define no_inline            __declspec(noinline)
-#   define COMPILER_RESET(ptr)  __assume(ptr)
+# define force_inline         __forceinline
+# define no_inline            __declspec(noinline)
+# define COMPILER_RESET(ptr)  __assume(ptr)
 #elif DOT_COMPILER_GCC || DOT_COMPILER_CLANG
-#   define force_inline         inline __attribute__((always_inline))
-#   define no_inline            __attribute__((noinline))
-#   define COMPILER_RESET(ptr)
+# define force_inline         inline __attribute__((always_inline))
+# define no_inline            __attribute__((noinline))
+# define COMPILER_RESET(ptr)
 #endif
 
 #ifndef thread_local
-#   if DOT_COMPILER_MSVC
-#       define thread_local __declspec(thread)
-#   elif DOT_COMPILER_GCC || DOT_COMPILER_CLANG
-#       define thread_local __thread
-#   else
-#       error "No thread-local storage keyword available for this compiler"
-#   endif
+# if DOT_COMPILER_MSVC
+#   define thread_local __declspec(thread)
+# elif DOT_COMPILER_GCC || DOT_COMPILER_CLANG
+#   define thread_local __thread
+# else
+#   error "No thread-local storage keyword available for this compiler"
+# endif
 #endif
 
 ////////////////////////////////////////////////////////////////
@@ -98,25 +98,25 @@
 //
 
 #if defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
-#   define DOT_HAS_C11 1
+# define DOT_HAS_C11 1
 #else
-#   define DOT_HAS_C11 0
+# define DOT_HAS_C11 0
 #endif
 
 // __typeof__ works in every -std mode (C23 included) on GCC/Clang, on TinyCC and on MSVC 19.39+
 #if defined(DOT_NO_TYPEOF)
-#   define DOT_HAS_TYPEOF 0
+# define DOT_HAS_TYPEOF 0
 #elif DOT_COMPILER_CLANG || DOT_COMPILER_GCC || defined(__TINYC__) || (DOT_COMPILER_MSVC && _MSC_VER >= 1939)
-#   define DOT_HAS_TYPEOF 1
-#   define SafeTypeOf(x)   __typeof__(x)
+# define DOT_HAS_TYPEOF 1
+# define SafeTypeOf(x)   __typeof__(x)
 #else
-#   define DOT_HAS_TYPEOF 0
+# define DOT_HAS_TYPEOF 0
 #endif
 
 #if DOT_HAS_TYPEOF
-#   define cast_typeof(x) (SafeTypeOf(x))
+# define cast_typeof(x) (SafeTypeOf(x))
 #else
-#   define cast_typeof(x)
+# define cast_typeof(x)
 #endif
 
 ////////////////////////////////////////////////////////////////
@@ -125,19 +125,19 @@
 
 // (jd) StaticAssertExpression is used as a compile time assert expression. Can be composed with other expressions
 #if DOT_HAS_C11
-#   define StaticAssert(cond, ...)         _Static_assert(cond, "" __VA_ARGS__)
-#   define StaticAssertExpression(cond, ...)    (0 * sizeof(struct { StaticAssert(cond, __VA_ARGS__); char _dummy; }))
+# define StaticAssert(cond, ...)         _Static_assert(cond, "" __VA_ARGS__)
+# define StaticAssertExpression(cond, ...)    (0 * sizeof(struct { StaticAssert(cond, __VA_ARGS__); char _dummy; }))
 #else
-#   define StaticAssert(cond, ...)         typedef int DOT_CONCAT(StaticAssert, __COUNTER__) [(cond) ? 1 : -1]
-#   define StaticAssertExpression(cond, ...)    (0 * sizeof(char[(cond) ? 1 : -1]))
+# define StaticAssert(cond, ...)         typedef int DOT_CONCAT(StaticAssert, __COUNTER__) [(cond) ? 1 : -1]
+# define StaticAssertExpression(cond, ...)    (0 * sizeof(char[(cond) ? 1 : -1]))
 #endif
 
 // For struct bodies, where only _Static_assert is allowed. Carries its own ';' so the whole
 // statement compiles out before C11
 #if DOT_HAS_C11
-#   define StaticAssertStructBody(cond, ...)   _Static_assert(cond, "" __VA_ARGS__);
+# define StaticAssertStructBody(cond, ...)   _Static_assert(cond, "" __VA_ARGS__);
 #else
-#   define StaticAssertStructBody(cond, ...)
+# define StaticAssertStructBody(cond, ...)
 #endif
 
 #define StaticAssertStrlen(s, n) StaticAssertExpression(sizeof(s) - 1 == (n), "string literal length is not " #n)
@@ -238,34 +238,34 @@
 // Switch
 
 #if DOT_COMPILER_CLANG || (DOT_COMPILER_GCC && __GNUC__ >= 7)
-#   define DOT_FALLTHROUGH __attribute__((fallthrough))
+# define DOT_FALLTHROUGH __attribute__((fallthrough))
 #else
-#   define DOT_FALLTHROUGH /* fallthrough */
+# define DOT_FALLTHROUGH /* fallthrough */
 #endif
 
 #if DOT_COMPILER_CLANG
-#   define DOT_ALLOW_PARTIAL_SWITCH \
+# define DOT_ALLOW_PARTIAL_SWITCH \
         _Pragma("clang diagnostic push") \
         _Pragma("clang diagnostic ignored \"-Wswitch-enum\"") \
         _Pragma("clang diagnostic ignored \"-Wswitch\"")
-#   define DOT_RESTORE_PARTIAL_SWITCH   _Pragma("clang diagnostic pop")
+# define DOT_RESTORE_PARTIAL_SWITCH   _Pragma("clang diagnostic pop")
 #elif DOT_COMPILER_GCC
-#   define DOT_ALLOW_PARTIAL_SWITCH \
+# define DOT_ALLOW_PARTIAL_SWITCH \
         _Pragma("GCC diagnostic push") \
         _Pragma("GCC diagnostic ignored \"-Wswitch-enum\"")
         // _Pragma("GCC diagnostic ignored \"-Wswitch\"")
-#   define DOT_RESTORE_PARTIAL_SWITCH   _Pragma("GCC diagnostic pop")
+# define DOT_RESTORE_PARTIAL_SWITCH   _Pragma("GCC diagnostic pop")
 #elif DOT_COMPILER_MSVC
 // 4061: enumerator not handled by a case label (switch has default)
 // 4062: enumerator not handled by a case label (switch has no default)
-#   define DOT_ALLOW_PARTIAL_SWITCH \
+# define DOT_ALLOW_PARTIAL_SWITCH \
         __pragma(warning(push)) \
         __pragma(warning(disable: 4061 4062))
-#   define DOT_RESTORE_PARTIAL_SWITCH   __pragma(warning(pop))
+# define DOT_RESTORE_PARTIAL_SWITCH   __pragma(warning(pop))
 #else
     // MSVC or unknown compiler
-#   define DOT_ALLOW_PARTIAL_SWITCH
-#   define DOT_RESTORE_PARTIAL_SWITCH
+# define DOT_ALLOW_PARTIAL_SWITCH
+# define DOT_RESTORE_PARTIAL_SWITCH
 #endif
 
 #define partial_switch_begin(cond)  DOT_ALLOW_PARTIAL_SWITCH; switch(cond)
@@ -276,11 +276,11 @@
 // Processor hints
 
 #if defined(__GNUC__) || defined(__clang__)
-#   define DOT_LIKELY(x)    __builtin_expect(!!(x), 1)
-#   define DOT_UNLIKELY(x)  __builtin_expect(!!(x), 0)
+# define DOT_LIKELY(x)    __builtin_expect(!!(x), 1)
+# define DOT_UNLIKELY(x)  __builtin_expect(!!(x), 0)
 #else
-#   define DOT_LIKELY(x)    (x)
-#   define DOT_UNLIKELY(x)  (x)
+# define DOT_LIKELY(x)    (x)
+# define DOT_UNLIKELY(x)  (x)
 #endif
 
 ////////////////////////////////////////////////////////////////
@@ -321,44 +321,44 @@
 
 // _Alignof
 #if DOT_COMPILER_MSVC
-#   define AlignOf(T) __alignof(T)
+# define AlignOf(T) __alignof(T)
 #elif DOT_COMPILER_CLANG || DOT_COMPILER_GCC
-#   define AlignOf(T) __alignof__(T)
+# define AlignOf(T) __alignof__(T)
 #else
-#   error alignof not defined for this compiler.
+# error alignof not defined for this compiler.
 #endif
 
 #if (DOT_COMPILER_GCC && __GNUC__ >= 4) || DOT_COMPILER_CLANG
-#   define OffsetOf(T,member)   (__builtin_offsetof(T,member))
+# define OffsetOf(T,member)   (__builtin_offsetof(T,member))
 #else
-#   define OffsetOf(T, member)  ((usize)&(((T*)0)->member))
+# define OffsetOf(T, member)  ((usize)&(((T*)0)->member))
 #endif
 
 // AlignOf / OffsetOf from an expression (ptr points at the struct) instead of a type name.
 // Without typeof: (1 ? 0 : ptr) is a null pointer of ptr's type, and the alignment of a size is at
 // most its lowest set bit, which over-aligns but never under-aligns
 #if DOT_HAS_TYPEOF
-#   define ExprAlignOf(x)               AlignOf(SafeTypeOf(x))
-#   define ExprOffsetOf(ptr, member)    OffsetOf(SafeTypeOf(*(ptr)), member)
+# define ExprAlignOf(x)               AlignOf(SafeTypeOf(x))
+# define ExprOffsetOf(ptr, member)    OffsetOf(SafeTypeOf(*(ptr)), member)
 #else
-#   if DOT_COMPILER_CLANG || DOT_COMPILER_GCC
-#       define ExprAlignOf(x)          __alignof__(x)
-#   else
-#       define ExprAlignOf(x)          (sizeof(x) & (~sizeof(x) + 1))
-#   endif
-#   define ExprOffsetOf(ptr, member)   ((usize)&((1 ? 0 : (ptr))->member))
+# if DOT_COMPILER_CLANG || DOT_COMPILER_GCC
+#   define ExprAlignOf(x)          __alignof__(x)
+# else
+#   define ExprAlignOf(x)          (sizeof(x) & (~sizeof(x) + 1))
+# endif
+# define ExprOffsetOf(ptr, member)   ((usize)&((1 ? 0 : (ptr))->member))
 #endif
 
 #define DOT_CONTAINER_OF(ptr, type, member) ((type *)((u8 *)(ptr) - offsetof(type, member)))
 
 #if DOT_COMPILER_CLANG || DOT_COMPILER_GCC
-#   define alignas(a)   __attribute((aligned(a)))
+# define alignas(a)   __attribute((aligned(a)))
 #elif DOT_COMPILER_MSVC
-#   define alignas(a)   __declspec(align(a))
+# define alignas(a)   __declspec(align(a))
 #endif
 
 #ifndef VariableSwap
-#   define VariableSwap(Type, a, b) do { Type tmp = (a); (a) = (b); (b) = tmp; } while (0)
+# define VariableSwap(Type, a, b) do { Type tmp = (a); (a) = (b); (b) = tmp; } while (0)
 #endif
 
 #define AlignPow2(x, align)         (((x) + (align) - 1) & (~((align) - 1)))
@@ -391,9 +391,9 @@
 // Intrinsics
 
 #if DOT_COMPILER_MSVC
-#   include <intrin.h>
+# include <intrin.h>
 #elif (DOT_COMPILER_CLANG || DOT_COMPILER_GCC) && (DOT_ARCH_X86 || DOT_ARCH_X64)
-#   include <x86intrin.h>
+# include <x86intrin.h>
 #endif
 
 internal inline u32
@@ -406,7 +406,7 @@ u64_highest_set_bit(u64 x)
 #elif DOT_COMPILER_CLANG || DOT_COMPILER_GCC
     return(63 - cast(u32)__builtin_clzll(x));
 #else
-#   error "Bit scan not defined for this compiler."
+# error "Bit scan not defined for this compiler."
 #endif
 }
 
@@ -420,7 +420,7 @@ u64_lowest_set_bit(u64 x)
 #elif DOT_COMPILER_CLANG || DOT_COMPILER_GCC
     return(cast(u32)__builtin_ctzll(x));
 #else
-#   error "Bit scan not defined for this compiler."
+# error "Bit scan not defined for this compiler."
 #endif
 }
 
@@ -436,21 +436,21 @@ u64_next_pow2(u64 x)
 
 // NOTE: revisit atomics, also grabbed this from raddbg for the stacktrace thing for now
 #if DOT_COMPILER_MSVC
-#   if DOT_ARCH_X64
-#       define ins_atomic_u32_eval_cond_assign(x,k,c)   _InterlockedCompareExchange((long *)(x), (k), (c))
-#       define ins_atomic_u32_add_eval(x,c)             ((u32)_InterlockedExchangeAdd((long *)(x), (long)(c)) + (c))
-#       define ins_atomic_u64_add_eval(x,c)             ((u64)_InterlockedExchangeAdd64((__int64 *)(x), (__int64)(c)) + (c))
-#       define ins_atomic_i64_add_eval(x,c)             ((i64)_InterlockedExchangeAdd64((__int64 *)(x), (__int64)(c)) + (c))
-#   else
-#       error "Atomic intrinsics not defined for this compiler / architecture combination."
-#   endif
+# if DOT_ARCH_X64
+#   define ins_atomic_u32_eval_cond_assign(x,k,c)   _InterlockedCompareExchange((long *)(x), (k), (c))
+#   define ins_atomic_u32_add_eval(x,c)             ((u32)_InterlockedExchangeAdd((long *)(x), (long)(c)) + (c))
+#   define ins_atomic_u64_add_eval(x,c)             ((u64)_InterlockedExchangeAdd64((__int64 *)(x), (__int64)(c)) + (c))
+#   define ins_atomic_i64_add_eval(x,c)             ((i64)_InterlockedExchangeAdd64((__int64 *)(x), (__int64)(c)) + (c))
+# else
+#   error "Atomic intrinsics not defined for this compiler / architecture combination."
+# endif
 #elif DOT_COMPILER_CLANG || DOT_COMPILER_GCC
-#   define ins_atomic_u32_eval_cond_assign(x,k,c)   ({ u32 _new = (c); __atomic_compare_exchange_n((u32 *)(x),&_new,(k),0,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST); _new; })
-#   define ins_atomic_u32_add_eval(x,c)             __atomic_add_fetch((u32 *)(x), (c), __ATOMIC_SEQ_CST)
-#   define ins_atomic_u64_add_eval(x,c)             __atomic_add_fetch((u64 *)(x), (c), __ATOMIC_SEQ_CST)
-#   define ins_atomic_i64_add_eval(x,c)             __atomic_add_fetch((i64 *)(x), (c), __ATOMIC_SEQ_CST)
+# define ins_atomic_u32_eval_cond_assign(x,k,c)   ({ u32 _new = (c); __atomic_compare_exchange_n((u32 *)(x),&_new,(k),0,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST); _new; })
+# define ins_atomic_u32_add_eval(x,c)             __atomic_add_fetch((u32 *)(x), (c), __ATOMIC_SEQ_CST)
+# define ins_atomic_u64_add_eval(x,c)             __atomic_add_fetch((u64 *)(x), (c), __ATOMIC_SEQ_CST)
+# define ins_atomic_i64_add_eval(x,c)             __atomic_add_fetch((i64 *)(x), (c), __ATOMIC_SEQ_CST)
 #else
-#    error "Atomic intrinsics not defined for this compiler / architecture."
+#  error "Atomic intrinsics not defined for this compiler / architecture."
 #endif
 
 ////////////////////////////////////////////////////////////////
@@ -458,15 +458,15 @@ u64_next_pow2(u64 x)
 // C static init
 
 #if DOT_COMPILER_MSVC
-#   pragma section(".CRT$XCU",read)
-#   define DOT_CONSTRUCTOR2_(fn, p) \
+# pragma section(".CRT$XCU",read)
+# define DOT_CONSTRUCTOR2_(fn, p) \
         static void fn(void); \
         __declspec(allocate(".CRT$XCU")) void (*fn##_)(void) = fn; \
         __pragma(comment(linker,"/include:" p #fn "_")) \
         static void fn(void)
-#   define DOT_CONSTRUCTOR(fn)  DOT_CONSTRUCTOR2_(fn,"")
+# define DOT_CONSTRUCTOR(fn)  DOT_CONSTRUCTOR2_(fn,"")
 #else
-#   define DOT_CONSTRUCTOR(fn)  __attribute__((constructor)) static void fn(void)
+# define DOT_CONSTRUCTOR(fn)  __attribute__((constructor)) static void fn(void)
 #endif
 
 ////////////////////////////////////////////////////////////////
@@ -481,7 +481,7 @@ u64_next_pow2(u64 x)
 #define LINKER_SECTION_SUFIX(T, sufix)  DOT_STR(DOT_CONCAT(LINKER_SECTION_NAME(T), sufix))
 
 #if DOT_OS_WINDOWS
-#   define LINKER_SECTION_DECLARE(T) \
+# define LINKER_SECTION_DECLARE(T) \
         StaticAssert(sizeof(T) % 16 == 0, "T must be 16-byte sized for section iteration to stay aligned, add alignas(16) to T"); \
         __pragma(data_seg(LINKER_SECTION_SUFIX(T, $a))) \
         __pragma(data_seg(LINKER_SECTION_SUFIX(T, $m))) \
@@ -491,30 +491,30 @@ u64_next_pow2(u64 x)
         __declspec(selectany) __declspec(allocate(LINKER_SECTION_SUFIX(T, $a))) T DOT_CONCAT(dot_sec_begin_, T) = {0}; \
         __declspec(selectany) __declspec(allocate(LINKER_SECTION_SUFIX(T, $z))) T DOT_CONCAT(dot_sec_end_,   T) = {0}
 
-#   define LINKER_SECTION_BEGIN(T)  (&DOT_CONCAT(dot_sec_begin_, T) + 1)
-#   define LINKER_SECTION_END(T)    (&DOT_CONCAT(dot_sec_end_, T))
+# define LINKER_SECTION_BEGIN(T)  (&DOT_CONCAT(dot_sec_begin_, T) + 1)
+# define LINKER_SECTION_END(T)    (&DOT_CONCAT(dot_sec_end_, T))
 
-#   if DOT_COMPILER_MSVC
-#       define LINKER_SECTION_ITEM(T)  __declspec(allocate(LINKER_SECTION_SUFIX(T, $m))) static T
-#   else
-#       define LINKER_SECTION_ITEM(T)  __declspec(allocate(LINKER_SECTION_SUFIX(T, $m))) __attribute__((no_sanitize("address"), used)) static T
-#   endif
+# if DOT_COMPILER_MSVC
+#   define LINKER_SECTION_ITEM(T)  __declspec(allocate(LINKER_SECTION_SUFIX(T, $m))) static T
+# else
+#   define LINKER_SECTION_ITEM(T)  __declspec(allocate(LINKER_SECTION_SUFIX(T, $m))) __attribute__((no_sanitize("address"), used)) static T
+# endif
 #else
-#   define LINKER_SECTION_DECLARE(T) \
+# define LINKER_SECTION_DECLARE(T) \
         StaticAssert(sizeof(T) % 16 == 0, "T must be 16-byte sized for section iteration to stay aligned, add alignas(16) to T"); \
         extern T DOT_CONCAT(__start_, LINKER_SECTION_NAME(T))[] __attribute__((weak)), DOT_CONCAT(__stop_, LINKER_SECTION_NAME(T))[] __attribute__((weak))
 
-#   define LINKER_SECTION_BEGIN(T)  DOT_CONCAT(__start_, LINKER_SECTION_NAME(T))
-#   define LINKER_SECTION_END(T)    DOT_CONCAT(__stop_,  LINKER_SECTION_NAME(T))
+# define LINKER_SECTION_BEGIN(T)  DOT_CONCAT(__start_, LINKER_SECTION_NAME(T))
+# define LINKER_SECTION_END(T)    DOT_CONCAT(__stop_,  LINKER_SECTION_NAME(T))
 
-#   define LINKER_SECTION_ITEM(T)  __attribute__((no_sanitize("address"), used, retain, section(LINKER_SECTION_SUFIX(T, )))) static T
+# define LINKER_SECTION_ITEM(T)  __attribute__((no_sanitize("address"), used, retain, section(LINKER_SECTION_SUFIX(T, )))) static T
 #endif
 
 #if DOT_OS_WINDOWS && DOT_DEBUG
 internal void *dot__section_padding_check(void *begin, void *end, u64 item_size, const char *section_name);
-#   define LINKER_SECTION_BEGIN_CHECKED(T)  (cast(T*)dot__section_padding_check(LINKER_SECTION_BEGIN(T), LINKER_SECTION_END(T), sizeof(T), LINKER_SECTION_SUFIX(T, )))
+# define LINKER_SECTION_BEGIN_CHECKED(T)  (cast(T*)dot__section_padding_check(LINKER_SECTION_BEGIN(T), LINKER_SECTION_END(T), sizeof(T), LINKER_SECTION_SUFIX(T, )))
 #else
-#   define LINKER_SECTION_BEGIN_CHECKED(T)  LINKER_SECTION_BEGIN(T)
+# define LINKER_SECTION_BEGIN_CHECKED(T)  LINKER_SECTION_BEGIN(T)
 #endif
 
 #define EachLinkerSectionItem(T, it)  (T *it = LINKER_SECTION_BEGIN_CHECKED(T); it < LINKER_SECTION_END(T); ++it)

@@ -3,42 +3,42 @@
 
 enum
 {
-    RN_RENDER_GRAPH_USES_PER_PASS_MAX = 16,
-    RN_RENDER_GRAPH_NAME_MAX          = 64,
+  RN_RENDER_GRAPH_USES_PER_PASS_MAX = 16,
+  RN_RENDER_GRAPH_NAME_MAX          = 64,
 };
 
 typedef enum RN_RenderGraphPassKind
 {
-    RN_RenderGraphPassKind_Raster,
-    RN_RenderGraphPassKind_Compute,
-    RN_RenderGraphPassKind_Task,
-    RN_RenderGraphPassKind_Copy,
-    RN_RenderGraphPassKind_Count,
+  RN_RenderGraphPassKind_Raster,
+  RN_RenderGraphPassKind_Compute,
+  RN_RenderGraphPassKind_Task,
+  RN_RenderGraphPassKind_Copy,
+  RN_RenderGraphPassKind_Count,
 }RN_RenderGraphPassKind;
 
 typedef enum RN_RenderGraphUseKind
 {
-    RN_RenderGraphUseKind_Read,
-    RN_RenderGraphUseKind_Write,
-    RN_RenderGraphUseKind_WriteConcurrent, // writers that may overlap (atomics, disjoint ranges) group like reads
-    RN_RenderGraphUseKind_ColorTarget,
-    RN_RenderGraphUseKind_DepthTarget,
-    RN_RenderGraphUseKind_DepthTargetReadOnly,
-    RN_RenderGraphUseKind_DrawInput,       // indirect arguments and index data
-    RN_RenderGraphUseKind_Count,
+  RN_RenderGraphUseKind_Read,
+  RN_RenderGraphUseKind_Write,
+  RN_RenderGraphUseKind_WriteConcurrent, // writers that may overlap (atomics, disjoint ranges) group like reads
+  RN_RenderGraphUseKind_ColorTarget,
+  RN_RenderGraphUseKind_DepthTarget,
+  RN_RenderGraphUseKind_DepthTargetReadOnly,
+  RN_RenderGraphUseKind_DrawInput,       // indirect arguments and index data
+  RN_RenderGraphUseKind_Count,
 }RN_RenderGraphUseKind;
 
 typedef enum RN_RenderGraphResourceKind
 {
-    RN_RenderGraphResourceKind_Transient,
-    RN_RenderGraphResourceKind_Imported,
+  RN_RenderGraphResourceKind_Transient,
+  RN_RenderGraphResourceKind_Imported,
 }RN_RenderGraphResourceKind;
 
 // Index + 1 into the graph's resources for the current build, zero is no resource. Not an RB handle:
 // RB_HANDLE_VALID masks the low tag bits
 typedef struct RN_RenderGraphResource
 {
-    u64 h;
+  u64 h;
 }RN_RenderGraphResource;
 
 typedef struct RN_RenderGraph            RN_RenderGraph;
@@ -51,165 +51,165 @@ typedef void RN_RenderGraphRecordFn(RN_FrameRecordCtx *record, RN_RenderGraph *g
 typedef u32 RN_RenderGraphOrderFlags;
 enum
 {
-    RN_RenderGraphOrderBit_Read       = 0,
-    RN_RenderGraphOrderBit_Write      = DOT_BIT(0),
-    RN_RenderGraphOrderBit_Concurrent = DOT_BIT(1),
+  RN_RenderGraphOrderBit_Read       = 0,
+  RN_RenderGraphOrderBit_Write      = DOT_BIT(0),
+  RN_RenderGraphOrderBit_Concurrent = DOT_BIT(1),
 };
 
 typedef u32 RN_RenderGraphOrderMask;
 enum
 {
-    RN_RenderGraphOrderMask_Read        = RN_RenderGraphOrderBit_Read,
-    RN_RenderGraphOrderMask_Write       = RN_RenderGraphOrderBit_Write,
-    RN_RenderGraphOrderMask_Concurrent  = RN_RenderGraphOrderBit_Write | RN_RenderGraphOrderBit_Concurrent,
+  RN_RenderGraphOrderMask_Read        = RN_RenderGraphOrderBit_Read,
+  RN_RenderGraphOrderMask_Write       = RN_RenderGraphOrderBit_Write,
+  RN_RenderGraphOrderMask_Concurrent  = RN_RenderGraphOrderBit_Write | RN_RenderGraphOrderBit_Concurrent,
 };
 
 typedef u32 RN_RenderGraphShaderStageMask;
 enum
 {
-    RN_RenderGraphShaderStageMask_Raster  = RB_StageBit_Vertex | RB_StageBit_Fragment,
-    RN_RenderGraphShaderStageMask_Task    = RB_StageBit_Task | RB_StageBit_Mesh | RB_StageBit_Fragment,
-    RN_RenderGraphShaderStageMask_Compute = RB_StageBit_Compute,
+  RN_RenderGraphShaderStageMask_Raster  = RB_StageBit_Vertex | RB_StageBit_Fragment,
+  RN_RenderGraphShaderStageMask_Task    = RB_StageBit_Task | RB_StageBit_Mesh | RB_StageBit_Fragment,
+  RN_RenderGraphShaderStageMask_Compute = RB_StageBit_Compute,
 };
 
 typedef u32 RN_RenderGraphAccessMask;
 enum
 {
-    RN_RenderGraphAccessMask_ColorTarget      = RB_AccessBit_ColorRead | RB_AccessBit_ColorWrite,
-    RN_RenderGraphAccessMask_DepthTarget      = RB_AccessBit_DepthStencilRead | RB_AccessBit_DepthStencilWrite,
-    RN_RenderGraphAccessMask_DrawInputIndexed = RB_AccessBit_IndirectRead | RB_AccessBit_IndexRead,
-    RN_RenderGraphAccessMask_Write            = RB_AccessBit_TransferWrite | RB_AccessBit_ShaderWrite | RB_AccessBit_ColorWrite | RB_AccessBit_DepthStencilWrite,
+  RN_RenderGraphAccessMask_ColorTarget      = RB_AccessBit_ColorRead | RB_AccessBit_ColorWrite,
+  RN_RenderGraphAccessMask_DepthTarget      = RB_AccessBit_DepthStencilRead | RB_AccessBit_DepthStencilWrite,
+  RN_RenderGraphAccessMask_DrawInputIndexed = RB_AccessBit_IndirectRead | RB_AccessBit_IndexRead,
+  RN_RenderGraphAccessMask_Write            = RB_AccessBit_TransferWrite | RB_AccessBit_ShaderWrite | RB_AccessBit_ColorWrite | RB_AccessBit_DepthStencilWrite,
 };
 
 typedef struct RN_RenderGraphAccess
 {
-    RB_StageFlags  stage_flags;
-    RB_AccessFlags access_flags;
+  RB_StageFlags  stage_flags;
+  RB_AccessFlags access_flags;
 }RN_RenderGraphAccess;
 
 // What one use kind means for one pass kind
 typedef struct RN_RenderGraphUseInfo
 {
-    RN_RenderGraphAccess    access;
-    RN_RenderGraphOrderMask order;
-    RB_TextureUsageFlags    texture_usage_flags;
+  RN_RenderGraphAccess    access;
+  RN_RenderGraphOrderMask order;
+  RB_TextureUsageFlags    texture_usage_flags;
 }RN_RenderGraphUseInfo;
 
 // Uses of one resource by one pass are merged into one
 typedef struct RN_RenderGraphPassUse
 {
-    RN_RenderGraphResource  resource;
-    RN_RenderGraphAccess    access;
-    RN_RenderGraphOrderMask order;
-    RB_TextureUsageFlags    texture_usage_flags;
+  RN_RenderGraphResource  resource;
+  RN_RenderGraphAccess    access;
+  RN_RenderGraphOrderMask order;
+  RB_TextureUsageFlags    texture_usage_flags;
 }RN_RenderGraphPassUse;
 
 typedef struct RN_RenderGraphPass
 {
-    String8                 name;
-    RN_RenderGraphPassKind  kind;
-    RN_RenderGraphRecordFn *record;
-    void                   *module;
+  String8                 name;
+  RN_RenderGraphPassKind  kind;
+  RN_RenderGraphRecordFn *record;
+  void                   *module;
 
-    RN_RenderGraphPassUse uses[RN_RENDER_GRAPH_USES_PER_PASS_MAX];
-    i64                   use_count;
+  RN_RenderGraphPassUse uses[RN_RENDER_GRAPH_USES_PER_PASS_MAX];
+  i64                   use_count;
 
-    i64 batch_index;
+  i64 batch_index;
 }RN_RenderGraphPass;
 
 // A run of uses on one resource's timeline: one write, or consecutive reads, or consecutive concurrent writes
 typedef struct RN_RenderGraphTimelineEntry
 {
-    i64                     previous_timeline_entry_index; // -1 when this is the resource's first entry in the build
-    RN_RenderGraphAccess    access;
-    RN_RenderGraphOrderMask order;
+  i64                     previous_timeline_entry_index; // -1 when this is the resource's first entry in the build
+  RN_RenderGraphAccess    access;
+  RN_RenderGraphOrderMask order;
 
-    i64 first_batch_index;
-    i64 last_batch_index;
+  i64 first_batch_index;
+  i64 last_batch_index;
 }RN_RenderGraphTimelineEntry;
 
 typedef struct RN_RenderGraphTexture
 {
-    RB_Texture     texture;
-    RB_RenderView  render_view;
-    RN_TextureSlot sampled_slot;
+  RB_Texture     texture;
+  RB_RenderView  render_view;
+  RN_TextureSlot sampled_slot;
 }RN_RenderGraphTexture;
 
 typedef struct RN_RenderGraphResourceData
 {
-    String8                    name;
-    RN_RenderGraphResourceKind kind;
-    RB_TextureDesc             desc;    // transients only
-    RN_RenderGraphTexture      texture; // set by import, or by realize for transients
+  String8                    name;
+  RN_RenderGraphResourceKind kind;
+  RB_TextureDesc             desc;    // transients only
+  RN_RenderGraphTexture      texture; // set by import, or by realize for transients
 
-    i64 first_timeline_entry_index; // -1 until a pass uses it
-    i64 last_timeline_entry_index;  // -1 until a pass uses it
+  i64 first_timeline_entry_index; // -1 until a pass uses it
+  i64 last_timeline_entry_index;  // -1 until a pass uses it
 
-    // Lifetime, set by compile: the first batch of the first entry to the last batch of the last
-    i64 first_batch_index;
-    i64 last_batch_index;
+  // Lifetime, set by compile: the first batch of the first entry to the last batch of the last
+  i64 first_batch_index;
+  i64 last_batch_index;
 
-    // Transient heap placement, set by realize
-    SizeAlign heap_size_align;
-    i64       heap_offset;
-    b8        is_aliased;       // shares bytes with another used transient in this build
-    b8        needs_initialize; // its bytes may hold another texture's data when its lifetime starts
+  // Transient heap placement, set by realize
+  SizeAlign heap_size_align;
+  i64       heap_offset;
+  b8        is_aliased;       // shares bytes with another used transient in this build
+  b8        needs_initialize; // its bytes may hold another texture's data when its lifetime starts
 }RN_RenderGraphResourceData;
 
 // The global barrier recorded before a batch's passes
 typedef struct RN_RenderGraphBarrier
 {
-    RN_RenderGraphAccess before;
-    RN_RenderGraphAccess after;
+  RN_RenderGraphAccess before;
+  RN_RenderGraphAccess after;
 }RN_RenderGraphBarrier;
 
 // A transient's GPU objects, kept across builds and matched by name, description and heap offset.
 // The desc has no debug name, name_storage holds it so entries can move
 typedef struct RN_RenderGraphCachedTexture
 {
-    u8             name_storage[RN_RENDER_GRAPH_NAME_MAX];
-    i64            name_size;
-    RB_TextureDesc desc;
-    i64            heap_offset;
+  u8             name_storage[RN_RENDER_GRAPH_NAME_MAX];
+  i64            name_size;
+  RB_TextureDesc desc;
+  i64            heap_offset;
 
-    RN_Texture    texture;
-    RB_RenderView render_view;
+  RN_Texture    texture;
+  RB_RenderView render_view;
 
-    u64 last_used_build;
-    b8  was_aliased_in_last_used_build;
+  u64 last_used_build;
+  b8  was_aliased_in_last_used_build;
 }RN_RenderGraphCachedTexture;
 
 struct RN_RenderGraph
 {
-    Arena *arena;
+  Arena *arena;
 
-    u64 build_count;
+  u64 build_count;
 
-    RN_RenderGraphPass *passes;
-    i64                 pass_count;
+  RN_RenderGraphPass *passes;
+  i64                 pass_count;
 
-    RN_RenderGraphResourceData *resources;
-    i64                         resource_count;
+  RN_RenderGraphResourceData *resources;
+  i64                         resource_count;
 
-    RN_RenderGraphTimelineEntry *timeline_entries;
-    i64                          timeline_entry_count;
+  RN_RenderGraphTimelineEntry *timeline_entries;
+  i64                          timeline_entry_count;
 
-    RN_RenderGraphBarrier *batch_barriers;
-    i64                    batch_count;
+  RN_RenderGraphBarrier *batch_barriers;
+  i64                    batch_count;
 
-    // Last access to every resource in the previous execution; the first barrier of the next one waits on it
-    RN_RenderGraphAccess previous_execution_last_access;
-    RN_RenderGraphAccess current_build_last_access;
+  // Last access to every resource in the previous execution; the first barrier of the next one waits on it
+  RN_RenderGraphAccess previous_execution_last_access;
+  RN_RenderGraphAccess current_build_last_access;
 
-    i64 executing_pass_index; // -1 outside execute
+  i64 executing_pass_index; // -1 outside execute
 
-    RN_RenderGraphCachedTexture *cached_textures;
-    i64                          cached_texture_count;
+  RN_RenderGraphCachedTexture *cached_textures;
+  i64                          cached_texture_count;
 
-    // Every transient texture is placed here; transients whose lifetimes don't overlap share bytes
-    RB_TextureHeap transient_heap;
-    i64            transient_heap_size;
-    i64            transient_heap_underused_build_count; // consecutive builds that needed under half of it
+  // Every transient texture is placed here; transients whose lifetimes don't overlap share bytes
+  RB_TextureHeap transient_heap;
+  i64            transient_heap_size;
+  i64            transient_heap_underused_build_count; // consecutive builds that needed under half of it
 };
 
 ////////////////////////////////////////////////////////////////

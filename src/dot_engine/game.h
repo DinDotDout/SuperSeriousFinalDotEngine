@@ -11,27 +11,27 @@ typedef struct GameState GameState;
 
 typedef struct DOT_AppState
 {
-    RN_RenderCtx      *renderer;
-    DOT_RenderModules *render_modules;
-    DOT_Scene         *scene;
-    DOT_Window        *window;
-    DOT_UI            *ui;
+  RN_RenderCtx      *renderer;
+  DOT_RenderModules *render_modules;
+  DOT_Scene         *scene;
+  DOT_Window        *window;
+  DOT_UI            *ui;
 
-    Arena *permanent_arena;
-    Arena *transient_arena;
+  Arena *permanent_arena;
+  Arena *transient_arena;
 
-    f32 dt;
-    f64 fps;
-    f64 frame_ms;
+  f32 dt;
+  f64 fps;
+  f64 frame_ms;
 
-    GameState *game;
+  GameState *game;
 }DOT_AppState;
 
 typedef struct DOT_GameProcedures
 {
-    SizeAlign (*state_size_align)(void);
-    b32       (*init)(DOT_AppState *app);
-    b32       (*tick)(DOT_AppState *app);
+  SizeAlign (*state_size_align)(void);
+  b32       (*init)(DOT_AppState *app);
+  b32       (*tick)(DOT_AppState *app);
 }DOT_GameProcedures;
 
 ////////////////////////////////////////////////////////////////

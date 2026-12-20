@@ -7,15 +7,15 @@ BASE_STATE_REFLECTED(RN_CloudsData, rn_g_clouds_data);
 
 typedef struct RN_CloudsModule
 {
-    RN_PSO         pso;
-    RN_Texture     weather_map;
-    RN_Texture     height_density;
-    RN_Texture     noise;
-    RN_Texture     detail_noise;
-    RN_Texture     cirrus;
-    RN_SamplerSlot repeat_sampler_slot;
-    RN_SamplerSlot clamp_sampler_slot;
-    u64            start_time_ns;
+  RN_PSO         pso;
+  RN_Texture     weather_map;
+  RN_Texture     height_density;
+  RN_Texture     noise;
+  RN_Texture     detail_noise;
+  RN_Texture     cirrus;
+  RN_SamplerSlot repeat_sampler_slot;
+  RN_SamplerSlot clamp_sampler_slot;
+  u64            start_time_ns;
 }RN_CloudsModule;
 
 internal void rn_clouds_init(RN_RenderCtx *renderer, RN_CloudsModule *clouds);

@@ -3,16 +3,16 @@
 
 enum
 {
-    RN_SHADOW_MAP_SIZE = 2048,
+  RN_SHADOW_MAP_SIZE = 2048,
 };
 
 Reflect(RN_ShadowData, {
-    b8    enabled;
-    f32x3 center;
-    f32   half_extent;
-    f32   depth_range;
-    f32   depth_bias;
-    f32   normal_offset_texels;
+  b8    enabled;
+  f32x3 center;
+  f32   half_extent;
+  f32   depth_range;
+  f32   depth_bias;
+  f32   normal_offset_texels;
 });
 
 // On the renderer's permanent arena. Only reached through this pointer, so a hot reload can
@@ -21,8 +21,8 @@ BASE_STATE_REFLECTED(RN_ShadowData, rn_g_shadow_data);
 
 typedef struct RN_ShadowModule
 {
-    RN_PSO        pso;
-    RB_FormatKind map_format;
+  RN_PSO        pso;
+  RB_FormatKind map_format;
 }RN_ShadowModule;
 
 internal void    rn_shadow_init(RN_RenderCtx *renderer, RN_ShadowModule *shadow);

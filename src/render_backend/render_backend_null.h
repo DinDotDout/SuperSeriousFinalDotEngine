@@ -3,13 +3,13 @@
 
 DOT_DIAGNOSTIC_PUSH
 #if DOT_COMPILER_CLANG || DOT_COMPILER_GCC
-    DOT_DIAGNOSTIC_IGNORE("-Wunused-parameter")
+DOT_DIAGNOSTIC_IGNORE("-Wunused-parameter")
 #elif DOT_COMPILER_MSVC
-    DOT_DIAGNOSTIC_IGNORE(4100) // unreferenced formal parameter
+DOT_DIAGNOSTIC_IGNORE(4100) // unreferenced formal parameter
 #endif
 
 #define X(name, ret, params) internal ret rb_null_##name params;
-RB_ProcedureXList
+  RB_ProcedureXList
 #undef X
 
 internal RB_Device               rb_null_device_create(OS_NativeWindow window, const RB_DeviceDesc *desc){ return((RB_Device){0}); }
@@ -91,5 +91,5 @@ internal void                    rb_null_cmd_list_dispatch_indirect(RB_CommandLi
 internal void                    rb_null_submit(RB_Device device, RB_SubmitDesc *desc){}
 internal void                    rb_null_submit_and_present(RB_Device device, RB_SubmitDesc *desc){}
 
-DOT_DIAGNOSTIC_POP
+  DOT_DIAGNOSTIC_POP
 #endif // !RB_BACKEND_NULL_H

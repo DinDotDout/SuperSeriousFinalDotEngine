@@ -3,19 +3,19 @@
 
 typedef struct ThreadCtx
 {
-    u32 thread_id;
+  u32 thread_id;
 
-    u32 temp_arena_count;
-    Arena **temp_arenas;
+  u32 temp_arena_count;
+  Arena **temp_arenas;
 
-    i32 log_nesting_depth;
+  i32 log_nesting_depth;
 }ThreadCtx;
 
 // Thread state every loaded image shares through BaseState
 typedef struct ThreadCtxShared
 {
-    u32          thread_id_counter;
-    ThreadCtx *(*thread_ctx_get)(void);
+  u32          thread_id_counter;
+  ThreadCtx *(*thread_ctx_get)(void);
 }ThreadCtxShared;
 
 BASE_STATE(ThreadCtxShared, g_thread_ctx_shared);
@@ -44,7 +44,7 @@ internal void       scratch_end(TempArena temp);
 // Handle to a pthread_mutex_t / SRWLOCK allocated by os_posix.c / os_windows.c
 typedef struct Mutex
 {
-    u64 handle;
+  u64 handle;
 }Mutex;
 
 internal Mutex  mutex_alloc(void);
@@ -56,14 +56,14 @@ internal void   mutex_unlock(Mutex mutex);
 // readers hold it at once, a writer holds it alone
 typedef struct RWMutex
 {
-    u64 handle;
+  u64 handle;
 }RWMutex;
 
 // Read is 0 and Write is 1 so a b32 is_write can be passed directly
 typedef enum RW_Mode
 {
-    RW_Mode_Read  = 0,
-    RW_Mode_Write = 1,
+  RW_Mode_Read  = 0,
+  RW_Mode_Write = 1,
 }RW_Mode;
 
 internal RWMutex rw_mutex_alloc(void);

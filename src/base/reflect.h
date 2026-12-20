@@ -5,110 +5,110 @@ typedef struct RFL_Type RFL_Type;
 
 typedef struct alignas(16) RFL_TagDef
 {
-    String8         name;
-    RFL_Type       *args_type;
-    SourceLocation  location;
+  String8         name;
+  RFL_Type       *args_type;
+  SourceLocation  location;
 }RFL_TagDef;
 
 typedef struct RFL_Tag
 {
-    String8     name;
-    String8     args;
-    RFL_TagDef *def;
-    void       *data;
+  String8     name;
+  String8     args;
+  RFL_TagDef *def;
+  void       *data;
 }RFL_Tag;
 
 typedef struct RFL_Field
 {
-    String8   name;
-    String8   type_name;
-    String8   type_arg;
-    RFL_Tag  *tags;
-    u32       tag_count;
-    RFL_Type *type;
-    u32       offset;
-    u32       array_count;
-    u32       pointer_depth;
+  String8   name;
+  String8   type_name;
+  String8   type_arg;
+  RFL_Tag  *tags;
+  u32       tag_count;
+  RFL_Type *type;
+  u32       offset;
+  u32       array_count;
+  u32       pointer_depth;
 }RFL_Field;
 
 typedef struct RFL_EnumValue
 {
-    String8  name;
-    i64      value;
-    RFL_Tag *tags;
-    u32      tag_count;
+  String8  name;
+  i64      value;
+  RFL_Tag *tags;
+  u32      tag_count;
 }RFL_EnumValue;
 
 typedef u32 RFL_ResolveState;
 enum
 {
-    RFL_ResolveState_None,
-    RFL_ResolveState_InProgress,
-    RFL_ResolveState_Done,
+  RFL_ResolveState_None,
+  RFL_ResolveState_InProgress,
+  RFL_ResolveState_Done,
 };
 
 typedef u32 RFL_TypeKind;
 enum
 {
-    RFL_TypeKind_Int,
-    RFL_TypeKind_Uint,
-    RFL_TypeKind_Float,
-    RFL_TypeKind_Bool,
-    RFL_TypeKind_Enum,
-    RFL_TypeKind_Struct,
-    RFL_TypeKind_Alias,
+  RFL_TypeKind_Int,
+  RFL_TypeKind_Uint,
+  RFL_TypeKind_Float,
+  RFL_TypeKind_Bool,
+  RFL_TypeKind_Enum,
+  RFL_TypeKind_Struct,
+  RFL_TypeKind_Alias,
 };
 
 struct alignas(16) RFL_Type
 {
-    RFL_TypeKind      kind;
-    u32               size;
-    u32               align;
-    String8           name;
+  RFL_TypeKind      kind;
+  u32               size;
+  u32               align;
+  String8           name;
 
-    u32               field_count;
-    RFL_Field        *fields;
+  u32               field_count;
+  RFL_Field        *fields;
 
-    u32               value_count;
-    RFL_EnumValue    *values;
-    RFL_Type         *base;
+  u32               value_count;
+  RFL_EnumValue    *values;
+  RFL_Type         *base;
 
-    u32               tag_count;
-    RFL_Tag          *tags;
+  u32               tag_count;
+  RFL_Tag          *tags;
 
-    String8           body;
-    SourceLocation    location;
-    RFL_ResolveState  resolve_state;
-    RFL_Type         *canonical;
+  String8           body;
+  SourceLocation    location;
+  RFL_ResolveState  resolve_state;
+  RFL_Type         *canonical;
 };
 
 typedef struct RFL_Any
 {
-    RFL_Type *type;
-    void     *data;
+  RFL_Type *type;
+  void     *data;
 }RFL_Any;
 
 typedef struct alignas(16) RFL_ConstDef
 {
-    String8         name;
-    i64             value;
-    SourceLocation  location;
+  String8         name;
+  i64             value;
+  SourceLocation  location;
 }RFL_ConstDef;
 
 typedef struct RFL_Const
 {
-    RFL_Type     *owner;
-    RFL_ConstDef *def;
-    i64           value;
-    b8            value_resolved;
+  RFL_Type     *owner;
+  RFL_ConstDef *def;
+  i64           value;
+  b8            value_resolved;
 }RFL_Const;
 
 typedef struct RFL_Registry
 {
-    Arena *arena;
-    HashMap(String8, RFL_Type*) types;
-    HashMap(String8, RFL_Const) consts;
-    HashMap(String8, RFL_TagDef*) tag_defs;
+  Arena *arena;
+  HashMap(String8, RFL_Type*) types;
+  HashMap(String8, RFL_Const) consts;
+  HashMap(String8, RFL_TagDef*) tag_defs;
 }RFL_Registry;
 
 BASE_STATE(RFL_Registry, rfl_g_registry);
@@ -116,29 +116,29 @@ BASE_STATE(RFL_Registry, rfl_g_registry);
 // Shared by every rfl_layout_diff of one pass, so each pointee type is compared once
 typedef struct RFL_LayoutDiffCtx
 {
-    Arena *arena;
-    HashMap(u64, b8) visited_pointee_types;
+  Arena *arena;
+  HashMap(u64, b8) visited_pointee_types;
 }RFL_LayoutDiffCtx;
 
 typedef struct RFL_LayoutDiffPointee RFL_LayoutDiffPointee;
 struct RFL_LayoutDiffPointee
 {
-    RFL_LayoutDiffPointee *next;
-    String8                path;
-    String8                type_name;
+  RFL_LayoutDiffPointee *next;
+  String8                path;
+  String8                type_name;
 };
 
 typedef struct RFL_LayoutDiff
 {
-    // The root's own memory (fields, structs held by value, fixed arrays) differs
-    b8                     is_changed;
+  // The root's own memory (fields, structs held by value, fixed arrays) differs
+  b8                     is_changed;
 
-    // Reflected types behind a pointer that differ, or that have no reflection to compare
-    RFL_LayoutDiffPointee *first_changed_pointee;
-    RFL_LayoutDiffPointee *last_changed_pointee;
+  // Reflected types behind a pointer that differ, or that have no reflection to compare
+  RFL_LayoutDiffPointee *first_changed_pointee;
+  RFL_LayoutDiffPointee *last_changed_pointee;
 
-    RFL_LayoutDiffPointee *first_unchecked_pointee;
-    RFL_LayoutDiffPointee *last_unchecked_pointee;
+  RFL_LayoutDiffPointee *first_unchecked_pointee;
+  RFL_LayoutDiffPointee *last_unchecked_pointee;
 }RFL_LayoutDiff;
 
 LINKER_SECTION_DECLARE(RFL_Type);
@@ -152,51 +152,51 @@ LINKER_SECTION_DECLARE(RFL_TagDef);
 #define RFL_ENUM_MARKER(T) enum { T##_enum_is_not_reflected_use_Reflect = 0 }
 
 #define RFL_DEFINE_TYPE(T, k, body_text, base_type) \
-    LINKER_SECTION_ITEM(RFL_Type) rfl_g_type_##T = { \
-        .kind  = (k), \
-        .name  = str8_lit(#T), \
-        .body  = str8_lit(body_text), \
-        .size  = sizeof(T), \
-        .align = AlignOf(T), \
-        .base  = (base_type), \
-        .location = SourceLocationLit(), \
-    }
+  LINKER_SECTION_ITEM(RFL_Type) rfl_g_type_##T = { \
+    .kind  = (k), \
+    .name  = str8_lit(#T), \
+    .body  = str8_lit(body_text), \
+    .size  = sizeof(T), \
+    .align = AlignOf(T), \
+    .base  = (base_type), \
+    .location = SourceLocationLit(), \
+  }
 
 ////////////////////////////////
 // Declaring: reflected types, constants, tags and their argument types.
 
 #define Reflect(T, ...) \
-    typedef struct T __VA_ARGS__ T; \
-    RFL_TYPE_MARKER(T); \
-    RFL_DEFINE_TYPE(T, RFL_TypeKind_Struct, #__VA_ARGS__, 0)
+  typedef struct T __VA_ARGS__ T; \
+  RFL_TYPE_MARKER(T); \
+  RFL_DEFINE_TYPE(T, RFL_TypeKind_Struct, #__VA_ARGS__, 0)
 
 #define ReflectEnum(size_type, T, ...) \
-    typedef size_type T; \
-    enum __VA_ARGS__; \
-    RFL_ENUM_MARKER(T); \
-    RFL_DEFINE_TYPE(T, RFL_TypeKind_Enum, #__VA_ARGS__, rfl_type_def(size_type))
+  typedef size_type T; \
+  enum __VA_ARGS__; \
+  RFL_ENUM_MARKER(T); \
+  RFL_DEFINE_TYPE(T, RFL_TypeKind_Enum, #__VA_ARGS__, rfl_type_def(size_type))
 
 #define ReflectAlias(T, base_T) \
-    RFL_TYPE_MARKER(T); \
-    RFL_DEFINE_TYPE(T, RFL_TypeKind_Alias, "", rfl_type_def(base_T))
+  RFL_TYPE_MARKER(T); \
+  RFL_DEFINE_TYPE(T, RFL_TypeKind_Alias, "", rfl_type_def(base_T))
 
 #define ReflectExtern(T, ...) \
-    RFL_TYPE_MARKER(T); \
-    RFL_DEFINE_TYPE(T, RFL_TypeKind_Struct, #__VA_ARGS__, 0)
+  RFL_TYPE_MARKER(T); \
+  RFL_DEFINE_TYPE(T, RFL_TypeKind_Struct, #__VA_ARGS__, 0)
 
 #define ReflectConst(c) \
-    LINKER_SECTION_ITEM(RFL_ConstDef) rfl_g_const_##c = { \
-        .name  = str8_lit(#c), \
-        .value = cast(i64)(c), \
-        .location = SourceLocationLit(), \
-    }
+  LINKER_SECTION_ITEM(RFL_ConstDef) rfl_g_const_##c = { \
+    .name  = str8_lit(#c), \
+    .value = cast(i64)(c), \
+    .location = SourceLocationLit(), \
+  }
 
 #define ReflectTag(tag_name, ArgsT) \
-    LINKER_SECTION_ITEM(RFL_TagDef) rfl_g_tag_##tag_name = { \
-        .name      = str8_lit(#tag_name), \
-        .args_type = rfl_type_def(ArgsT), \
-        .location  = SourceLocationLit(), \
-    }
+  LINKER_SECTION_ITEM(RFL_TagDef) rfl_g_tag_##tag_name = { \
+    .name      = str8_lit(#tag_name), \
+    .args_type = rfl_type_def(ArgsT), \
+    .location  = SourceLocationLit(), \
+  }
 
 #define rfl(name, ...)      rfl_##name(__VA_ARGS__)
 #define rfl_range(min, max) StaticAssertStructBody((min) < (max), "rfl_range(" #min ", " #max "): min must be less than max")
@@ -215,8 +215,8 @@ LINKER_SECTION_DECLARE(RFL_TagDef);
 // Built-in tags.
 
 Reflect(RFL_TagRange, {
-    f64 min;
-    f64 max;
+  f64 min;
+  f64 max;
 });
 ReflectTag(range, RFL_TagRange);
 

@@ -4,25 +4,25 @@
 
 global read_only RB_Procedures rb_procedures[RB_BackendKind_Count] = {
 #if DOT_ENABLED(RB_BACKEND_NULL)
-    [RB_BackendKind_Null] = {
+  [RB_BackendKind_Null] = {
 #   define X(name, ret, params) .name = rb_null_##name,
-        RB_ProcedureXList
+    RB_ProcedureXList
 #   undef X
-    },
+  },
 #endif
 #if DOT_ENABLED(RB_BACKEND_VK)
-    [RB_BackendKind_Vk] = {
+  [RB_BackendKind_Vk] = {
 #   define X(name, ret, params) .name = rb_vk_##name,
-        RB_ProcedureXList
+    RB_ProcedureXList
 #   undef X
-    },
+  },
 #endif
 #if DOT_ENABLED(RB_BACKEND_DX12)
-    [RB_BackendKind_Dx12] = {
+  [RB_BackendKind_Dx12] = {
 #   define X(name, ret, params) .name = rb_dx12_##name,
-        RB_ProcedureXList
+    RB_ProcedureXList
 #   undef X
-    },
+  },
 #endif
 };
 
@@ -32,11 +32,11 @@ global read_only RB_Procedures rb_procedures[RB_BackendKind_Count] = {
 internal u64
 rb_handle_tag(RB_BackendKind kind, void *ptr)
 {
-    u64 address = cast(u64)ptr;
-    b32 has_free_tag_bits = (address & RB_HANDLE_TAG_MASK) == 0;
-    Assert(has_free_tag_bits, "Backend object {} is not {} byte aligned, its handle can't hold the backend kind", fmt_ptr(ptr), fmt_int(RB_HANDLE_TAG_MASK + 1));
-    u64 res = address | cast(u64)kind;
-    return(res);
+  u64 address = cast(u64)ptr;
+  b32 has_free_tag_bits = (address & RB_HANDLE_TAG_MASK) == 0;
+  Assert(has_free_tag_bits, "Backend object {} is not {} byte aligned, its handle can't hold the backend kind", fmt_ptr(ptr), fmt_int(RB_HANDLE_TAG_MASK + 1));
+  u64 res = address | cast(u64)kind;
+  return(res);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -45,31 +45,31 @@ rb_handle_tag(RB_BackendKind kind, void *ptr)
 internal void
 rb_debug_message_default(RB_DebugMessage *msg, void *user_data)
 {
-    DOT_UNUSED(user_data);
-    if(msg->severity < RB_DebugSeverity_Warning){
-        return;
-    }
+  DOT_UNUSED(user_data);
+  if(msg->severity < RB_DebugSeverity_Warning){
+    return;
+  }
 
-    Scratch s = scratch_begin(0,0);
-    String8 mssg = str8_fmt(s.arena, "MessageID: {} {}\nMessage: {}\n\n", fmt_str8(msg->id_name), fmt_int(msg->id), fmt_str8(msg->text));
+  Scratch s = scratch_begin(0,0);
+  String8 mssg = str8_fmt(s.arena, "MessageID: {} {}\nMessage: {}\n\n", fmt_str8(msg->id_name), fmt_int(msg->id), fmt_str8(msg->text));
 
-    partial_switch_begin(msg->severity){
-    case RB_DebugSeverity_Error:{
-        // Validation errors are our bug, so panic. Loader/general ones are environmental: log and go on.
-        if(msg->categories & RB_DebugCategoryBit_Validation){
-            FatalError("{}", fmt_str8(mssg));
-        }else{
-			log_warning("{}", fmt_str8(mssg));
-			log_stacktrace();
-		}
-    }break;
-    case RB_DebugSeverity_Warning:{
-        log_warning("{}", fmt_str8(mssg));
-    }break;
-    default: break;
-    }partial_switch_end;
+  partial_switch_begin(msg->severity){
+  case RB_DebugSeverity_Error:{
+                                // Validation errors are our bug, so panic. Loader/general ones are environmental: log and go on.
+                                if(msg->categories & RB_DebugCategoryBit_Validation){
+                                  FatalError("{}", fmt_str8(mssg));
+                                }else{
+			                            log_warning("{}", fmt_str8(mssg));
+			                            log_stacktrace();
+		                            }
+                              }break;
+  case RB_DebugSeverity_Warning:{
+                                  log_warning("{}", fmt_str8(mssg));
+                                }break;
+  default: break;
+  }partial_switch_end;
 
-    scratch_end(s);
+  scratch_end(s);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -78,255 +78,255 @@ rb_debug_message_default(RB_DebugMessage *msg, void *user_data)
 internal RB_Device
 rb_device_create(RB_BackendKind kind, OS_NativeWindow window, const RB_DeviceDesc *desc)
 {
-    Assert(window.kind < OS_WindowSystemKind_Count);
-    Assert(kind == RB_BackendKind_Null || os_window_system_is_native(window.kind), "Window system {} is not native to this OS", fmt_str8(os_window_system_name(window.kind)));
-    b32 is_backend_kind_static = RB_BACKEND_KIND != RB_BACKEND_KIND_AUTO;
-    if(is_backend_kind_static){
-        Assert(kind == cast(RB_BackendKind)RB_BACKEND_KIND, "Build with a static RB_BACKEND_KIND can't create a device of kind {}", fmt_int(kind));
-    }
+  Assert(window.kind < OS_WindowSystemKind_Count);
+  Assert(kind == RB_BackendKind_Null || os_window_system_is_native(window.kind), "Window system {} is not native to this OS", fmt_str8(os_window_system_name(window.kind)));
+  b32 is_backend_kind_static = RB_BACKEND_KIND != RB_BACKEND_KIND_AUTO;
+  if(is_backend_kind_static){
+    Assert(kind == cast(RB_BackendKind)RB_BACKEND_KIND, "Build with a static RB_BACKEND_KIND can't create a device of kind {}", fmt_int(kind));
+  }
 
-    RB_Device device = {0};
-    partial_switch_begin(kind){
+  RB_Device device = {0};
+  partial_switch_begin(kind){
 #if DOT_ENABLED(RB_BACKEND_NULL)
-    case RB_BackendKind_Null: device = rb_null_device_create(window, desc); break;
+  case RB_BackendKind_Null: device = rb_null_device_create(window, desc); break;
 #endif
 #if DOT_ENABLED(RB_BACKEND_VK)
-    case RB_BackendKind_Vk:   device = rb_vk_device_create(window, desc);   break;
+  case RB_BackendKind_Vk:   device = rb_vk_device_create(window, desc);   break;
 #endif
 #if DOT_ENABLED(RB_BACKEND_DX12)
-    case RB_BackendKind_Dx12: device = rb_dx12_device_create(window, desc); break;
+  case RB_BackendKind_Dx12: device = rb_dx12_device_create(window, desc); break;
 #endif
-    default: FatalError("Device kind {} is not compiled in (see RB_BACKEND_KIND)", fmt_int(kind)); break;
-    }partial_switch_end;
-    return(device);
+  default: FatalError("Device kind {} is not compiled in (see RB_BACKEND_KIND)", fmt_int(kind)); break;
+  }partial_switch_end;
+  return(device);
 }
 
 internal RB_TextureFormatInfo
 rb_texture_format_info_from_format(RB_FormatKind fmt)
 {
-    RB_TextureFormatInfo info = {0};
-    switch(fmt){
-    case RB_FormatKind_None:
-        return info;
+  RB_TextureFormatInfo info = {0};
+  switch(fmt){
+  case RB_FormatKind_None:
+    return info;
 
     // 1 byte/texel
-    case RB_FormatKind_R8_Unorm:
-    case RB_FormatKind_R8_Uint:
-        info.block_size    = 1;
-        info.channel_count = 1;
+  case RB_FormatKind_R8_Unorm:
+  case RB_FormatKind_R8_Uint:
+    info.block_size    = 1;
+    info.channel_count = 1;
     break;
-    case RB_FormatKind_R8_Srgb:
-        info.block_size    = 1;
-        info.channel_count = 1;
-        info.format_flags |= RB_TextureFormatBit_Srgb;
+  case RB_FormatKind_R8_Srgb:
+    info.block_size    = 1;
+    info.channel_count = 1;
+    info.format_flags |= RB_TextureFormatBit_Srgb;
     break;
-    case RB_FormatKind_S8_Uint:
-        info.block_size    = 1;
-        info.channel_count = 1;
-        info.format_flags |= RB_TextureFormatBit_Stencil;
+  case RB_FormatKind_S8_Uint:
+    info.block_size    = 1;
+    info.channel_count = 1;
+    info.format_flags |= RB_TextureFormatBit_Stencil;
     break;
 
     // 2 bytes/texel
-    case RB_FormatKind_R16_Unorm:
-    case RB_FormatKind_R16_Uint:
-    case RB_FormatKind_R16_Float:
-        info.block_size    = 2;
-        info.channel_count = 1;
+  case RB_FormatKind_R16_Unorm:
+  case RB_FormatKind_R16_Uint:
+  case RB_FormatKind_R16_Float:
+    info.block_size    = 2;
+    info.channel_count = 1;
     break;
-    case RB_FormatKind_Rg8_Unorm:
-    case RB_FormatKind_Rg8_Uint:
-        info.block_size    = 2;
-        info.channel_count = 2;
+  case RB_FormatKind_Rg8_Unorm:
+  case RB_FormatKind_Rg8_Uint:
+    info.block_size    = 2;
+    info.channel_count = 2;
     break;
-    case RB_FormatKind_R5g6b5_Unorm:
-        info.block_size    = 2;
-        info.channel_count = 3;
+  case RB_FormatKind_R5g6b5_Unorm:
+    info.block_size    = 2;
+    info.channel_count = 3;
     break;
-    case RB_FormatKind_Rgba4_Unorm:
-    case RB_FormatKind_R5g5b5a1_Unorm:
-        info.block_size    = 2;
-        info.channel_count = 4;
+  case RB_FormatKind_Rgba4_Unorm:
+  case RB_FormatKind_R5g5b5a1_Unorm:
+    info.block_size    = 2;
+    info.channel_count = 4;
     break;
-    case RB_FormatKind_Rg8_Srgb:
-        info.block_size    = 2;
-        info.channel_count = 2;
-        info.format_flags |= RB_TextureFormatBit_Srgb;
+  case RB_FormatKind_Rg8_Srgb:
+    info.block_size    = 2;
+    info.channel_count = 2;
+    info.format_flags |= RB_TextureFormatBit_Srgb;
     break;
-    case RB_FormatKind_D16_Unorm:
-        info.block_size    = 2;
-        info.channel_count = 1;
-        info.format_flags |= RB_TextureFormatBit_Depth;
+  case RB_FormatKind_D16_Unorm:
+    info.block_size    = 2;
+    info.channel_count = 1;
+    info.format_flags |= RB_TextureFormatBit_Depth;
     break;
 
     // 4 bytes/texel
-    case RB_FormatKind_R32_Uint:
-    case RB_FormatKind_R32_Float:
-        info.block_size    = 4;
-        info.channel_count = 1;
+  case RB_FormatKind_R32_Uint:
+  case RB_FormatKind_R32_Float:
+    info.block_size    = 4;
+    info.channel_count = 1;
     break;
-    case RB_FormatKind_Rg16_Unorm:
-    case RB_FormatKind_Rg16_Uint:
-    case RB_FormatKind_Rg16_Float:
-        info.block_size    = 4;
-        info.channel_count = 2;
+  case RB_FormatKind_Rg16_Unorm:
+  case RB_FormatKind_Rg16_Uint:
+  case RB_FormatKind_Rg16_Float:
+    info.block_size    = 4;
+    info.channel_count = 2;
     break;
-    case RB_FormatKind_Rg11b10_Float:
-        info.block_size    = 4;
-        info.channel_count = 3;
+  case RB_FormatKind_Rg11b10_Float:
+    info.block_size    = 4;
+    info.channel_count = 3;
     break;
-    case RB_FormatKind_Rgba8_Unorm:
-    case RB_FormatKind_Rgba8_Uint:
-    case RB_FormatKind_Bgra8_Unorm:
-    case RB_FormatKind_Bgra8_Uint:
-    case RB_FormatKind_Rgb10a2_Unorm:
-        info.block_size    = 4;
-        info.channel_count = 4;
+  case RB_FormatKind_Rgba8_Unorm:
+  case RB_FormatKind_Rgba8_Uint:
+  case RB_FormatKind_Bgra8_Unorm:
+  case RB_FormatKind_Bgra8_Uint:
+  case RB_FormatKind_Rgb10a2_Unorm:
+    info.block_size    = 4;
+    info.channel_count = 4;
     break;
-    case RB_FormatKind_Rgba8_Srgb:
-    case RB_FormatKind_Bgra8_Srgb:
-        info.block_size    = 4;
-        info.channel_count = 4;
-        info.format_flags |= RB_TextureFormatBit_Srgb;
+  case RB_FormatKind_Rgba8_Srgb:
+  case RB_FormatKind_Bgra8_Srgb:
+    info.block_size    = 4;
+    info.channel_count = 4;
+    info.format_flags |= RB_TextureFormatBit_Srgb;
     break;
-    case RB_FormatKind_D32_Float:
-        info.block_size    = 4;
-        info.channel_count = 1;
-        info.format_flags |= RB_TextureFormatBit_Depth;
+  case RB_FormatKind_D32_Float:
+    info.block_size    = 4;
+    info.channel_count = 1;
+    info.format_flags |= RB_TextureFormatBit_Depth;
     break;
-    case RB_FormatKind_D24_Unorm_S8_Uint:
-        info.block_size    = 4;
-        info.channel_count = 2;
-        info.format_flags |= RB_TextureFormatBit_Depth | RB_TextureFormatBit_Stencil;
+  case RB_FormatKind_D24_Unorm_S8_Uint:
+    info.block_size    = 4;
+    info.channel_count = 2;
+    info.format_flags |= RB_TextureFormatBit_Depth | RB_TextureFormatBit_Stencil;
     break;
 
     // Depth + stencil, 32F + 8 stencil
-    case RB_FormatKind_D32_Float_S8_Uint:
-        info.block_size    = 5;
-        info.channel_count = 2;
-        info.format_flags |= RB_TextureFormatBit_Depth | RB_TextureFormatBit_Stencil;
+  case RB_FormatKind_D32_Float_S8_Uint:
+    info.block_size    = 5;
+    info.channel_count = 2;
+    info.format_flags |= RB_TextureFormatBit_Depth | RB_TextureFormatBit_Stencil;
     break;
 
     // 8 bytes/texel
-    case RB_FormatKind_Rg32_Uint:
-    case RB_FormatKind_Rg32_Float:
-        info.block_size    = 8;
-        info.channel_count = 2;
+  case RB_FormatKind_Rg32_Uint:
+  case RB_FormatKind_Rg32_Float:
+    info.block_size    = 8;
+    info.channel_count = 2;
     break;
-    case RB_FormatKind_Rgba16_Unorm:
-    case RB_FormatKind_Rgba16_Uint:
-    case RB_FormatKind_Rgba16_Float:
-        info.block_size    = 8;
-        info.channel_count = 4;
+  case RB_FormatKind_Rgba16_Unorm:
+  case RB_FormatKind_Rgba16_Uint:
+  case RB_FormatKind_Rgba16_Float:
+    info.block_size    = 8;
+    info.channel_count = 4;
     break;
 
     // 12 bytes/texel
-    case RB_FormatKind_Rgb32_Uint:
-    case RB_FormatKind_Rgb32_Float:
-        info.block_size    = 12;
-        info.channel_count = 3;
+  case RB_FormatKind_Rgb32_Uint:
+  case RB_FormatKind_Rgb32_Float:
+    info.block_size    = 12;
+    info.channel_count = 3;
     break;
 
     // 16 bytes/texel
-    case RB_FormatKind_Rgba32_Uint:
-    case RB_FormatKind_Rgba32_Float:
-        info.block_size    = 16;
-        info.channel_count = 4;
+  case RB_FormatKind_Rgba32_Uint:
+  case RB_FormatKind_Rgba32_Float:
+    info.block_size    = 16;
+    info.channel_count = 4;
     break;
 
     // Compressed, 16 bytes per 4x4 block
-    case RB_FormatKind_Eac_Rg:
-    case RB_FormatKind_Bc5_Rg:
-        info.block_size    = 16;
-        info.channel_count = 2;
-        info.format_flags |= RB_TextureFormatBit_Compressed;
+  case RB_FormatKind_Eac_Rg:
+  case RB_FormatKind_Bc5_Rg:
+    info.block_size    = 16;
+    info.channel_count = 2;
+    info.format_flags |= RB_TextureFormatBit_Compressed;
     break;
-    case RB_FormatKind_Bc6h_UFloat:
-    case RB_FormatKind_Bc6h_SFloat:
-        info.block_size    = 16;
-        info.channel_count = 3;
-        info.format_flags |= RB_TextureFormatBit_Compressed;
+  case RB_FormatKind_Bc6h_UFloat:
+  case RB_FormatKind_Bc6h_SFloat:
+    info.block_size    = 16;
+    info.channel_count = 3;
+    info.format_flags |= RB_TextureFormatBit_Compressed;
     break;
-    case RB_FormatKind_Astc_4X4_Unorm:
-    case RB_FormatKind_Bc3_Unorm:
-    case RB_FormatKind_Bc7_Unorm:
-        info.block_size    = 16;
-        info.channel_count = 4;
-        info.format_flags |= RB_TextureFormatBit_Compressed;
+  case RB_FormatKind_Astc_4X4_Unorm:
+  case RB_FormatKind_Bc3_Unorm:
+  case RB_FormatKind_Bc7_Unorm:
+    info.block_size    = 16;
+    info.channel_count = 4;
+    info.format_flags |= RB_TextureFormatBit_Compressed;
     break;
-    case RB_FormatKind_Astc_4X4_Srgb:
-    case RB_FormatKind_Bc3_Srgb:
-    case RB_FormatKind_Bc7_Srgb:
-        info.block_size    = 16;
-        info.channel_count = 4;
-        info.format_flags |= RB_TextureFormatBit_Compressed | RB_TextureFormatBit_Srgb;
+  case RB_FormatKind_Astc_4X4_Srgb:
+  case RB_FormatKind_Bc3_Srgb:
+  case RB_FormatKind_Bc7_Srgb:
+    info.block_size    = 16;
+    info.channel_count = 4;
+    info.format_flags |= RB_TextureFormatBit_Compressed | RB_TextureFormatBit_Srgb;
     break;
-    }
-    return info;
+  }
+  return info;
 }
 
 // Uncompressed color formats only. 3 channels map to the 4 channel format, loaders pad rgb to rgba
 internal b32
 rb_texture_format_view_compatible(RB_FormatKind texture_format, RB_FormatKind view_format)
 {
-    if(texture_format == view_format){
-        return(true);
-    }
-    RB_TextureFormatInfo texture_info = rb_texture_format_info_from_format(texture_format);
-    RB_TextureFormatInfo view_info    = rb_texture_format_info_from_format(view_format);
-    RB_TextureFormatFlags depth_stencil_flags = RB_TextureFormatBit_Depth | RB_TextureFormatBit_Stencil;
-    b32 has_depth_stencil = DOT_BITS_ANY(texture_info.format_flags, depth_stencil_flags) || DOT_BITS_ANY(view_info.format_flags, depth_stencil_flags);
-    if(has_depth_stencil){
-        return(false);
-    }
+  if(texture_format == view_format){
+    return(true);
+  }
+  RB_TextureFormatInfo texture_info = rb_texture_format_info_from_format(texture_format);
+  RB_TextureFormatInfo view_info    = rb_texture_format_info_from_format(view_format);
+  RB_TextureFormatFlags depth_stencil_flags = RB_TextureFormatBit_Depth | RB_TextureFormatBit_Stencil;
+  b32 has_depth_stencil = DOT_BITS_ANY(texture_info.format_flags, depth_stencil_flags) || DOT_BITS_ANY(view_info.format_flags, depth_stencil_flags);
+  if(has_depth_stencil){
+    return(false);
+  }
 
-    b32 is_texture_compressed = DOT_BITS_MATCH(texture_info.format_flags, RB_TextureFormatBit_Compressed);
-    b32 is_view_compressed    = DOT_BITS_MATCH(view_info.format_flags, RB_TextureFormatBit_Compressed);
-    if(!is_texture_compressed && !is_view_compressed){
-        b32 has_same_texel_size = texture_info.block_size != 0 && texture_info.block_size == view_info.block_size;
-        return(has_same_texel_size);
-    }
+  b32 is_texture_compressed = DOT_BITS_MATCH(texture_info.format_flags, RB_TextureFormatBit_Compressed);
+  b32 is_view_compressed    = DOT_BITS_MATCH(view_info.format_flags, RB_TextureFormatBit_Compressed);
+  if(!is_texture_compressed && !is_view_compressed){
+    b32 has_same_texel_size = texture_info.block_size != 0 && texture_info.block_size == view_info.block_size;
+    return(has_same_texel_size);
+  }
 
-    b32 is_compressed_pair = (texture_format == RB_FormatKind_Astc_4X4_Srgb  && view_format == RB_FormatKind_Astc_4X4_Unorm)
-       || (texture_format == RB_FormatKind_Astc_4X4_Unorm && view_format == RB_FormatKind_Astc_4X4_Srgb)
-       || (texture_format == RB_FormatKind_Bc3_Srgb       && view_format == RB_FormatKind_Bc3_Unorm)
-       || (texture_format == RB_FormatKind_Bc3_Unorm      && view_format == RB_FormatKind_Bc3_Srgb)
-       || (texture_format == RB_FormatKind_Bc6h_UFloat    && view_format == RB_FormatKind_Bc6h_SFloat)
-       || (texture_format == RB_FormatKind_Bc6h_SFloat    && view_format == RB_FormatKind_Bc6h_UFloat)
-       || (texture_format == RB_FormatKind_Bc7_Srgb       && view_format == RB_FormatKind_Bc7_Unorm)
-       || (texture_format == RB_FormatKind_Bc7_Unorm      && view_format == RB_FormatKind_Bc7_Srgb);
-    return(is_compressed_pair);
+  b32 is_compressed_pair = (texture_format == RB_FormatKind_Astc_4X4_Srgb  && view_format == RB_FormatKind_Astc_4X4_Unorm)
+    || (texture_format == RB_FormatKind_Astc_4X4_Unorm && view_format == RB_FormatKind_Astc_4X4_Srgb)
+    || (texture_format == RB_FormatKind_Bc3_Srgb       && view_format == RB_FormatKind_Bc3_Unorm)
+    || (texture_format == RB_FormatKind_Bc3_Unorm      && view_format == RB_FormatKind_Bc3_Srgb)
+    || (texture_format == RB_FormatKind_Bc6h_UFloat    && view_format == RB_FormatKind_Bc6h_SFloat)
+    || (texture_format == RB_FormatKind_Bc6h_SFloat    && view_format == RB_FormatKind_Bc6h_UFloat)
+    || (texture_format == RB_FormatKind_Bc7_Srgb       && view_format == RB_FormatKind_Bc7_Unorm)
+    || (texture_format == RB_FormatKind_Bc7_Unorm      && view_format == RB_FormatKind_Bc7_Srgb);
+  return(is_compressed_pair);
 }
 
 internal RB_FormatKind
 rb_texture_format_from_info(RB_TextureFormatInfo info)
 {
-    if(info.channel_count == 0 || DOT_BITS_ANY(info.format_flags, RB_TextureFormatBit_Compressed | RB_TextureFormatBit_Depth | RB_TextureFormatBit_Stencil)){
-        return RB_FormatKind_None;
-    }
-    b32 srgb         = DOT_BITS_MATCH(info.format_flags, RB_TextureFormatBit_Srgb);
-    u8  channel_size = info.block_size / info.channel_count;
-    if(channel_size == 4){
-        switch(info.channel_count){
-        case 1: return RB_FormatKind_R32_Float;
-        case 2: return RB_FormatKind_Rg32_Float;
-        case 3: return RB_FormatKind_Rgba32_Float;
-        case 4: return RB_FormatKind_Rgba32_Float;
-        }
-    }else if(channel_size == 2){
-        switch(info.channel_count){
-        case 1: return RB_FormatKind_R16_Float;
-        case 2: return RB_FormatKind_Rg16_Float;
-        case 3: return RB_FormatKind_Rgba16_Float;
-        case 4: return RB_FormatKind_Rgba16_Float;
-        }
-    }else if(channel_size == 1){
-        switch(info.channel_count){
-        case 1: return srgb ? RB_FormatKind_R8_Srgb    : RB_FormatKind_R8_Unorm;
-        case 2: return srgb ? RB_FormatKind_Rg8_Srgb   : RB_FormatKind_Rg8_Unorm;
-        case 4: return srgb ? RB_FormatKind_Rgba8_Srgb : RB_FormatKind_Rgba8_Unorm;
-        }
-    }
+  if(info.channel_count == 0 || DOT_BITS_ANY(info.format_flags, RB_TextureFormatBit_Compressed | RB_TextureFormatBit_Depth | RB_TextureFormatBit_Stencil)){
     return RB_FormatKind_None;
+  }
+  b32 srgb         = DOT_BITS_MATCH(info.format_flags, RB_TextureFormatBit_Srgb);
+  u8  channel_size = info.block_size / info.channel_count;
+  if(channel_size == 4){
+    switch(info.channel_count){
+    case 1: return RB_FormatKind_R32_Float;
+    case 2: return RB_FormatKind_Rg32_Float;
+    case 3: return RB_FormatKind_Rgba32_Float;
+    case 4: return RB_FormatKind_Rgba32_Float;
+    }
+  }else if(channel_size == 2){
+    switch(info.channel_count){
+    case 1: return RB_FormatKind_R16_Float;
+    case 2: return RB_FormatKind_Rg16_Float;
+    case 3: return RB_FormatKind_Rgba16_Float;
+    case 4: return RB_FormatKind_Rgba16_Float;
+    }
+  }else if(channel_size == 1){
+    switch(info.channel_count){
+    case 1: return srgb ? RB_FormatKind_R8_Srgb    : RB_FormatKind_R8_Unorm;
+    case 2: return srgb ? RB_FormatKind_Rg8_Srgb   : RB_FormatKind_Rg8_Unorm;
+    case 4: return srgb ? RB_FormatKind_Rgba8_Srgb : RB_FormatKind_Rgba8_Unorm;
+    }
+  }
+  return RB_FormatKind_None;
 }
 
 ////////////////////////////////////////////////////////////////
@@ -335,15 +335,15 @@ rb_texture_format_from_info(RB_TextureFormatInfo info)
 internal const RB_Procedures *
 rb_procedures_from_handle(u64 handle)
 {
-    RB_BackendKind backend_kind = cast(RB_BackendKind)(handle & RB_HANDLE_TAG_MASK);
-    Assert(backend_kind < RB_BackendKind_Count);
-    b32 is_backend_kind_static = RB_BACKEND_KIND != RB_BACKEND_KIND_AUTO;
-    if(is_backend_kind_static){ // (jd) This force folds the vtable into direct dispatches at high opt levels
-        Assert(backend_kind == cast(RB_BackendKind)RB_BACKEND_KIND);
-        backend_kind = cast(RB_BackendKind)RB_BACKEND_KIND;
-    }
-    const RB_Procedures *procedures = &rb_procedures[backend_kind];
-    return(procedures);
+  RB_BackendKind backend_kind = cast(RB_BackendKind)(handle & RB_HANDLE_TAG_MASK);
+  Assert(backend_kind < RB_BackendKind_Count);
+  b32 is_backend_kind_static = RB_BACKEND_KIND != RB_BACKEND_KIND_AUTO;
+  if(is_backend_kind_static){ // (jd) This force folds the vtable into direct dispatches at high opt levels
+    Assert(backend_kind == cast(RB_BackendKind)RB_BACKEND_KIND);
+    backend_kind = cast(RB_BackendKind)RB_BACKEND_KIND;
+  }
+  const RB_Procedures *procedures = &rb_procedures[backend_kind];
+  return(procedures);
 }
 
 #define RB(handle) rb_procedures_from_handle((handle).h)
@@ -381,9 +381,9 @@ internal void                    rb_texture_destroy(RB_Texture texture_handle)  
 internal RB_RenderView           rb_render_view_create(RB_Texture texture, RB_RenderViewDesc desc)                      { return(RB(texture)->render_view_create(texture, desc)); }
 internal void                    rb_render_view_destroy(RB_RenderView view)                                             { RB(view)->render_view_destroy(view); }
 
-internal RB_PSO                  rb_pso_graphics_create(RB_Device device, RB_PSOGraphicsDesc *desc)                   { return(RB(device)->pso_graphics_create(device, desc)); }
-internal RB_PSO                  rb_pso_mesh_create(RB_Device device, RB_PSOMeshDesc *desc)                           { return(RB(device)->pso_mesh_create(device, desc)); }
-internal RB_PSO                  rb_pso_compute_create(RB_Device device, RB_PSOComputeDesc *desc)                     { return(RB(device)->pso_compute_create(device, desc)); }
+internal RB_PSO                  rb_pso_graphics_create(RB_Device device, RB_PSOGraphicsDesc *desc)                     { return(RB(device)->pso_graphics_create(device, desc)); }
+internal RB_PSO                  rb_pso_mesh_create(RB_Device device, RB_PSOMeshDesc *desc)                             { return(RB(device)->pso_mesh_create(device, desc)); }
+internal RB_PSO                  rb_pso_compute_create(RB_Device device, RB_PSOComputeDesc *desc)                       { return(RB(device)->pso_compute_create(device, desc)); }
 internal void                    rb_pso_destroy(RB_PSO pso)                                                             { RB(pso)->pso_destroy(pso); }
 
 internal RB_CommandAllocator     rb_cmd_allocator_create(RB_Device device, u32 queue)                                   { return(RB(device)->cmd_allocator_create(device, queue)); }

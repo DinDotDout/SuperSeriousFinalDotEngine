@@ -4,16 +4,16 @@
 enum { DOT_WINDOW_TEXT_MAX = 64 };
 
 ReflectEnum(u32, DOT_WindowModeKind, 
-{
-    DOT_WindowModeKind_Fullscreen,
-    DOT_WindowModeKind_Maximized,
-    DOT_WindowModeKind_Windowed,
-});
+  {
+  DOT_WindowModeKind_Fullscreen,
+  DOT_WindowModeKind_Maximized,
+  DOT_WindowModeKind_Windowed,
+  });
 
 #define DOT_WINDOW_SYSTEM_KINDS(X) \
-    X(DOT_WindowSystemKind, Default) \
-    X(DOT_WindowSystemKind, X11) \
-    X(DOT_WindowSystemKind, Wayland)
+  X(DOT_WindowSystemKind, Default) \
+  X(DOT_WindowSystemKind, X11) \
+  X(DOT_WindowSystemKind, Wayland)
 DOT_ENUM_REFLECT_TYPED(i32, DOT_WindowSystemKind, DOT_WINDOW_SYSTEM_KINDS)
 
 ReflectEnum(u32, DOT_KeyKind,
@@ -143,50 +143,50 @@ ReflectEnum(u32, DOT_KeyKind,
 
 ReflectEnum(u32, DOT_MouseButtonKind,
 {
-    DOT_MouseButtonKind_Left,
-    DOT_MouseButtonKind_Middle,
-    DOT_MouseButtonKind_Right,
-    DOT_MouseButtonKind_Misc1,
-    DOT_MouseButtonKind_Misc2,
-    DOT_MouseButtonKind_Misc3,
-    DOT_MouseButtonKind_Misc4,
-    DOT_MouseButtonKind_Misc5,
-    DOT_MouseButtonKind_Count,
+  DOT_MouseButtonKind_Left,
+  DOT_MouseButtonKind_Middle,
+  DOT_MouseButtonKind_Right,
+  DOT_MouseButtonKind_Misc1,
+  DOT_MouseButtonKind_Misc2,
+  DOT_MouseButtonKind_Misc3,
+  DOT_MouseButtonKind_Misc4,
+  DOT_MouseButtonKind_Misc5,
+  DOT_MouseButtonKind_Count,
 });
 
 typedef u32 DOT_KeyModFlags;
 enum
 {
-    DOT_KeyModBit_CapsLock   = 1 << 0,
-    DOT_KeyModBit_NumLock    = 1 << 1,
-    DOT_KeyModBit_Control    = 1 << 2,
-    DOT_KeyModBit_Alt        = 1 << 3,
-    DOT_KeyModBit_Shift      = 1 << 4,
-    DOT_KeyModBit_Super      = 1 << 5,
-    DOT_KeyModBit_ScrollLock = 1 << 6,
+  DOT_KeyModBit_CapsLock   = 1 << 0,
+  DOT_KeyModBit_NumLock    = 1 << 1,
+  DOT_KeyModBit_Control    = 1 << 2,
+  DOT_KeyModBit_Alt        = 1 << 3,
+  DOT_KeyModBit_Shift      = 1 << 4,
+  DOT_KeyModBit_Super      = 1 << 5,
+  DOT_KeyModBit_ScrollLock = 1 << 6,
 };
 
 // Input state of one poll, plain data the game can read
 typedef struct DOT_Input
 {
-    // Sum of this poll's raw mouse motion. RGFW_getMousef32xtor keeps only the last event.
-    f32x2           mouse_delta;
-    f32x2           scroll;
-    i32x2           mouse_pos;
-    u32             text[DOT_WINDOW_TEXT_MAX];
-    u32             text_len;
-    DOT_KeyModFlags key_mods;
-    b8              key_down[DOT_KeyKind_Count];
-    b8              key_pressed[DOT_KeyKind_Count];
-    b8              mouse_down[DOT_MouseButtonKind_Count];
-    b8              mouse_pressed[DOT_MouseButtonKind_Count];
-    b8              mouse_captured;
+  // Sum of this poll's raw mouse motion. RGFW_getMousef32xtor keeps only the last event.
+  f32x2           mouse_delta;
+  f32x2           scroll;
+  i32x2           mouse_pos;
+  u32             text[DOT_WINDOW_TEXT_MAX];
+  u32             text_len;
+  DOT_KeyModFlags key_mods;
+  b8              key_down[DOT_KeyKind_Count];
+  b8              key_pressed[DOT_KeyKind_Count];
+  b8              mouse_down[DOT_MouseButtonKind_Count];
+  b8              mouse_pressed[DOT_MouseButtonKind_Count];
+  b8              mouse_captured;
 }DOT_Input;
 
 typedef struct DOT_Window
 {
-    void     *backend;
-    DOT_Input input;
+  void     *backend;
+  DOT_Input input;
 }DOT_Window;
 
 DOT_ENGINE_API i32x2 dot_window_get_size(DOT_Window *window);

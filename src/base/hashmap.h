@@ -86,16 +86,16 @@
 
 typedef enum HashMapOpKind
 {
-    HashMapOpKind_Hash,
-    HashMapOpKind_Equal,
+  HashMapOpKind_Hash,
+  HashMapOpKind_Equal,
 }HashMapOpKind;
 
 typedef u64 HashMapHashEq(HashMapOpKind op, void *a, void *b, u64 key_size);
 
 typedef struct Hash128
 {
-    u64 lo;
-    u64 hi;
+  u64 lo;
+  u64 hi;
 }Hash128;
 
 internal u64     hash_fnv1a_u64(void *data, u64 size);
@@ -112,52 +112,52 @@ internal Hash128 hash_xxh3_128(const void *data, u64 size, u64 seed);
 typedef struct HashMapNode HashMapNode;
 typedef struct HashMapNodeHeader
 {
-    HashMapNode *next;
-    u64          hash;
+  HashMapNode *next;
+  u64          hash;
 }HashMapNodeHeader;
 
 struct HashMapNode
 {
-    HashMapNodeHeader header;
-    u8                payload[]; // K key; V value;
+  HashMapNodeHeader header;
+  u8                payload[]; // K key; V value;
 };
 
 typedef struct HashMapLayout
 {
-    u32 entry_size;
-    u32 entry_align;
+  u32 entry_size;
+  u32 entry_align;
 
-    u32 key_offset;
-    u32 key_size;
+  u32 key_offset;
+  u32 key_size;
 
-    u32 value_offset;
-    u32 value_size;
+  u32 value_offset;
+  u32 value_size;
 }HashMapLayout;
 
 typedef struct HashMapCtx
 {
-    HashMapNode  **buckets;
-    u32            bucket_count;
-    u32            count;
+  HashMapNode  **buckets;
+  u32            bucket_count;
+  u32            count;
 
-    HashMapLayout  layout;
-    HashMapHashEq *hasheq;
+  HashMapLayout  layout;
+  HashMapHashEq *hasheq;
 }HashMapCtx;
 
 typedef struct HashMapIter
 {
-    u32          bucket_idx;
-    HashMapNode *node;
+  u32          bucket_idx;
+  HashMapNode *node;
 }HashMapIter;
 
 // The entry pointer is type only, never set: it carries K and V for the macros below. It starts with
 // HashMapNodeHeader instead of embedding HashMapNode (a struct with a flexible array can't be nested)
 #define HashMap(K, V) \
-struct \
+  struct \
 { \
-    HashMapCtx ctx; \
-    V default_value; \
-    struct { HashMapNodeHeader header; K key; V value; } *entry; \
+  HashMapCtx ctx; \
+  V default_value; \
+  struct { HashMapNodeHeader header; K key; V value; } *entry; \
 }
 
 ////////////////////////////////////////////////////////////////
@@ -179,12 +179,12 @@ internal HashMapNode *hm__remove(HashMapCtx *ctx, void *key);
 // key_size also checks that the hasheq's key type matches the map's (sizeof doesn't evaluate it)
 #define HM__LAYOUT(hm, typed_hasheq) \
 ((HashMapLayout){ \
-    .entry_size   = sizeof(*(hm)->entry), \
-    .entry_align  = ExprAlignOf(*(hm)->entry), \
-    .key_offset   = ExprOffsetOf((hm)->entry, key), \
-    .key_size     = sizeof(*TYPE_CHECKED(&(hm)->entry->key, (typed_hasheq).key_type)), \
-    .value_offset = ExprOffsetOf((hm)->entry, value), \
-    .value_size   = sizeof((hm)->entry->value), \
+ .entry_size   = sizeof(*(hm)->entry), \
+ .entry_align  = ExprAlignOf(*(hm)->entry), \
+ .key_offset   = ExprOffsetOf((hm)->entry, key), \
+ .key_size     = sizeof(*TYPE_CHECKED(&(hm)->entry->key, (typed_hasheq).key_type)), \
+ .value_offset = ExprOffsetOf((hm)->entry, value), \
+ .value_size   = sizeof((hm)->entry->value), \
 })
 
 // Typed value pointer with typeof, plain void* without it
@@ -203,7 +203,7 @@ internal HashMapNode *hm__remove(HashMapCtx *ctx, void *key);
 #define hm_hasheq_u64       HM_HASHEQ(u64, hm__hasheq_u64)
 
 #define hm_init(arena, hm, bucket_count, typed_hasheq) \
-    hm__init((arena), &(hm)->ctx, (bucket_count), HM__LAYOUT(hm, typed_hasheq), (typed_hasheq).hasheq)
+  hm__init((arena), &(hm)->ctx, (bucket_count), HM__LAYOUT(hm, typed_hasheq), (typed_hasheq).hasheq)
 
 #define hm_hash(hm, k)                  hm__hash(&(hm)->ctx, &(k))
 #define hm_get(hm, k)                   (HM__CAST(hm) hm__get(&(hm)->ctx, &(k)))

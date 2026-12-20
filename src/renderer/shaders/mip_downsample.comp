@@ -6,81 +6,81 @@ static const f32 UNORM8_MAX = 255.0;
 // Source texels one destination texel covers along one axis
 struct MipFootprint
 {
-    u32   first;
-    u32   count;
-    f32x3 weight;
+  u32   first;
+  u32   count;
+  f32x3 weight;
 };
 
 f32x3
 srgb_to_linear(f32x3 c)
 {
-    return select(c <= 0.04045, c / 12.92, pow((c + 0.055) / 1.055, 2.4));
+  return select(c <= 0.04045, c / 12.92, pow((c + 0.055) / 1.055, 2.4));
 }
 
 f32x3
 linear_to_srgb(f32x3 c)
 {
-    return select(c <= 0.0031308, c * 12.92, 1.055 * pow(c, 1.0 / 2.4) - 0.055);
+  return select(c <= 0.0031308, c * 12.92, 1.055 * pow(c, 1.0 / 2.4) - 0.055);
 }
 
-f32x4
+  f32x4
 rgba8_unpack(u32 packed)
 {
-    u32x4 rgba = u32x4(packed & 0xFF, (packed >> 8) & 0xFF, (packed >> 16) & 0xFF, packed >> 24);
-    return f32x4(rgba) / UNORM8_MAX;
+  u32x4 rgba = u32x4(packed & 0xFF, (packed >> 8) & 0xFF, (packed >> 16) & 0xFF, packed >> 24);
+  return f32x4(rgba) / UNORM8_MAX;
 }
 
-u32
+  u32
 rgba8_pack(f32x4 rgba)
 {
-    u32x4 v = u32x4(clamp(rgba, 0.0, 1.0) * UNORM8_MAX + 0.5);
-    return v.x | (v.y << 8) | (v.z << 16) | (v.w << 24);
+  u32x4 v = u32x4(clamp(rgba, 0.0, 1.0) * UNORM8_MAX + 0.5);
+  return v.x | (v.y << 8) | (v.z << 16) | (v.w << 24);
 }
 
 MipFootprint
 mip_footprint_from_axis(u32 dst_index, u32 src_size)
 {
-    MipFootprint footprint;
-    footprint.first = 2 * dst_index;
-    if(src_size == 1){
-        footprint.first  = 0;
-        footprint.count  = 1;
-        footprint.weight = f32x3(1.0, 0.0, 0.0);
-    }else if((src_size & 1) == 0){
-        footprint.count  = 2;
-        footprint.weight = f32x3(0.5, 0.5, 0.0);
-    }else{
-        f32 n            = f32(src_size / 2);
-        f32 i            = f32(dst_index);
-        footprint.count  = 3;
-        footprint.weight = f32x3(n - i, n, i + 1.0) / f32(src_size);
-    }
-    return footprint;
+  MipFootprint footprint;
+  footprint.first = 2 * dst_index;
+  if(src_size == 1){
+    footprint.first  = 0;
+    footprint.count  = 1;
+    footprint.weight = f32x3(1.0, 0.0, 0.0);
+  }else if((src_size & 1) == 0){
+    footprint.count  = 2;
+    footprint.weight = f32x3(0.5, 0.5, 0.0);
+  }else{
+    f32 n            = f32(src_size / 2);
+    f32 i            = f32(dst_index);
+    footprint.count  = 3;
+    footprint.weight = f32x3(n - i, n, i + 1.0) / f32(src_size);
+  }
+  return footprint;
 }
 
 f32x4
 texel_decode(u32 packed, RN_MipDownsampleKind kind)
 {
-    f32x4 texel = rgba8_unpack(packed);
-    if(kind == RN_MipDownsampleKind_Srgb){
-        texel.xyz = srgb_to_linear(texel.xyz);
-    }else if(kind == RN_MipDownsampleKind_Normal){
-        texel.xyz = texel.xyz * 2.0 - 1.0;
-    }
-    return texel;
+  f32x4 texel = rgba8_unpack(packed);
+  if(kind == RN_MipDownsampleKind_Srgb){
+    texel.xyz = srgb_to_linear(texel.xyz);
+  }else if(kind == RN_MipDownsampleKind_Normal){
+    texel.xyz = texel.xyz * 2.0 - 1.0;
+  }
+  return texel;
 }
 
 u32
 texel_encode(f32x4 texel, RN_MipDownsampleKind kind)
 {
-    if(kind == RN_MipDownsampleKind_Srgb){
-        texel.xyz = linear_to_srgb(texel.xyz);
-    }else if(kind == RN_MipDownsampleKind_Normal){
-        f32 length_sq = dot(texel.xyz, texel.xyz);
-        f32x3 normal  = length_sq > 0.0 ? texel.xyz * rsqrt(length_sq) : f32x3(0.0, 0.0, 1.0);
-        texel.xyz     = normal * 0.5 + 0.5;
-    }
-    return rgba8_pack(texel);
+  if(kind == RN_MipDownsampleKind_Srgb){
+    texel.xyz = linear_to_srgb(texel.xyz);
+  }else if(kind == RN_MipDownsampleKind_Normal){
+    f32 length_sq = dot(texel.xyz, texel.xyz);
+    f32x3 normal  = length_sq > 0.0 ? texel.xyz * rsqrt(length_sq) : f32x3(0.0, 0.0, 1.0);
+    texel.xyz     = normal * 0.5 + 0.5;
+  }
+  return rgba8_pack(texel);
 }
 
 [shader("compute")]
@@ -88,22 +88,22 @@ texel_encode(f32x4 texel, RN_MipDownsampleKind kind)
 void
 main(u32x3 thread_id : SV_DispatchThreadID)
 {
-    RN_MipDownsampleRoot *root = (RN_MipDownsampleRoot*)g_root.addr;
-    u32 x = thread_id.x;
-    u32 y = thread_id.y;
-    if(x >= root->dst_width || y >= root->dst_height){
-        return;
-    }
+  RN_MipDownsampleRoot *root = (RN_MipDownsampleRoot*)g_root.addr;
+  u32 x = thread_id.x;
+  u32 y = thread_id.y;
+  if(x >= root->dst_width || y >= root->dst_height){
+    return;
+  }
 
-    MipFootprint fx = mip_footprint_from_axis(x, root->src_width);
-    MipFootprint fy = mip_footprint_from_axis(y, root->src_height);
-    f32x4 sum = f32x4(0.0);
-    for(u32 ty = 0; ty < fy.count; ++ty){
-        u32 row = (fy.first + ty) * root->src_width;
-        for(u32 tx = 0; tx < fx.count; ++tx){
-            f32x4 texel = texel_decode(root->src[row + fx.first + tx], root->kind);
-            sum += texel * (fx.weight[tx] * fy.weight[ty]);
-        }
+  MipFootprint fx = mip_footprint_from_axis(x, root->src_width);
+  MipFootprint fy = mip_footprint_from_axis(y, root->src_height);
+  f32x4 sum = f32x4(0.0);
+  for(u32 ty = 0; ty < fy.count; ++ty){
+    u32 row = (fy.first + ty) * root->src_width;
+    for(u32 tx = 0; tx < fx.count; ++tx){
+      f32x4 texel = texel_decode(root->src[row + fx.first + tx], root->kind);
+      sum += texel * (fx.weight[tx] * fy.weight[ty]);
     }
-    root->dst[y * root->dst_width + x] = texel_encode(sum, root->kind);
+  }
+  root->dst[y * root->dst_width + x] = texel_encode(sum, root->kind);
 }

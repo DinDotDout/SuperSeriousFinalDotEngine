@@ -77,10 +77,10 @@ struct RootPointer { RB_GpuAddress addr; };
 [[vk::binding(RN_BINDLESS_SAMPLER_BINDING, RN_BINDLESS_SAMPLER_SET)]] SamplerState g_sampler_heap[];
 export T getDescriptorFromHandle<T:IOpaqueDescriptor>(DescriptorHandle<T> handle)
 {
-    if(T.kind == DescriptorKind.Sampler){
-        return reinterpret<T>(g_sampler_heap[((uint2)handle).x]);
-    }
-    return defaultGetDescriptorFromHandle(handle);
+  if(T.kind == DescriptorKind.Sampler){
+    return reinterpret<T>(g_sampler_heap[((uint2)handle).x]);
+  }
+  return defaultGetDescriptorFromHandle(handle);
 }
 #endif // !DOT_MUTABLE_DESCRIPTOR_SET
 

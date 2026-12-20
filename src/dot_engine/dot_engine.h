@@ -35,25 +35,25 @@ DOT_DIAGNOSTIC_POP
 // Lives at the start of the core arena, which also holds the settings and reflection registries
 typedef struct DOT_Engine
 {
-    String8 engine_name;
-    RN_RenderCtx *renderer;
-    DOT_RenderModules render_modules;
-    DOT_Scene scene;
-    DOT_Window window;
-    DOT_UI ui;
-    DOT_ModelImporter model_importer;
-    DOT_ModelStore model_store;
-    DOT_AppState app;
-    // DOT_AssetDB *asset_db;
+  String8 engine_name;
+  RN_RenderCtx *renderer;
+  DOT_RenderModules render_modules;
+  DOT_Scene scene;
+  DOT_Window window;
+  DOT_UI ui;
+  DOT_ModelImporter model_importer;
+  DOT_ModelStore model_store;
+  DOT_AppState app;
+  // DOT_AssetDB *asset_db;
 
-    Arena *core_arena;
-    Arena *permanent_arena;
+  Arena *core_arena;
+  Arena *permanent_arena;
 
-    DOT_Settings settings;
+  DOT_Settings settings;
 
-    u64 fps_window_start_ns;
-    u32 fps_frame_count;
-    u64 last_frame_ns;
+  u64 fps_window_start_ns;
+  u32 fps_frame_count;
+  u64 last_frame_ns;
 }DOT_Engine;
 
 BASE_STATE(DOT_Engine, g_engine);

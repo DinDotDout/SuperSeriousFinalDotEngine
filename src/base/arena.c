@@ -1,140 +1,140 @@
 internal Arena*
 _arena_create(ArenaInitParams *params)
 {
-    AssertAt(params->location, params->reserve_size > ARENA_HEADER_SIZE_B, "Arena metadata cannot fit in reserved space");
-    log_info_at(params->location, "Arena \"{}\": requested {}", fmt_str8(params->name), fmt_mem_size(params->reserve_size));
+  AssertAt(params->location, params->reserve_size > ARENA_HEADER_SIZE_B, "Arena metadata cannot fit in reserved space");
+  log_info_at(params->location, "Arena \"{}\": requested {}", fmt_str8(params->name), fmt_mem_size(params->reserve_size));
 
-    u64 page_size = params->large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
+  u64 page_size = params->large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
 
-    u64 reserved    = AlignPow2(params->reserve_size, page_size);
-    u64 commit_size = AlignPow2(DOT_MAX(params->commit_size, page_size), page_size);
+  u64 reserved    = AlignPow2(params->reserve_size, page_size);
+  u64 commit_size = AlignPow2(DOT_MAX(params->commit_size, page_size), page_size);
 
-    void *memory = os_reserve(reserved);
+  void *memory = os_reserve(reserved);
 
-    u64 initial_commit = DOT_MIN(commit_size, reserved);
-    if(params->large_pages){
-        os_commit_large(memory, initial_commit);
-    }else{
-        os_commit(memory, initial_commit);
-    }
-    Arena* arena = cast(Arena*) memory;
-    *arena = (Arena){
-        .base               = memory,
-        .reserved           = reserved,
-        .committed          = initial_commit,
-        .commit_size        = commit_size,
-        .flags              = params->large_pages ? ArenaFlags_LargePages : 0,
-        .name               = params->name,
-        .tracked_index      = -1,
-    };
-    arena_reset(arena);
-    if(DOT_ENABLED(DOT_TRACK_ARENAS)){
-        base_arena_track(arena);
-    }
-    return arena;
+  u64 initial_commit = DOT_MIN(commit_size, reserved);
+  if(params->large_pages){
+    os_commit_large(memory, initial_commit);
+  }else{
+    os_commit(memory, initial_commit);
+  }
+  Arena* arena = cast(Arena*) memory;
+  *arena = (Arena){
+    .base               = memory,
+    .reserved           = reserved,
+    .committed          = initial_commit,
+    .commit_size        = commit_size,
+    .flags              = params->large_pages ? ArenaFlags_LargePages : 0,
+    .name               = params->name,
+    .tracked_index      = -1,
+  };
+  arena_reset(arena);
+  if(DOT_ENABLED(DOT_TRACK_ARENAS)){
+    base_arena_track(arena);
+  }
+  return arena;
 }
 
 internal void
 _arena_pop_to(Arena *arena, u64 pos, SourceLocation location)
 {
-    DOT_UNUSED(location);
-    u64 new_used = DOT_CLAMP_BOT(ARENA_HEADER_SIZE_B, pos);
-    ASAN_POISON(arena->base + new_used, arena->reserved - new_used);
-    arena->used = new_used;
+  DOT_UNUSED(location);
+  u64 new_used = DOT_CLAMP_BOT(ARENA_HEADER_SIZE_B, pos);
+  ASAN_POISON(arena->base + new_used, arena->reserved - new_used);
+  arena->used = new_used;
 }
 
 internal void
 _arena_reset(Arena *arena, SourceLocation location)
 {
-    _arena_pop_to(arena, 0, location);
+  _arena_pop_to(arena, 0, location);
 }
 
 internal void *
 arena_realloc(Arena *arena, void *ptr, u64 old_size, u64 new_size)
 {
-    void *result = push_array_no_zero(arena, u8, new_size);
-    if(ptr && result){ MemoryCopy(result, ptr, DOT_MIN(old_size, new_size)); }
-    return(result);
+  void *result = push_array_no_zero(arena, u8, new_size);
+  if(ptr && result){ MemoryCopy(result, ptr, DOT_MIN(old_size, new_size)); }
+  return(result);
 }
 
 internal void
 _arena_destroy(Arena *arena, SourceLocation location)
 {
-    if(arena){
-        if(DOT_ENABLED(DOT_TRACK_ARENAS)){
-            base_arena_untrack(arena);
-        }
-        u64 reserved    = arena->reserved;
-        void *base      = arena->base;
-        arena->used                 = 0;
-        arena->reserved             = 0;
-        arena->commit_size          = 0;
-        log_info_at(location, "Arena \"{}\": freed {}", fmt_str8(arena->name), fmt_mem_size(reserved));
-        os_release(base, reserved);
-    };
+  if(arena){
+    if(DOT_ENABLED(DOT_TRACK_ARENAS)){
+      base_arena_untrack(arena);
+    }
+    u64 reserved    = arena->reserved;
+    void *base      = arena->base;
+    arena->used                 = 0;
+    arena->reserved             = 0;
+    arena->commit_size          = 0;
+    log_info_at(location, "Arena \"{}\": freed {}", fmt_str8(arena->name), fmt_mem_size(reserved));
+    os_release(base, reserved);
+  };
 }
 
 internal void *
 _arena_push(Arena *arena, u64 alloc_size, u64 alignment, b32 should_zero, SourceLocation location)
 {
-    // NOTE: zero size is valid so we can construct objects / arrays without
-    // spreading a bunch of if statements on user code if make a 0 size array
-    // (by error), then another array and try to write through first we will
-    // corrupt the memory
-    if(alloc_size <= 0){
-        return NULL;
-    }
-    uptr arena_base = cast(uptr)arena->base;
-    uptr current_address =  arena_base + arena->used;
-    uptr aligned_address = AlignPow2(current_address, alignment);
-    u8 *mem_offset = cast(u8*) aligned_address;
-    AssertAt(location, (aligned_address % alignment) == 0, "Unaligned address");
-    usize required_padded = aligned_address - current_address + alloc_size;
-    arena->used += required_padded;
+  // NOTE: zero size is valid so we can construct objects / arrays without
+  // spreading a bunch of if statements on user code if make a 0 size array
+  // (by error), then another array and try to write through first we will
+  // corrupt the memory
+  if(alloc_size <= 0){
+    return NULL;
+  }
+  uptr arena_base = cast(uptr)arena->base;
+  uptr current_address =  arena_base + arena->used;
+  uptr aligned_address = AlignPow2(current_address, alignment);
+  u8 *mem_offset = cast(u8*) aligned_address;
+  AssertAt(location, (aligned_address % alignment) == 0, "Unaligned address");
+  usize required_padded = aligned_address - current_address + alloc_size;
+  arena->used += required_padded;
 
-    if(DOT_UNLIKELY(arena->used > arena->reserved)){
-        arena_print_debug(arena);
-        arena->used -= required_padded;
-        FatalErrorAt(location, "Arena '{}' exceeded reserved capacity (used={}, reserved={})", fmt_str8(arena->name), fmt_mem_size(arena->used), fmt_mem_size(arena->reserved));
-    }
+  if(DOT_UNLIKELY(arena->used > arena->reserved)){
+    arena_print_debug(arena);
+    arena->used -= required_padded;
+    FatalErrorAt(location, "Arena '{}' exceeded reserved capacity (used={}, reserved={})", fmt_str8(arena->name), fmt_mem_size(arena->used), fmt_mem_size(arena->reserved));
+  }
 
-    b32 need_more_pages = arena->used > arena->committed;
-    if(need_more_pages){
-        i64 needed_memory = arena->used - arena->committed;
+  b32 need_more_pages = arena->used > arena->committed;
+  if(need_more_pages){
+    i64 needed_memory = arena->used - arena->committed;
 
-        b32 large_pages = DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages);
-        u64 page_size = large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
-        usize need_aligned = AlignPow2(needed_memory, page_size);
-        usize commit_size  = DOT_MAX(arena->commit_size, need_aligned);
-        usize arena_leftover_memory = arena->reserved - arena->committed;
-        if(commit_size > arena_leftover_memory) commit_size = need_aligned;
-        if(DOT_UNLIKELY(commit_size > arena_leftover_memory)){
-            arena_print_debug(arena);
-            FatalErrorAt(location, "Can't commit more memory total = {}, needed = {}; leftover = {}", fmt_mem_size(arena->reserved), fmt_mem_size(commit_size), fmt_mem_size(arena_leftover_memory));
-        }
-        uptr commit_pos = arena_base + arena->committed;
-        if(large_pages){
-            os_commit_large((void*)commit_pos, commit_size);
-        }else{
-            os_commit((void*)commit_pos, commit_size);
-        }
-        arena->committed += commit_size;
+    b32 large_pages = DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages);
+    u64 page_size = large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
+    usize need_aligned = AlignPow2(needed_memory, page_size);
+    usize commit_size  = DOT_MAX(arena->commit_size, need_aligned);
+    usize arena_leftover_memory = arena->reserved - arena->committed;
+    if(commit_size > arena_leftover_memory) commit_size = need_aligned;
+    if(DOT_UNLIKELY(commit_size > arena_leftover_memory)){
+      arena_print_debug(arena);
+      FatalErrorAt(location, "Can't commit more memory total = {}, needed = {}; leftover = {}", fmt_mem_size(arena->reserved), fmt_mem_size(commit_size), fmt_mem_size(arena_leftover_memory));
     }
-    ASAN_UNPOISON(mem_offset, required_padded);
+    uptr commit_pos = arena_base + arena->committed;
+    if(large_pages){
+      os_commit_large((void*)commit_pos, commit_size);
+    }else{
+      os_commit((void*)commit_pos, commit_size);
+    }
+    arena->committed += commit_size;
+  }
+  ASAN_UNPOISON(mem_offset, required_padded);
 
-    // New pages are zeroed out + we could incurr writting into non mapped regions
-    if(should_zero){
-        MemoryZero(mem_offset, required_padded);
-    }
-    return mem_offset;
+  // New pages are zeroed out + we could incurr writting into non mapped regions
+  if(should_zero){
+    MemoryZero(mem_offset, required_padded);
+  }
+  return mem_offset;
 }
 
 internal void *
 _arena_push_copy(Arena *arena, const void *data, u64 size, u64 alignment, SourceLocation location)
 {
-    void *result = _arena_push(arena, size, alignment, false, location);
-    MemoryCopyNoAlias(result, data, size);
-    return result;
+  void *result = _arena_push(arena, size, alignment, false, location);
+  MemoryCopyNoAlias(result, data, size);
+  return result;
 }
 
 internal void
@@ -145,181 +145,181 @@ arena_free()
 internal String8
 arena_to_string(Arena *arena)
 {
-    String8 str = str8();
-    if(!arena){
-        str = str8("Arena: <null>\n");
-        return str;
-    }
-
-    b32 large_pages = DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages);
-    const u64 page_size = large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
-
-    const u64 committed_pages = arena->committed / page_size;
-    const u64 reserved_pages  = arena->reserved / page_size;
-    String8 name        = arena->name.size > 0 ? arena->name : str8("<unnamed>");
-    String8 page_kind   = large_pages ? str8("large pages") : str8("regular pages");
-    str = str8_fmt(arena,
-        "Arena '{}'\n"
-        "  Base:              {}\n"
-        "  Used:              {}\n"
-        "  Committed:         {} ({} pages)\n"
-        "  Reserved:          {} ({} pages)\n"
-        "  Page size:         {} ({})\n"
-        "  Commit size:       {}\n",
-        fmt_str8(name),
-        fmt_ptr(arena->base),
-        fmt_mem_size(arena->used),
-        fmt_mem_size(arena->committed), fmt_uint(committed_pages),
-        fmt_mem_size(arena->reserved), fmt_uint(reserved_pages),
-        fmt_mem_size(page_size), fmt_str8(page_kind),
-        fmt_mem_size(arena->commit_size)
-    );
+  String8 str = str8();
+  if(!arena){
+    str = str8("Arena: <null>\n");
     return str;
+  }
+
+  b32 large_pages = DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages);
+  const u64 page_size = large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
+
+  const u64 committed_pages = arena->committed / page_size;
+  const u64 reserved_pages  = arena->reserved / page_size;
+  String8 name        = arena->name.size > 0 ? arena->name : str8("<unnamed>");
+  String8 page_kind   = large_pages ? str8("large pages") : str8("regular pages");
+  str = str8_fmt(arena,
+    "Arena '{}'\n"
+    "  Base:              {}\n"
+    "  Used:              {}\n"
+    "  Committed:         {} ({} pages)\n"
+    "  Reserved:          {} ({} pages)\n"
+    "  Page size:         {} ({})\n"
+    "  Commit size:       {}\n",
+    fmt_str8(name),
+    fmt_ptr(arena->base),
+    fmt_mem_size(arena->used),
+    fmt_mem_size(arena->committed), fmt_uint(committed_pages),
+    fmt_mem_size(arena->reserved), fmt_uint(reserved_pages),
+    fmt_mem_size(page_size), fmt_str8(page_kind),
+    fmt_mem_size(arena->commit_size)
+    );
+  return str;
 }
 
 internal void
 arena_print_debug(Arena *arena)
 {
-    if(!arena){
-        log_info("Arena: <null>");
-        return;
-    }
+  if(!arena){
+    log_info("Arena: <null>");
+    return;
+  }
 
-    b32 large_pages = DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages);
-    const u64 page_size = large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
+  b32 large_pages = DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages);
+  const u64 page_size = large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
 
-    const u64 committed_pages = arena->committed / page_size;
-    const u64 reserved_pages  = arena->reserved / page_size;
-    String8 name        = arena->name.size > 0 ? arena->name : str8("<unnamed>");
-    String8 page_kind   = large_pages ? str8("large pages") : str8("regular pages");
-    log_info("Arena '{}'", fmt_str8(name));
-    log_info("  Base:              {}", fmt_ptr(arena->base));
-    log_info("  Used:              {}", fmt_mem_size(arena->used));
-    log_info("  Committed:         {} ({} pages)", fmt_mem_size(arena->committed), fmt_uint(committed_pages));
-    log_info("  Reserved:          {} ({} pages)", fmt_mem_size(arena->reserved), fmt_uint(reserved_pages));
-    log_info("  Page size:         {} ({})", fmt_mem_size(page_size), fmt_str8(page_kind));
-    log_info("  Commit size:       {}", fmt_mem_size(arena->commit_size));
+  const u64 committed_pages = arena->committed / page_size;
+  const u64 reserved_pages  = arena->reserved / page_size;
+  String8 name        = arena->name.size > 0 ? arena->name : str8("<unnamed>");
+  String8 page_kind   = large_pages ? str8("large pages") : str8("regular pages");
+  log_info("Arena '{}'", fmt_str8(name));
+  log_info("  Base:              {}", fmt_ptr(arena->base));
+  log_info("  Used:              {}", fmt_mem_size(arena->used));
+  log_info("  Committed:         {} ({} pages)", fmt_mem_size(arena->committed), fmt_uint(committed_pages));
+  log_info("  Reserved:          {} ({} pages)", fmt_mem_size(arena->reserved), fmt_uint(reserved_pages));
+  log_info("  Page size:         {} ({})", fmt_mem_size(page_size), fmt_str8(page_kind));
+  log_info("  Commit size:       {}", fmt_mem_size(arena->commit_size));
 }
 
 internal TempArena
 temp_arena_start(Arena *arena)
 {
-    TempArena sa;
-    sa.arena = arena;
-    sa.prev_offset = arena->used;
-    return sa;
+  TempArena sa;
+  sa.arena = arena;
+  sa.prev_offset = arena->used;
+  return sa;
 }
 
 internal void
 temp_arena_restore(TempArena temp)
 {
-    temp.arena->used = temp.prev_offset;
+  temp.arena->used = temp.prev_offset;
 }
 
 internal inline DOT_TestResults
 test_basic_allocation_fn(void)
 {
-    DOT_TestResults test = {0};
+  DOT_TestResults test = {0};
 
-    Arena *arena = arena_create(.reserve_size = DOT_MB(4), .commit_size = DOT_KB(64));
+  Arena *arena = arena_create(.reserve_size = DOT_MB(4), .commit_size = DOT_KB(64));
 
-    DOT_TEST_CHECK(test, "Arena created", arena != NULL);
-    DOT_TEST_CHECK(test, "Reserve size", arena->reserved >= DOT_MB(4));
-    DOT_TEST_CHECK(test, "Commit size", arena->committed >= DOT_KB(64));
-    DOT_TEST_CHECK(test, "Initial used", arena->used == ARENA_HEADER_SIZE_B);
+  DOT_TEST_CHECK(test, "Arena created", arena != NULL);
+  DOT_TEST_CHECK(test, "Reserve size", arena->reserved >= DOT_MB(4));
+  DOT_TEST_CHECK(test, "Commit size", arena->committed >= DOT_KB(64));
+  DOT_TEST_CHECK(test, "Initial used", arena->used == ARENA_HEADER_SIZE_B);
 
-    arena_destroy(arena);
-    return test;
+  arena_destroy(arena);
+  return test;
 }
 
 internal inline DOT_TestResults
 test_alignment_fn(void)
 {
-    DOT_TestResults test = {0};
+  DOT_TestResults test = {0};
 
-    Arena *arena = arena_create(.reserve_size = DOT_MB(2), .commit_size = DOT_KB(64));
+  Arena *arena = arena_create(.reserve_size = DOT_MB(2), .commit_size = DOT_KB(64));
 
-    u8 *p1 = push_array_aligned(arena, u8, 32, 8);
-    DOT_TEST_CHECK(test, "Align 8", ((uintptr_t)p1 % 8) == 0);
+  u8 *p1 = push_array_aligned(arena, u8, 32, 8);
+  DOT_TEST_CHECK(test, "Align 8", ((uintptr_t)p1 % 8) == 0);
 
-    u8 *p2 = push_array_aligned(arena, u8, 64, 64);
-    DOT_TEST_CHECK(test, "Align 64", ((uintptr_t)p2 % 64) == 0);
+  u8 *p2 = push_array_aligned(arena, u8, 64, 64);
+  DOT_TEST_CHECK(test, "Align 64", ((uintptr_t)p2 % 64) == 0);
 
-    arena_destroy(arena);
-    return test;
+  arena_destroy(arena);
+  return test;
 }
 
 internal inline DOT_TestResults
 test_out_of_bounds_fn(void)
 {
-    DOT_TestResults test = {0};
+  DOT_TestResults test = {0};
 
-    Arena *arena = arena_create(.reserve_size = DOT_MB(1), .commit_size = DOT_KB(64));
+  Arena *arena = arena_create(.reserve_size = DOT_MB(1), .commit_size = DOT_KB(64));
 
-    push_array(arena, u8, DOT_MB(1) - sizeof(Arena) - 128);
+  push_array(arena, u8, DOT_MB(1) - sizeof(Arena) - 128);
 
-    void *p = push_array_no_zero(arena, u8, DOT_KB(256));
-    DOT_TEST_CHECK(test, "Out-of-bounds returns NULL", p == NULL);
+  void *p = push_array_no_zero(arena, u8, DOT_KB(256));
+  DOT_TEST_CHECK(test, "Out-of-bounds returns NULL", p == NULL);
 
-    arena_destroy(arena);
-    return test;
+  arena_destroy(arena);
+  return test;
 }
 
 internal inline DOT_TestResults
 test_reset_fn(void)
 {
-    DOT_TestResults test = {0};
+  DOT_TestResults test = {0};
 
-    Arena *arena = arena_create(.reserve_size = DOT_MB(2), .commit_size = DOT_KB(64));
+  Arena *arena = arena_create(.reserve_size = DOT_MB(2), .commit_size = DOT_KB(64));
 
-    push_array(arena, u8, 128);
-    DOT_TEST_CHECK(test, "Used > sizeof(Arena)", arena->used > sizeof(Arena));
+  push_array(arena, u8, 128);
+  DOT_TEST_CHECK(test, "Used > sizeof(Arena)", arena->used > sizeof(Arena));
 
-    arena_reset(arena);
+  arena_reset(arena);
 
-    DOT_TEST_CHECK(test, "Used reset", arena->used == ARENA_HEADER_SIZE_B);
-    DOT_TEST_CHECK(test, "Reserve preserved", arena->reserved >= DOT_MB(2));
-    DOT_TEST_CHECK(test, "Commit preserved", arena->committed >= DOT_KB(64));
+  DOT_TEST_CHECK(test, "Used reset", arena->used == ARENA_HEADER_SIZE_B);
+  DOT_TEST_CHECK(test, "Reserve preserved", arena->reserved >= DOT_MB(2));
+  DOT_TEST_CHECK(test, "Commit preserved", arena->committed >= DOT_KB(64));
 
-    arena_destroy(arena);
-    return test;
+  arena_destroy(arena);
+  return test;
 }
 
 internal inline DOT_TestResults
 test_large_pages_fn(void)
 {
-    DOT_TestResults test = {0};
+  DOT_TestResults test = {0};
 
-    Arena *arena = arena_create(
-        .reserve_size = DOT_MB(32),
-        .commit_size = DOT_MB(2),
-        .large_pages = true
+  Arena *arena = arena_create(
+    .reserve_size = DOT_MB(32),
+    .commit_size = DOT_MB(2),
+    .large_pages = true
     );
 
-    DOT_TEST_CHECK(test, "Large pages flag", DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages));
-    DOT_TEST_CHECK(test, "Commit LP aligned", arena->committed % OS_LARGE_PAGE_SIZE == 0);
-    DOT_TEST_CHECK(test, "Reserve LP aligned", arena->reserved % OS_LARGE_PAGE_SIZE == 0);
+  DOT_TEST_CHECK(test, "Large pages flag", DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages));
+  DOT_TEST_CHECK(test, "Commit LP aligned", arena->committed % OS_LARGE_PAGE_SIZE == 0);
+  DOT_TEST_CHECK(test, "Reserve LP aligned", arena->reserved % OS_LARGE_PAGE_SIZE == 0);
 
-    arena_destroy(arena);
-    return test;
+  arena_destroy(arena);
+  return test;
 }
 
 internal inline DOT_TestResults
 test_padding_behavior_fn(void)
 {
-    DOT_TestResults test = {0};
+  DOT_TestResults test = {0};
 
-    Arena *arena = arena_create(.reserve_size = DOT_MB(1), .commit_size = DOT_KB(64));
+  Arena *arena = arena_create(.reserve_size = DOT_MB(1), .commit_size = DOT_KB(64));
 
-    u64 before = arena->used;
-    u8 *p = push_array_aligned(arena, u8, 16, 64);
+  u64 before = arena->used;
+  u8 *p = push_array_aligned(arena, u8, 16, 64);
 
-    DOT_TEST_CHECK(test, "Ptr not NULL", p != NULL);
-    DOT_TEST_CHECK(test, "Alignment 64", ((uintptr_t)p % 64) == 0);
-    DOT_TEST_CHECK(test, "Used increased", arena->used >= before + 16);
+  DOT_TEST_CHECK(test, "Ptr not NULL", p != NULL);
+  DOT_TEST_CHECK(test, "Alignment 64", ((uintptr_t)p % 64) == 0);
+  DOT_TEST_CHECK(test, "Used increased", arena->used >= before + 16);
 
-    arena_destroy(arena);
-    return test;
+  arena_destroy(arena);
+  return test;
 }
 
 // #include <sys/resource.h>
@@ -394,14 +394,14 @@ test_padding_behavior_fn(void)
 
 DOT_TEST_SUITE(arena_tests)
 {
-    DOT_TestResults test = {0};
-    DOT_MERGE_TEST_RESULTS(test, test_basic_allocation_fn());
-    DOT_MERGE_TEST_RESULTS(test, test_alignment_fn());
-    // jd: This causes an out of memory and thus the test cannot continue tests. Must think of a way of addressing this
-    // DOT_MERGE_TEST_RESULTS(test, test_out_of_bounds_fn());
-    DOT_MERGE_TEST_RESULTS(test, test_reset_fn());
-    DOT_MERGE_TEST_RESULTS(test, test_large_pages_fn());
-    DOT_MERGE_TEST_RESULTS(test, test_padding_behavior_fn());
-    // test_page_fault_progression(); // This one is just informative
-    return test;
+  DOT_TestResults test = {0};
+  DOT_MERGE_TEST_RESULTS(test, test_basic_allocation_fn());
+  DOT_MERGE_TEST_RESULTS(test, test_alignment_fn());
+  // jd: This causes an out of memory and thus the test cannot continue tests. Must think of a way of addressing this
+  // DOT_MERGE_TEST_RESULTS(test, test_out_of_bounds_fn());
+  DOT_MERGE_TEST_RESULTS(test, test_reset_fn());
+  DOT_MERGE_TEST_RESULTS(test, test_large_pages_fn());
+  DOT_MERGE_TEST_RESULTS(test, test_padding_behavior_fn());
+  // test_page_fault_progression(); // This one is just informative
+  return test;
 }

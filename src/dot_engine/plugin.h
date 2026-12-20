@@ -13,36 +13,36 @@ internal inline void plugin_end_stub(){ }
 internal const PluginInitFn plugin_init_stub_pfn    = plugin_init_stub;
 internal const PluginEndFn plugin_end_stub_pfn      = plugin_end_stub;
 struct alignas(16) Plugin{
-    const char *name;
-    SourceLocation location;
-    void *user_data;
-    PluginInitFn init;
-    PluginEndFn end;
+  const char *name;
+  SourceLocation location;
+  void *user_data;
+  PluginInitFn init;
+  PluginEndFn end;
 };
 LINKER_SECTION_DECLARE(Plugin);
 
 #define PLUGIN_REGISTER(n, ...) \
-    LINKER_SECTION_ITEM(Plugin) const dot_g_plugin_##n = { \
-        .name = #n, \
-        .location = SourceLocationLit(), \
-        .init = plugin_init_stub_pfn, \
-        .end = plugin_end_stub_pfn, \
-        __VA_ARGS__ \
-    }
+  LINKER_SECTION_ITEM(Plugin) const dot_g_plugin_##n = { \
+    .name = #n, \
+    .location = SourceLocationLit(), \
+    .init = plugin_init_stub_pfn, \
+    .end = plugin_end_stub_pfn, \
+    __VA_ARGS__ \
+  }
 
 internal inline
 void plugins_init(void) {
-    for EachLinkerSectionItem(Plugin, p){
-        log_info_at(p->location, "PLUGIN: {}->Init()", fmt_cstr(p->name));
-        p->init();
-    }
+  for EachLinkerSectionItem(Plugin, p){
+    log_info_at(p->location, "PLUGIN: {}->Init()", fmt_cstr(p->name));
+    p->init();
+  }
 }
 
 internal inline
 void plugins_shutdown(){
-    for EachLinkerSectionItem(Plugin, p){
-        log_info_at(p->location, "PLUGIN: {}->End()", fmt_cstr(p->name));
-        p->end();
-    }
+  for EachLinkerSectionItem(Plugin, p){
+    log_info_at(p->location, "PLUGIN: {}->End()", fmt_cstr(p->name));
+    p->end();
+  }
 }
 #endif // !PLUGIN_H
