@@ -50,22 +50,15 @@ internal OS_StacktraceEntry *os_stacktrace_frame_push_entry(OS_StacktraceFrame *
 internal void
 os_set_working_directory_to_project_root(void)
 {
-    TempArena temp = temp_arena_start(g_os->arena);
-
     u8      exe_path_memory[OS_PATH_MAX];
     String8 exe_path    = os_executable_path(exe_path_memory, sizeof(exe_path_memory));
     String8 exe_folder  = str8_chop_last_slash(exe_path);
     String8 root        = str8_chop_last_slash(exe_folder);
     if(root.size == 0){
         log_warning("Could not resolve the project root from the executable path");
-    }else{
-        String8 root_path = str8_copy(temp.arena, root);
-        if(!os_working_directory_set(root_path)){
-            log_warning("Could not change working directory to {}", fmt_str8(root_path));
-        }
+    }else if(!os_working_directory_set(root)){
+        log_warning("Could not change working directory to {}", fmt_str8(root));
     }
-
-    temp_arena_restore(temp);
 }
 
 internal void

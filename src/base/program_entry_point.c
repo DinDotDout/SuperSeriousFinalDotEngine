@@ -90,6 +90,7 @@ int
 main(int argc, char *argv[])
 {
     base_init();
+    threadctx_init(THREAD_CTX_TEMP_ARENA_COUNT, THREAD_CTX_TEMP_ARENA_SIZE);
     os_init();
     if(DOT_ENABLED(DOT_TRACK_ARENAS)){
         base_arena_tracking_init();
@@ -110,6 +111,7 @@ main(int argc, char *argv[])
     if(is_created){
         app_destroy();
     }
+    threadctx_shutdown();
     int res = is_created ? 0 : 1;
     return(res);
 }

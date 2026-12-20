@@ -23,79 +23,67 @@ global AppProcedures   hot_reload_g_app;
 ////////////////////////////////////////////////////////////////
 /// HOT_RELOAD_FUNCTIONS
 
-internal String8
-hot_reload_path_from_fmt_buffer(FMT_Buffer *buffer)
-{
-    String8 res = {0};
-    fmt_buffer_write_char(buffer, 0);
-    b32 is_truncated = fmt_buffer_truncated(*buffer);
-    if(!is_truncated){
-        res = str8_make(buffer->data, cast(u64)(buffer->size - 1));
-    }
-    return(res);
-}
-
 internal b32
 hot_reload_load(HotReloadModule *module)
 {
-    b32 res = false;
+    b32     res     = false;
+    Scratch scratch = scratch_begin(0, 0);
     OS_FileProperties properties = os_file_properties(module->path);
-    if(!properties.exists){
-        log_warning("Hot reload module {} does not exist", fmt_str8(module->path));
-        return(false);
-    }
-    module->modified_ns = properties.modified_ns;
+    if(properties.exists){
+        module->modified_ns = properties.modified_ns;
 
-    String8 extension = str8_file_extension(module->path);
-    String8 stem      = module->path;
-    if(extension.size){
-        stem.size = module->path.size - extension.size - 1;
-    }
-    u8         copy_path_memory[OS_PATH_MAX];
-    FMT_Buffer copy_path_buffer = fmt_buffer(copy_path_memory, sizeof(copy_path_memory));
-    fmt_buffer_fmt(&copy_path_buffer, "{}_{}.{}", fmt_str8(stem), fmt_uint(module->load_count), fmt_str8(extension));
-    String8 copy_path = hot_reload_path_from_fmt_buffer(&copy_path_buffer);
-
-    b32 copied = copy_path.size && os_file_copy(module->path, copy_path);
-
-    base_state_publish();
-    if(module->library){
-        HotReloadPublishProc *publish = cast(HotReloadPublishProc*)os_library_symbol(module->library, str8("hot_reload_module_publish"));
-        publish();
-    }
-
-    void *library = NULL;
-    if(copied){
-        library = os_library_open(copy_path);
-    }
-
-    HotReloadAttachProc *attach = NULL;
-    if(library){
-        attach = cast(HotReloadAttachProc*)os_library_symbol(library, str8("hot_reload_module_attach"));
-    }
-
-    b32 is_attached = attach && attach(g_base);
-    HotReloadEntryProc *entry = NULL;
-    if(is_attached && module->entry_point_fn.size){
-        entry = cast(HotReloadEntryProc*)os_library_symbol(library, module->entry_point_fn);
-    }
-    b32 is_entry_found = !module->entry_point_fn.size || entry;
-
-    if(is_attached && is_entry_found){
-        if(entry){
-            entry(module->api);
+        String8 extension = str8_file_extension(module->path);
+        String8 stem      = module->path;
+        if(extension.size){
+            stem.size = module->path.size - extension.size - 1;
         }
-        // The previous copy is never closed: BaseState's published defs, function pointers and
-        // reflection data still point into it
-        module->library    = library;
-        module->load_count += 1;
-        log_info("Loaded hot reload module {}", fmt_str8(copy_path));
-        res = true;
-    }else{
-        log_warning("Failed to hot load module {}", fmt_str8(copy_path));
-        if(library){ os_library_close(library); }
-    }
+        String8 copy_path = str8_fmt(scratch.arena, "{}_{}.{}", fmt_str8(stem), fmt_uint(module->load_count), fmt_str8(extension));
 
+        b32 copied = os_file_copy(module->path, copy_path);
+
+        void *old_library = module->library;
+        void *new_library = NULL;
+
+        base_state_publish();
+        if(old_library){
+            HotReloadPublishProc *publish = cast(HotReloadPublishProc*)os_library_symbol(old_library, str8("hot_reload_module_publish"));
+            publish();
+        }
+
+        if(copied){
+            new_library = os_library_open(copy_path);
+        }
+
+        HotReloadAttachProc *attach = NULL;
+        if(new_library){
+            attach = cast(HotReloadAttachProc*)os_library_symbol(new_library, str8("hot_reload_module_attach"));
+        }
+
+        b32 is_attached = attach && attach(g_base);
+        HotReloadEntryProc *entry = NULL;
+        if(is_attached && module->entry_point_fn.size){
+            entry = cast(HotReloadEntryProc*)os_library_symbol(new_library, module->entry_point_fn);
+        }
+        b32 is_entry_found = !module->entry_point_fn.size || entry;
+
+        if(is_attached && is_entry_found){
+            if(entry){
+                entry(module->api);
+            }
+            // The previous copy is never closed: BaseState's published defs, function pointers and
+            // reflection data still point into it
+            module->library    = new_library;
+            module->load_count += 1;
+            log_info("Loaded hot reload module {}", fmt_str8(copy_path));
+            res = true;
+        }else{
+            log_warning("Failed to hot load module {}", fmt_str8(copy_path));
+            if(new_library){ os_library_close(new_library); }
+        }
+    }else{
+        log_warning("Hot reload module {} does not exist", fmt_str8(module->path));
+    }
+    scratch_end(scratch);
     return(res);
 }
 
@@ -108,11 +96,17 @@ hot_reload_open(HotReloadModule *module, String8 file_name, String8 entry_point_
 
     FMT_Buffer path_buffer = fmt_buffer(module->path_memory, sizeof(module->path_memory));
     fmt_buffer_fmt(&path_buffer, "{}/{}", fmt_str8(exe_folder), fmt_str8(file_name));
-    module->path           = hot_reload_path_from_fmt_buffer(&path_buffer);
+    module->path           = str8_from_fmt_buffer(path_buffer);
     module->entry_point_fn = entry_point_fn;
     module->api            = api;
 
-    b32 loaded = hot_reload_load(module);
+    b32 loaded            = false;
+    b32 is_path_truncated = fmt_buffer_truncated(path_buffer);
+    if(is_path_truncated){
+        log_warning("Hot reload module path for {} does not fit in OS_PATH_MAX", fmt_str8(file_name));
+    }else{
+        loaded = hot_reload_load(module);
+    }
     return(loaded);
 }
 

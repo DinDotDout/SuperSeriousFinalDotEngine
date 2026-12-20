@@ -26,6 +26,15 @@
 #   define DOT_CRASH_HANDLERS 0
 #endif
 
+// Scratch arenas main creates for the main thread before the OS layer starts
+#ifndef THREAD_CTX_TEMP_ARENA_COUNT
+#   define THREAD_CTX_TEMP_ARENA_COUNT 2
+#endif
+
+#ifndef THREAD_CTX_TEMP_ARENA_SIZE
+#   define THREAD_CTX_TEMP_ARENA_SIZE DOT_MB(64)
+#endif
+
 ////////////////////////////////////////////////////////////////
 /// HOT_RELOAD
 

@@ -73,11 +73,7 @@ internal Scratch
 scratch_begin(u32 avoid_count, Arena *avoid_arenas[])
 {
     ThreadCtx *thread_ctx = threadctx_current();
-    b32 thread_ctx_uninitialized = !thread_ctx->temp_arenas || thread_ctx->temp_arena_count == 0;
-    if(thread_ctx_uninitialized){
-        threadctx_init_arenas(THREAD_CTX_DEFAULT_ARENA_COUNT, THREAD_CTX_FALLBACK_ARENA_SIZE);
-        Assert(thread_ctx->temp_arenas && thread_ctx->temp_arena_count > 0, "Thread context not initialized");
-    }
+    Assert(thread_ctx->temp_arena_count > 0, "Thread ctx not initialized, call threadctx_init on this thread first");
 
     // (jd) NOTE: Spread memory load on temp arenas
     local_persist thread_local u32 next = 0;

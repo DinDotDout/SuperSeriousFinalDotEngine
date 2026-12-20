@@ -1,13 +1,6 @@
 #ifndef THREAD_CTX_H
 #define THREAD_CTX_H
 
-#ifndef THREAD_CTX_DEFAULT_ARENA_COUNT
-#   define THREAD_CTX_DEFAULT_ARENA_COUNT 2
-#endif
-#ifndef THREAD_CTX_FALLBACK_ARENA_SIZE
-#   define THREAD_CTX_FALLBACK_ARENA_SIZE DOT_MB(64)
-#endif
-
 typedef struct ThreadCtx
 {
     u32 thread_id;

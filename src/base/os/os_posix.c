@@ -83,7 +83,11 @@ os_abort(void)
 internal b32
 os_working_directory_set(String8 path)
 {
-    return(chdir(path.cstr) == 0);
+    Scratch scratch   = scratch_begin(0, 0);
+    char   *path_cstr = cstr_from_string8(scratch.arena, path);
+    b32     res       = chdir(path_cstr) == 0;
+    scratch_end(scratch);
+    return(res);
 }
 
 internal b32
@@ -168,22 +172,25 @@ os_file_open(String8 path, OS_FileAccessFlags flags)
         open_flags |= O_TRUNC;
     }
 
-    int fd = open(path.cstr, open_flags, 0644);
+    Scratch scratch   = scratch_begin(0, 0);
+    char   *path_cstr = cstr_from_string8(scratch.arena, path);
+    int     fd        = open(path_cstr, open_flags, 0644);
     if(fd < 0){
         log_warning("Could not open file {}: {}", fmt_str8(path), fmt_cstr(strerror(errno)));
-        return(result);
     }
     b32 opened_on_stdin_fd = fd == 0;
     if(opened_on_stdin_fd){
         int moved_fd = fcntl(fd, F_DUPFD_CLOEXEC, 1);
-        close(fd);
         if(moved_fd < 0){
             log_warning("Could not move file {} off fd 0: {}", fmt_str8(path), fmt_cstr(strerror(errno)));
-            return(result);
         }
+        close(fd);
         fd = moved_fd;
     }
-    result.handle = cast(u64)fd;
+    if(fd >= 0){
+        result.handle = cast(u64)fd;
+    }
+    scratch_end(scratch);
     return(result);
 }
 
@@ -261,8 +268,11 @@ internal OS_FileProperties
 os_file_properties(String8 path)
 {
     OS_FileProperties result = {0};
-    struct stat st;
-    if(stat(path.cstr, &st) == 0){
+    struct stat       st;
+    Scratch           scratch   = scratch_begin(0, 0);
+    char             *path_cstr = cstr_from_string8(scratch.arena, path);
+    b32               is_found  = stat(path_cstr, &st) == 0;
+    if(is_found){
 #if DOT_OS_MAC
         struct timespec modified = st.st_mtimespec;
 #else
@@ -272,36 +282,48 @@ os_file_properties(String8 path)
         result.size        = cast(u64)st.st_size;
         result.modified_ns = SEC_TO_NS(cast(u64)modified.tv_sec) + cast(u64)modified.tv_nsec;
     }
+    scratch_end(scratch);
     return(result);
 }
 
 internal b32
 os_file_delete(String8 path)
 {
-    return(unlink(path.cstr) == 0);
+    Scratch scratch   = scratch_begin(0, 0);
+    char   *path_cstr = cstr_from_string8(scratch.arena, path);
+    b32     res       = unlink(path_cstr) == 0;
+    scratch_end(scratch);
+    return(res);
 }
 
 internal b32
 os_file_move(String8 src, String8 dst)
 {
-    if(rename(src.cstr, dst.cstr) != 0){
-        log_warning("Could not move {} to {}: {}", fmt_str8(src), fmt_str8(dst), fmt_cstr(strerror(errno)));
-        return(false);
+    Scratch scratch    = scratch_begin(0, 0);
+    char   *src_cstr   = cstr_from_string8(scratch.arena, src);
+    char   *dst_cstr   = cstr_from_string8(scratch.arena, dst);
+    b32     res        = rename(src_cstr, dst_cstr) == 0;
+    int     move_errno = errno;
+    if(!res){
+        log_warning("Could not move {} to {}: {}", fmt_str8(src), fmt_str8(dst), fmt_cstr(strerror(move_errno)));
     }
-    return(true);
+    scratch_end(scratch);
+    return(res);
 }
 
 internal b32
 os_directory_create_if_not_exists(String8 path)
 {
-    if(mkdir(path.cstr, 0755) == 0){
-        return(true);
+    Scratch scratch     = scratch_begin(0, 0);
+    char   *path_cstr   = cstr_from_string8(scratch.arena, path);
+    b32     is_created  = mkdir(path_cstr, 0755) == 0;
+    int     mkdir_errno = errno;
+    b32 res = is_created || mkdir_errno == EEXIST;
+    if(!res){
+        log_warning("Failed to create directory {}: {}", fmt_str8(path), fmt_cstr(strerror(mkdir_errno)));
     }
-    if(errno == EEXIST){
-        return(true);
-    }
-    log_warning("Failed to create directory {}: {}", fmt_str8(path), fmt_cstr(strerror(errno)));
-    return(false);
+    scratch_end(scratch);
+    return(res);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -330,7 +352,11 @@ internal FILE*
 os_popen(String8 cmd, OS_FileAccessFlags flags)
 {
     Assert(flags == OS_FileAccessFlag_Read || flags == OS_FileAccessFlag_Write, "popen pipes are read only or write only");
-    return(popen(cmd.cstr, flags == OS_FileAccessFlag_Write ? "w" : "r"));
+    Scratch scratch  = scratch_begin(0, 0);
+    char   *cmd_cstr = cstr_from_string8(scratch.arena, cmd);
+    FILE   *res      = popen(cmd_cstr, flags == OS_FileAccessFlag_Write ? "w" : "r");
+    scratch_end(scratch);
+    return(res);
 }
 
 internal i32
@@ -350,14 +376,21 @@ os_pclose(FILE *stream)
 internal void*
 os_library_open(String8 path)
 {
-    void *library = dlopen(path.cstr, RTLD_NOW | RTLD_LOCAL);
+    Scratch scratch   = scratch_begin(0, 0);
+    char   *path_cstr = cstr_from_string8(scratch.arena, path);
+    void   *library   = dlopen(path_cstr, RTLD_LAZY | RTLD_LOCAL);
+    scratch_end(scratch);
     return(library);
 }
 
 internal void*
 os_library_symbol(void *library, String8 name)
 {
-    return(dlsym(library, name.cstr));
+    Scratch scratch   = scratch_begin(0, 0);
+    char   *name_cstr = cstr_from_string8(scratch.arena, name);
+    void   *symbol    = dlsym(library, name_cstr);
+    scratch_end(scratch);
+    return(symbol);
 }
 
 internal void
@@ -369,10 +402,13 @@ os_library_close(void *library)
 internal b32
 os_library_is_loaded(String8 name)
 {
-    void *library = dlopen(name.cstr, RTLD_NOW | RTLD_NOLOAD);
+    Scratch scratch   = scratch_begin(0, 0);
+    char   *name_cstr = cstr_from_string8(scratch.arena, name);
+    void   *library   = dlopen(name_cstr, RTLD_NOW | RTLD_NOLOAD);
     if(library){
         dlclose(library);
     }
+    scratch_end(scratch);
     return(library != NULL);
 }
 

@@ -335,6 +335,13 @@ str8_from_cstring(char *c)
     return result;
 }
 
+internal char *
+cstr_from_string8(Arena *arena, String8 string)
+{
+    String8 copy = str8_copy(arena, string);
+    return(copy.cstr);
+}
+
 internal const char**
 cstr_array_from_string8_array(Arena *arena, u64 size, const String8 src[])
 {

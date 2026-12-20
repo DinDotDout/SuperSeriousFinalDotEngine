@@ -33,8 +33,6 @@ app_destroy(void)
 }
 
 DOT_BOOT_SETTING(u32,"Core",          g_core_reserve_memory_size_b, DOT_MB(512));
-DOT_BOOT_SETTING(u32,"ThreadContext", g_per_thread_reserve_temp_arena_size_b, DOT_MB(128));
-DOT_BOOT_SETTING(u32,"ThreadContext", g_per_thread_temp_arena_count, 2);
 DOT_BOOT_SETTING(u32,"Engine", g_engine_reserve_memory_size_b, DOT_GB(1));
 
 enum
@@ -74,7 +72,6 @@ internal DOT_Engine *
 dot_engine_create(i32 arg_count, String8 arg_values[])
 {
     Arena *core_arena = arena_create(.reserve_size = g_core_reserve_memory_size_b, .name = str8("Core Arena"));
-    threadctx_init(g_per_thread_temp_arena_count, g_per_thread_reserve_temp_arena_size_b);
     rfl_init(core_arena);
 
     DOT_Engine *engine  = push_struct(core_arena, DOT_Engine);
@@ -227,7 +224,6 @@ dot_engine_destroy(DOT_Engine *engine)
     }
     plugins_shutdown();
     arena_destroy(engine->permanent_arena);
-    threadctx_shutdown();
     arena_destroy(engine->core_arena);
 }
 

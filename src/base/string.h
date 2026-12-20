@@ -79,6 +79,7 @@ internal String8     str8_list_join(Arena *arena, String8List *list);
 
 internal i64 str8_compare(String8 a, String8 b);
 
+internal char        *cstr_from_string8(Arena *arena, String8 string);
 internal const char **cstr_array_from_string8_array(Arena* arena, u64 size, const String8 src[]);
 
 internal u64 u64_hash_from_string8(String8 string, u64 seed);
