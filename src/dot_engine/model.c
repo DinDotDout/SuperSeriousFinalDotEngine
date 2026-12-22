@@ -70,14 +70,45 @@ dot_model_store_add_texture(DOT_ModelStore *store, DOT_ModelFileTexture *entry)
   return(texture.handle);
 }
 
+// Returns 0 and stores nothing when the data heap is full
 internal RB_GpuAddress
 dot_model_store_add_mesh(DOT_ModelStore *store, DOT_ModelFileMesh *entry)
 {
   RB_GpuTlsfAllocation data = rn_data_heap_alloc(store->renderer, cast(i64)entry->data_size);
-  DOT_StoredMesh *stored = hm_get_or_create(store->arena, &store->meshes, entry->data_hash);
-  stored->data      = data;
-  stored->ref_count = 0;
+  b32 has_data_memory = data.address != 0;
+  if(has_data_memory){
+    DOT_StoredMesh *stored = hm_get_or_create(store->arena, &store->meshes, entry->data_hash);
+    stored->data      = data;
+    stored->ref_count = 0;
+  }
   return(data.address);
+}
+
+// Frees what a failed load added: entries of these tables no model holds a reference on
+internal void
+dot_model_store_release_unreferenced(DOT_ModelStore *store, DOT_ModelFileTables *tables)
+{
+  RN_RenderCtx        *renderer = store->renderer;
+  DOT_ModelFileHeader *header   = &tables->header;
+  rn_upload_flush_wait(renderer);
+  for(u32 i = 0; i < header->texture_count; ++i){
+    Hash128 hash = tables->textures[i].data_hash;
+    DOT_StoredTexture *stored = hm_get(&store->textures, hash);
+    b32 is_unreferenced = stored && stored->ref_count == 0;
+    if(is_unreferenced){
+      rn_texture_destroy(renderer, stored->texture);
+      hm_remove(&store->textures, hash);
+    }
+  }
+  for(u32 i = 0; i < header->mesh_count; ++i){
+    Hash128 hash = tables->meshes[i].data_hash;
+    DOT_StoredMesh *stored = hm_get(&store->meshes, hash);
+    b32 is_unreferenced = stored && stored->ref_count == 0;
+    if(is_unreferenced){
+      rn_data_heap_free(renderer, stored->data);
+      hm_remove(&store->meshes, hash);
+    }
+  }
 }
 
 ////////////////////////////////////////////////////////////////
@@ -156,6 +187,10 @@ dot_model_store_load_dotm(DOT_ModelStore *store, String8 baked_path)
         continue;
       }
       RB_Texture handle = dot_model_store_add_texture(store, entry);
+      b32 is_null_texture = RB_HANDLE_EQUALS(handle, renderer->null_texture.handle);
+      if(is_null_texture){
+        continue;
+      }
       for(u32 mip = 0; mip < entry->mip_count; ++mip){
         RN_UploadTextureRegion region = {
           .copy = { .mip_level = mip },
@@ -181,6 +216,10 @@ dot_model_store_load_dotm(DOT_ModelStore *store, String8 baked_path)
         continue;
       }
       RB_GpuAddress address = dot_model_store_add_mesh(store, entry);
+      b32 has_mesh_memory = address != 0;
+      if(!has_mesh_memory){
+        break;
+      }
       void *staging = rn_upload_memory_reserve(renderer, address, cast(i64)entry->data_size);
       String8 mesh_read = os_file_read_at(file, entry->data_offset, staging, entry->data_size);
       if(mesh_read.size != cast(i64)entry->data_size){
@@ -196,8 +235,11 @@ dot_model_store_load_dotm(DOT_ModelStore *store, String8 baked_path)
     rn_upload_flush(renderer);
   }
 
-  log_info("Loaded {}: {}/{} textures and {}/{} meshes uploaded, the rest reused from the store",
-    fmt_str8(baked_path), fmt_uint(textures_uploaded), fmt_uint(header->texture_count), fmt_uint(meshes_uploaded), fmt_uint(header->mesh_count));
+  b32 is_model_built = model.submesh_count == header->submesh_count;
+  if(is_model_built){
+    log_info("Loaded {}: {}/{} textures and {}/{} meshes uploaded, the rest reused from the store",
+      fmt_str8(baked_path), fmt_uint(textures_uploaded), fmt_uint(header->texture_count), fmt_uint(meshes_uploaded), fmt_uint(header->mesh_count));
+  }
 
 cleanup: 
   os_file_close(file);
@@ -212,81 +254,100 @@ dot_model_from_tables(DOT_ModelStore *store, DOT_ModelFileTables *tables)
   RN_RenderCtx        *renderer = store->renderer;
   DOT_ModelFileHeader *header   = &tables->header;
   DOT_Model model = {0};
-  Scratch s = scratch_begin(0,0);
-  RN_TextureSlot *texture_slots  = push_array(s.arena, RN_TextureSlot, header->texture_count);
-  RN_SamplerSlot *sampler_slots  = push_array(s.arena, RN_SamplerSlot, header->sampler_count);
-  RB_GpuAddress  *mesh_addresses = push_array(s.arena, RB_GpuAddress, header->mesh_count);
-  model.texture_hashes = push_array(store->arena, Hash128, header->texture_count);
-  model.mesh_hashes    = push_array(store->arena, Hash128, header->mesh_count);
 
-  for(u32 i = 0; i < header->texture_count; ++i){
-    DOT_ModelFileTexture *entry = &tables->textures[i];
-    if(!entry->mip_count){
-      continue;
-    }
-    DOT_StoredTexture *stored = hm_get(&store->textures, entry->data_hash);
-    Assert(stored, "Texture {} must be in the model store before building the model", fmt_uint(i));
-    stored->ref_count += 1;
-    model.texture_hashes[model.texture_count++] = entry->data_hash;
-    texture_slots[i] = stored->texture.slot;
-  }
+  b32 has_all_meshes = true;
   for(u32 i = 0; i < header->mesh_count; ++i){
     DOT_ModelFileMesh *entry = &tables->meshes[i];
-    if(!entry->data_size){
-      continue;
-    }
-    DOT_StoredMesh *stored = hm_get(&store->meshes, entry->data_hash);
-    Assert(stored, "Mesh {} must be in the model store before building the model", fmt_uint(i));
-    stored->ref_count += 1;
-    model.mesh_hashes[model.mesh_count++] = entry->data_hash;
-    mesh_addresses[i] = stored->data.address;
-  }
-
-  for(u32 i = 0; i < header->sampler_count; ++i){
-    DOT_ModelFileSampler *entry = &tables->samplers[i];
-    RB_SamplerDesc desc = {
-      .debug_name     = str8("Baked"),
-      .min_filter     = cast(RB_SamplerFilterKind)entry->min_filter,
-      .mag_filter     = cast(RB_SamplerFilterKind)entry->mag_filter,
-      .mipmap_filter  = cast(RB_SamplerMipmapFilterKind)entry->mipmap_filter,
-      .address_mode_u = cast(RB_SamplerAddressModeKind)entry->address_mode_u,
-      .address_mode_v = cast(RB_SamplerAddressModeKind)entry->address_mode_v,
-    };
-    desc.max_anisotropy = dot_model_sampler_anisotropy(&desc);
-    sampler_slots[i] = rn_sampler_slot_get_or_create(renderer, &desc);
-  }
-
-  RN_MaterialData *materials = push_array(s.arena, RN_MaterialData, header->material_count);
-  for(u32 i = 0; i < header->material_count; ++i){
-    RN_MaterialData *material = &materials[i];
-    *material = tables->materials[i].material;
-    for EachIndex(k, RN_PBRTextureKind_Count){
-      u32 file_texture_slot = material->texture_slots[k];
-      u32 file_sampler_slot = material->sampler_slots[k];
-      material->texture_slots[k] = file_texture_slot != DOT_MODEL_FILE_NONE ? texture_slots[file_texture_slot - 1] : RN_NULL_TEXTURE_SLOT;
-      material->sampler_slots[k] = file_sampler_slot != DOT_MODEL_FILE_NONE ? sampler_slots[file_sampler_slot - 1] : 0;
+    b32 is_mesh_missing = entry->data_size && !hm_get(&store->meshes, entry->data_hash);
+    if(is_mesh_missing){
+      has_all_meshes = false;
     }
   }
   i64 materials_size = cast(i64)(header->material_count * sizeof(RN_MaterialData));
-  model.materials = rn_data_heap_alloc(renderer, materials_size);
-  RB_GpuAddress materials_address = model.materials.address;
-  rn_upload_memory(renderer, materials_address, materials, materials_size);
+  RB_GpuTlsfAllocation materials_allocation = {0};
+  if(has_all_meshes){
+    materials_allocation = rn_data_heap_alloc(renderer, materials_size);
+  }
+  b32 fits_in_data_heap = has_all_meshes && materials_allocation.address != 0;
 
-  model.submesh_count = header->submesh_count;
-  model.submeshes     = push_array(store->arena, DOT_Submesh, header->submesh_count);
-  for(u32 i = 0; i < header->submesh_count; ++i){
-    DOT_ModelFileSubmesh *entry = &tables->submeshes[i];
-    DOT_ModelFileMesh *mesh = &tables->meshes[entry->mesh_index];
-    RB_GpuAddress base = mesh_addresses[entry->mesh_index];
-    DOT_Submesh *sub_mesh = &model.submeshes[i];
-    sub_mesh->transform   = entry->transform;
-    sub_mesh->index_count = mesh->index_count;
-    sub_mesh->indices     = base + mesh->index_offset;
-    sub_mesh->positions   = base + mesh->position_offset;
-    sub_mesh->normals     = base + mesh->normal_offset;
-    sub_mesh->texcoords   = base + mesh->texcoord_offset;
-    sub_mesh->tangents    = mesh->tangent_offset ? base + mesh->tangent_offset : 0;
-    sub_mesh->material    = materials_address + entry->material_index * sizeof(RN_MaterialData);
+  Scratch s = scratch_begin(0,0);
+  if(!fits_in_data_heap){
+    log_warning("Model doesn't fit in the data heap, nothing of it is loaded");
+    dot_model_store_release_unreferenced(store, tables);
+  }else{
+    RN_TextureSlot *texture_slots  = push_array(s.arena, RN_TextureSlot, header->texture_count);
+    RN_SamplerSlot *sampler_slots  = push_array(s.arena, RN_SamplerSlot, header->sampler_count);
+    RB_GpuAddress  *mesh_addresses = push_array(s.arena, RB_GpuAddress, header->mesh_count);
+    model.texture_hashes = push_array(store->arena, Hash128, header->texture_count);
+    model.mesh_hashes    = push_array(store->arena, Hash128, header->mesh_count);
+
+    for(u32 i = 0; i < header->texture_count; ++i){
+      DOT_ModelFileTexture *entry = &tables->textures[i];
+      if(!entry->mip_count){
+        continue;
+      }
+      DOT_StoredTexture *stored = hm_get(&store->textures, entry->data_hash);
+      Assert(stored, "Texture {} must be in the model store before building the model", fmt_uint(i));
+      stored->ref_count += 1;
+      model.texture_hashes[model.texture_count++] = entry->data_hash;
+      texture_slots[i] = stored->texture.slot;
+    }
+    for(u32 i = 0; i < header->mesh_count; ++i){
+      DOT_ModelFileMesh *entry = &tables->meshes[i];
+      if(!entry->data_size){
+        continue;
+      }
+      DOT_StoredMesh *stored = hm_get(&store->meshes, entry->data_hash);
+      stored->ref_count += 1;
+      model.mesh_hashes[model.mesh_count++] = entry->data_hash;
+      mesh_addresses[i] = stored->data.address;
+    }
+
+    for(u32 i = 0; i < header->sampler_count; ++i){
+      DOT_ModelFileSampler *entry = &tables->samplers[i];
+      RB_SamplerDesc desc = {
+        .debug_name     = str8("Baked"),
+        .min_filter     = cast(RB_SamplerFilterKind)entry->min_filter,
+        .mag_filter     = cast(RB_SamplerFilterKind)entry->mag_filter,
+        .mipmap_filter  = cast(RB_SamplerMipmapFilterKind)entry->mipmap_filter,
+        .address_mode_u = cast(RB_SamplerAddressModeKind)entry->address_mode_u,
+        .address_mode_v = cast(RB_SamplerAddressModeKind)entry->address_mode_v,
+      };
+      desc.max_anisotropy = dot_model_sampler_anisotropy(&desc);
+      sampler_slots[i] = rn_sampler_slot_get_or_create(renderer, &desc);
+    }
+
+    RN_MaterialData *materials = push_array(s.arena, RN_MaterialData, header->material_count);
+    for(u32 i = 0; i < header->material_count; ++i){
+      RN_MaterialData *material = &materials[i];
+      *material = tables->materials[i].material;
+      for EachIndex(k, RN_PBRTextureKind_Count){
+        u32 file_texture_slot = material->texture_slots[k];
+        u32 file_sampler_slot = material->sampler_slots[k];
+        material->texture_slots[k] = file_texture_slot != DOT_MODEL_FILE_NONE ? texture_slots[file_texture_slot - 1] : RN_NULL_TEXTURE_SLOT;
+        material->sampler_slots[k] = file_sampler_slot != DOT_MODEL_FILE_NONE ? sampler_slots[file_sampler_slot - 1] : 0;
+      }
+    }
+    model.materials = materials_allocation;
+    RB_GpuAddress materials_address = model.materials.address;
+    rn_upload_memory(renderer, materials_address, materials, materials_size);
+
+    model.submesh_count = header->submesh_count;
+    model.submeshes     = push_array(store->arena, DOT_Submesh, header->submesh_count);
+    for(u32 i = 0; i < header->submesh_count; ++i){
+      DOT_ModelFileSubmesh *entry = &tables->submeshes[i];
+      DOT_ModelFileMesh *mesh = &tables->meshes[entry->mesh_index];
+      RB_GpuAddress base = mesh_addresses[entry->mesh_index];
+      DOT_Submesh *sub_mesh = &model.submeshes[i];
+      sub_mesh->transform   = entry->transform;
+      sub_mesh->index_count = mesh->index_count;
+      sub_mesh->indices     = base + mesh->index_offset;
+      sub_mesh->positions   = base + mesh->position_offset;
+      sub_mesh->normals     = base + mesh->normal_offset;
+      sub_mesh->texcoords   = base + mesh->texcoord_offset;
+      sub_mesh->tangents    = mesh->tangent_offset ? base + mesh->tangent_offset : 0;
+      sub_mesh->material    = materials_address + entry->material_index * sizeof(RN_MaterialData);
+    }
   }
   scratch_end(s);
   return(model);

@@ -178,6 +178,7 @@ internal void          dot_model_store_init(Arena *arena, RN_RenderCtx *renderer
 internal void          dot_model_store_end(DOT_ModelStore *store);
 internal RB_Texture    dot_model_store_add_texture(DOT_ModelStore *store, DOT_ModelFileTexture *entry);
 internal RB_GpuAddress dot_model_store_add_mesh(DOT_ModelStore *store, DOT_ModelFileMesh *entry);
+internal void          dot_model_store_release_unreferenced(DOT_ModelStore *store, DOT_ModelFileTables *tables);
 internal DOT_Model     dot_model_store_load_dotm(DOT_ModelStore *store, String8 baked_path);
 internal void          dot_model_store_release(DOT_ModelStore *store, DOT_Model *model);
 

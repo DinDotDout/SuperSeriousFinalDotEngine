@@ -35,6 +35,18 @@ typedef struct Arena Arena;
 typedef struct SourceLocation SourceLocation;
 typedef struct FMT_Args FMT_Args;
 
+typedef struct RangeU64
+{
+  u64 min;
+  u64 max;
+}RangeU64;
+
+typedef struct RangeI64
+{
+  i64 min;
+  i64 max;
+}RangeI64;
+
 typedef struct SizeAlign
 {
   i64 size;

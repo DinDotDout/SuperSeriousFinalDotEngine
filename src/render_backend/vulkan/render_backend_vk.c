@@ -3641,18 +3641,18 @@ rb_vk_submit_infos_from_commands(Arena *arena, RB_CommandList *cmds, u32 count)
     if(cmd->has_epilogue){ epilogue_count += 1; }
   }
 
-  RB_VK_CommandListSubmitInfos submit_infos = slice_create(arena, VkCommandBufferSubmitInfo, count + epilogue_count);
+  RB_VK_CommandListSubmitInfos submit_infos = slc_create(arena, VkCommandBufferSubmitInfo, count + epilogue_count);
 
   u32 epilogue_index = count;
   for(i64 i = 0; i < count; ++i){
     RB_VK_CommandList *cmd = RB_HANDLE_UNPACK(RB_VK_CommandList*, cmds[i]);
 
-    VkCommandBufferSubmitInfo *submit_info = &slice_get(submit_infos, i);
+    VkCommandBufferSubmitInfo *submit_info = &slc_get(submit_infos, i);
     submit_info->sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
     submit_info->commandBuffer = cmd->vk_cmd;
 
     if(cmd->has_epilogue){
-      VkCommandBufferSubmitInfo *epilogue_submit_info = &slice_get(submit_infos, epilogue_index);
+      VkCommandBufferSubmitInfo *epilogue_submit_info = &slc_get(submit_infos, epilogue_index);
 
       epilogue_submit_info->sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
       epilogue_submit_info->commandBuffer = cmd->epilogue_vk_cmd;

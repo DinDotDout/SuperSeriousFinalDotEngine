@@ -15,6 +15,7 @@ enum
 #define RB_HANDLE_DEFINE(object) typedef struct{ u64 h; }object;
 #define RB_HANDLE_PTR(handle)    ((handle).h & ~cast(u64)RB_HANDLE_TAG_MASK)
 #define RB_HANDLE_VALID(handle)  (RB_HANDLE_PTR(handle) != 0)
+#define RB_HANDLE_EQUALS(a, b)   ((a).h == (b).h)
 
 RB_HANDLE_DEFINE(RB_Device);
 RB_HANDLE_DEFINE(RB_Texture);

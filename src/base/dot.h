@@ -287,7 +287,7 @@
 //
 // Array
 
-#define CountOfArray(arr)     ((i64)(sizeof(arr) / sizeof(arr[0])))
+#define CountOfArray(arr)   ((i64)(sizeof(arr) / sizeof(arr[0])))
 #define CountOfArgs(T, ...) ((i64)sizeof((T[]){__VA_ARGS__}) / sizeof(T))
 #define ArraySpread(T, ...) CountOfArgs(T, __VA_ARGS__), (T[]){__VA_ARGS__}
 

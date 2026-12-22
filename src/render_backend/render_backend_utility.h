@@ -41,7 +41,8 @@ enum
 {
   RB_TLSF_SECOND_LEVEL_LOG2  = 4,
   RB_TLSF_SECOND_LEVEL_COUNT = 1 << RB_TLSF_SECOND_LEVEL_LOG2,
-  RB_TLSF_FIRST_LEVEL_COUNT  = 64 - RB_TLSF_SECOND_LEVEL_LOG2 + 1,
+  RB_TLSF_MIN_BLOCK_LOG2     = 4,
+  RB_TLSF_MIN_BLOCK_SIZE     = 1 << RB_TLSF_MIN_BLOCK_LOG2,
 };
 
 // One range of the heap, free or used. Links are block indices, 0 is none
@@ -78,13 +79,15 @@ typedef struct RB_Tlsf
   i64 size;
 
   RB_TlsfBlock *blocks;
-  i64           block_capacity;
+  i64           block_capacity; // fixed for now, could be sized dynamically: never more than size / RB_TLSF_MIN_BLOCK_SIZE blocks
   i64           block_count;
   i64           unused_block_head;
+  i64           unused_block_count;
 
-  u64 first_level_bitmap;
-  u64 second_level_bitmaps[RB_TLSF_FIRST_LEVEL_COUNT];
-  i64 free_heads[RB_TLSF_FIRST_LEVEL_COUNT][RB_TLSF_SECOND_LEVEL_COUNT];
+  i64  first_level_count;
+  u64  first_level_bitmap;
+  u64 *second_level_bitmaps; // [first_level_count]
+  i64 *free_heads;           // [first_level_count * RB_TLSF_SECOND_LEVEL_COUNT]
 }RB_Tlsf;
 
 internal RB_Tlsf           rb_tlsf_create(Arena *arena, i64 size, i64 block_capacity);

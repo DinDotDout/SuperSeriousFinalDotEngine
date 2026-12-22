@@ -292,7 +292,10 @@ dot_mesh_bake(DOT_ModelBakeCtx *ctx, cgltf_primitive *primitive)
   mesh.data_offset = dot_model_file_write_or_reuse(ctx, mesh.data_hash, data, mesh.data_size);
   if(!hm_get(&ctx->store->meshes, mesh.data_hash)){
     RB_GpuAddress address = dot_model_store_add_mesh(ctx->store, &mesh);
-    rn_upload_memory(ctx->renderer, address, data, cast(i64)mesh.data_size);
+    b32 has_mesh_memory = address != 0;
+    if(has_mesh_memory){
+      rn_upload_memory(ctx->renderer, address, data, cast(i64)mesh.data_size);
+    }
   }
   temp_arena_restore(temp);
   return(mesh);
@@ -669,6 +672,10 @@ dot_bake_batch_readback_to_file_and_store(DOT_ModelBakeCtx *ctx, DOT_BakeBatch *
     if(!hm_get(&ctx->store->textures, texture->data_hash)){
       RN_RenderCtx *renderer = ctx->renderer;
       RB_Texture handle = dot_model_store_add_texture(ctx->store, texture);
+      b32 is_null_texture = RB_HANDLE_EQUALS(handle, renderer->null_texture.handle);
+      if(is_null_texture){
+        continue;
+      }
       for(u32 mip = 0; mip < texture->mip_count; ++mip){
         RN_UploadTextureRegion region = {
           .copy = { .mip_level = mip },

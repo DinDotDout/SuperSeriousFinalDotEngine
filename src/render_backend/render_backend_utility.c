@@ -73,16 +73,18 @@ rb_gpu_arena_destroy(RB_GpuArena *arena)
 ////////////////////////////////////////////////////////////////
 /// TLSF
 
+// Classes count RB_TLSF_MIN_BLOCK_SIZE units, sizes are always multiples of it
 internal RB_TlsfLevels
 rb_tlsf_levels_from_size(i64 size)
 {
   RB_TlsfLevels levels = {0};
-  i64 highest_bit = u64_highest_set_bit(cast(u64)size);
+  i64 unit_count  = size >> RB_TLSF_MIN_BLOCK_LOG2;
+  i64 highest_bit = u64_highest_set_bit(cast(u64)unit_count);
   if(highest_bit < RB_TLSF_SECOND_LEVEL_LOG2){
-    levels.second = size;
+    levels.second = unit_count;
   }else{
     levels.first  = highest_bit - RB_TLSF_SECOND_LEVEL_LOG2 + 1;
-    levels.second = (size >> (highest_bit - RB_TLSF_SECOND_LEVEL_LOG2)) - RB_TLSF_SECOND_LEVEL_COUNT;
+    levels.second = (unit_count >> (highest_bit - RB_TLSF_SECOND_LEVEL_LOG2)) - RB_TLSF_SECOND_LEVEL_COUNT;
   }
   return(levels);
 }
@@ -91,27 +93,48 @@ rb_tlsf_levels_from_size(i64 size)
 internal RB_TlsfLevels
 rb_tlsf_search_levels_from_size(i64 size)
 {
-  i64 highest_bit = u64_highest_set_bit(cast(u64)size);
+  i64 unit_count  = size >> RB_TLSF_MIN_BLOCK_LOG2;
+  i64 highest_bit = u64_highest_set_bit(cast(u64)unit_count);
   if(highest_bit >= RB_TLSF_SECOND_LEVEL_LOG2){
-    size += (1ll << (highest_bit - RB_TLSF_SECOND_LEVEL_LOG2)) - 1;
+    size += ((1ll << (highest_bit - RB_TLSF_SECOND_LEVEL_LOG2)) - 1) << RB_TLSF_MIN_BLOCK_LOG2;
   }
   RB_TlsfLevels levels = rb_tlsf_levels_from_size(size);
   return(levels);
 }
 
 internal i64
+rb_tlsf_free_head_index(RB_TlsfLevels levels)
+{
+  i64 index = levels.first * RB_TLSF_SECOND_LEVEL_COUNT + levels.second;
+  return(index);
+}
+
+internal i64
+rb_tlsf_spare_block_count(RB_Tlsf *tlsf)
+{
+  i64 spare_block_count = tlsf->block_capacity - tlsf->block_count + tlsf->unused_block_count;
+  return(spare_block_count);
+}
+
+// Returns 0 when every block is in use
+internal i64
 rb_tlsf_block_get(RB_Tlsf *tlsf)
 {
   i64 index = 0;
-  if(tlsf->unused_block_head){
+  b32 has_unused_block = tlsf->unused_block_head != 0;
+  b32 has_new_block    = tlsf->block_count < tlsf->block_capacity;
+  if(has_unused_block){
     index = tlsf->unused_block_head;
-    tlsf->unused_block_head = tlsf->blocks[index].next_free;
-  }else{
-    Assert(tlsf->block_count < tlsf->block_capacity, "TLSF out of blocks ({})", fmt_int(tlsf->block_capacity));
+    tlsf->unused_block_head   = tlsf->blocks[index].next_free;
+    tlsf->unused_block_count -= 1;
+  }else if(has_new_block){
     index = tlsf->block_count;
     tlsf->block_count += 1;
   }
-  MemoryZeroStruct(&tlsf->blocks[index]);
+  Assert(index, "TLSF out of blocks ({})", fmt_int(tlsf->block_capacity));
+  if(index){
+    MemoryZeroStruct(&tlsf->blocks[index]);
+  }
   return(index);
 }
 
@@ -120,7 +143,8 @@ rb_tlsf_block_release(RB_Tlsf *tlsf, i64 index)
 {
   MemoryZeroStruct(&tlsf->blocks[index]);
   tlsf->blocks[index].next_free = tlsf->unused_block_head;
-  tlsf->unused_block_head = index;
+  tlsf->unused_block_head   = index;
+  tlsf->unused_block_count += 1;
 }
 
 internal void
@@ -128,14 +152,15 @@ rb_tlsf_free_list_insert(RB_Tlsf *tlsf, i64 index)
 {
   RB_TlsfBlock *block  = &tlsf->blocks[index];
   RB_TlsfLevels levels = rb_tlsf_levels_from_size(block->size);
-  i64 head = tlsf->free_heads[levels.first][levels.second];
+  i64 head_index = rb_tlsf_free_head_index(levels);
+  i64 head = tlsf->free_heads[head_index];
 
   block->prev_free = 0;
   block->next_free = head;
   if(head){
     tlsf->blocks[head].prev_free = index;
   }
-  tlsf->free_heads[levels.first][levels.second] = index;
+  tlsf->free_heads[head_index] = index;
 
   tlsf->first_level_bitmap                 |= 1ull << levels.first;
   tlsf->second_level_bitmaps[levels.first] |= 1ull << levels.second;
@@ -146,11 +171,12 @@ rb_tlsf_free_list_remove(RB_Tlsf *tlsf, i64 index)
 {
   RB_TlsfBlock *block  = &tlsf->blocks[index];
   RB_TlsfLevels levels = rb_tlsf_levels_from_size(block->size);
+  i64 head_index = rb_tlsf_free_head_index(levels);
 
   if(block->prev_free){
     tlsf->blocks[block->prev_free].next_free = block->next_free;
   }else{
-    tlsf->free_heads[levels.first][levels.second] = block->next_free;
+    tlsf->free_heads[head_index] = block->next_free;
   }
   if(block->next_free){
     tlsf->blocks[block->next_free].prev_free = block->prev_free;
@@ -158,7 +184,7 @@ rb_tlsf_free_list_remove(RB_Tlsf *tlsf, i64 index)
   block->prev_free = 0;
   block->next_free = 0;
 
-  if(!tlsf->free_heads[levels.first][levels.second]){
+  if(!tlsf->free_heads[head_index]){
     tlsf->second_level_bitmaps[levels.first] &= ~(1ull << levels.second);
     if(!tlsf->second_level_bitmaps[levels.first]){
       tlsf->first_level_bitmap &= ~(1ull << levels.first);
@@ -171,13 +197,13 @@ internal i64
 rb_tlsf_free_block_find(RB_Tlsf *tlsf, i64 size)
 {
   RB_TlsfLevels levels = rb_tlsf_search_levels_from_size(size);
-  if(levels.first >= RB_TLSF_FIRST_LEVEL_COUNT){
+  if(levels.first >= tlsf->first_level_count){
     return(0);
   }
 
   u64 second_level_map = tlsf->second_level_bitmaps[levels.first] & (~0ull << levels.second);
   if(!second_level_map){
-    if(levels.first + 1 >= RB_TLSF_FIRST_LEVEL_COUNT){
+    if(levels.first + 1 >= tlsf->first_level_count){
       return(0);
     }
     u64 first_level_map = tlsf->first_level_bitmap & (~0ull << (levels.first + 1));
@@ -188,7 +214,8 @@ rb_tlsf_free_block_find(RB_Tlsf *tlsf, i64 size)
     second_level_map = tlsf->second_level_bitmaps[levels.first];
   }
   levels.second = u64_lowest_set_bit(second_level_map);
-  return(tlsf->free_heads[levels.first][levels.second]);
+  i64 head_index = rb_tlsf_free_head_index(levels);
+  return(tlsf->free_heads[head_index]);
 }
 
 // Cuts the first size bytes off a block, the rest becomes a new free block after it
@@ -215,16 +242,24 @@ rb_tlsf_block_split(RB_Tlsf *tlsf, i64 index, i64 size)
 internal RB_Tlsf
 rb_tlsf_create(Arena *arena, i64 size, i64 block_capacity)
 {
-  Assert(size > 0 && block_capacity > 1);
+  i64 usable_size = AlignDownPow2(size, cast(i64)RB_TLSF_MIN_BLOCK_SIZE);
+  Assert(usable_size > 0 && block_capacity > 1);
+  RB_TlsfLevels top_levels = rb_tlsf_levels_from_size(usable_size);
+
   RB_Tlsf tlsf = {0};
-  tlsf.size           = size;
-  tlsf.blocks         = push_array(arena, RB_TlsfBlock, cast(u64)block_capacity);
-  tlsf.block_capacity = block_capacity;
-  tlsf.block_count    = 1; // block 0 is none
+  tlsf.size                 = usable_size;
+  tlsf.blocks               = push_array(arena, RB_TlsfBlock, cast(u64)block_capacity);
+  tlsf.block_capacity       = block_capacity;
+  tlsf.block_count          = 1; // block 0 is none
+  tlsf.first_level_count    = top_levels.first + 1;
+  tlsf.second_level_bitmaps = push_array(arena, u64, cast(u64)tlsf.first_level_count);
+  tlsf.free_heads           = push_array(arena, i64, cast(u64)(tlsf.first_level_count*RB_TLSF_SECOND_LEVEL_COUNT));
 
   i64 first_block = rb_tlsf_block_get(&tlsf);
-  tlsf.blocks[first_block].size = size;
-  rb_tlsf_free_list_insert(&tlsf, first_block);
+  if(first_block){
+    tlsf.blocks[first_block].size = usable_size;
+    rb_tlsf_free_list_insert(&tlsf, first_block);
+  }
   return(tlsf);
 }
 
@@ -235,15 +270,25 @@ rb_tlsf_alloc(RB_Tlsf *tlsf, SizeAlign size_align)
   Assert(size_align.align > 0 && IsPow2(size_align.align), "Alignment must be a power of 2 ({})", fmt_int(size_align.align));
   RB_TlsfAllocation allocation = {0};
 
-  i64 search_size = size_align.size + size_align.align - 1;
+  i64 size        = AlignPow2(size_align.size, cast(i64)RB_TLSF_MIN_BLOCK_SIZE);
+  i64 align       = DOT_MAX(size_align.align, cast(i64)RB_TLSF_MIN_BLOCK_SIZE);
+  i64 search_size = size + align - RB_TLSF_MIN_BLOCK_SIZE;
   i64 index       = rb_tlsf_free_block_find(tlsf, search_size);
   if(!index){
     return(allocation);
   }
-  rb_tlsf_free_list_remove(tlsf, index);
 
   RB_TlsfBlock *block = &tlsf->blocks[index];
-  i64 padding = AlignPow2(block->offset, size_align.align) - block->offset;
+  i64 padding   = AlignPow2(block->offset, align) - block->offset;
+  i64 rest_size = block->size - padding - size;
+  i64 split_block_count = (padding > 0) + (rest_size > 0);
+  b32 has_split_blocks  = rb_tlsf_spare_block_count(tlsf) >= split_block_count;
+  Assert(has_split_blocks, "TLSF out of blocks ({})", fmt_int(tlsf->block_capacity));
+  if(!has_split_blocks){
+    return(allocation);
+  }
+
+  rb_tlsf_free_list_remove(tlsf, index);
   if(padding){
     i64 padding_index = index;
     rb_tlsf_block_split(tlsf, padding_index, padding);
@@ -252,8 +297,8 @@ rb_tlsf_alloc(RB_Tlsf *tlsf, SizeAlign size_align)
     rb_tlsf_free_list_insert(tlsf, padding_index);
     block = &tlsf->blocks[index];
   }
-  if(block->size > size_align.size){
-    rb_tlsf_block_split(tlsf, index, size_align.size);
+  if(block->size > size){
+    rb_tlsf_block_split(tlsf, index, size);
     block = &tlsf->blocks[index];
   }
   block->is_allocated = true;
@@ -268,9 +313,17 @@ internal void
 rb_tlsf_free(RB_Tlsf *tlsf, RB_TlsfAllocation allocation)
 {
   i64 index = allocation.block;
-  Assert(index > 0 && index < tlsf->block_count, "Invalid TLSF block ({})", fmt_int(index));
+  b32 is_block_in_range = index > 0 && index < tlsf->block_count;
+  Assert(is_block_in_range, "Invalid TLSF block ({})", fmt_int(index));
+  if(!is_block_in_range){
+    return;
+  }
   RB_TlsfBlock *block = &tlsf->blocks[index];
-  Assert(block->is_allocated && block->offset == allocation.offset, "TLSF allocation freed twice or stale");
+  b32 is_live_allocation = block->is_allocated && block->offset == allocation.offset;
+  Assert(is_live_allocation, "TLSF allocation freed twice or stale");
+  if(!is_live_allocation){
+    return;
+  }
   block->is_allocated = false;
 
   i64 prev_index   = block->prev_physical;

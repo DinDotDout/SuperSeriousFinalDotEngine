@@ -224,7 +224,7 @@ rn_destroy(RN_RenderCtx *renderer)
   void
 rn_texture_destroy(RN_RenderCtx *renderer, RN_Texture texture)
 {
-  b32 is_null_texture = texture.handle.h == renderer->null_texture.handle.h;
+  b32 is_null_texture = RB_HANDLE_EQUALS(texture.handle, renderer->null_texture.handle);
   if(is_null_texture){ return; } // failed loads fall back to it
   b32 is_in_shared_texture_heap = texture.heap_allocation.block != 0;
   MutexScope(renderer->resources.mutex)
@@ -696,7 +696,7 @@ rn_upload_flush_wait(RN_RenderCtx *renderer)
 internal void
 rn_texture_upload(RN_RenderCtx *renderer, RB_Texture texture, RB_TextureDesc *desc, void *data)
 {
-  b32 is_null_texture = texture.h == renderer->null_texture.handle.h;
+  b32 is_null_texture = RB_HANDLE_EQUALS(texture, renderer->null_texture.handle);
   if(is_null_texture){
     return;
   }
@@ -794,11 +794,14 @@ rn_texture_handle_create(RN_RenderCtx *renderer, RB_TextureDesc *desc, void *dat
   MutexScope(renderer->resources.mutex)
   {
     allocation = rb_texture_heap_arena_place(&renderer->resources.texture_heap, size_align);
-    handle     = rb_texture_create(desc, renderer->resources.texture_heap.heap, allocation.offset);
+    b32 is_placed = allocation.block != 0;
+    if(is_placed){
+      handle = rb_texture_create(desc, renderer->resources.texture_heap.heap, allocation.offset);
+    }
     success = RB_HANDLE_VALID(handle);
     if(success){
       rn_live_handles_add(&renderer->resources.live_textures, handle.h);
-    }else{
+    }else if(is_placed){
       rb_texture_heap_arena_free(&renderer->resources.texture_heap, allocation);
     }
   }

@@ -7,6 +7,16 @@ array_bounds_check(i64 elem_idx, i64 capacity, SourceLocation location)
   return elem_idx;
 }
 
+internal RangeI64
+range_bounds_check(RangeI64 range, i64 count, SourceLocation location)
+{
+  b32 is_range_in_bounds = 0 <= range.min && range.min <= range.max && range.max <= count;
+  if(!is_range_in_bounds){
+    FatalErrorAt(location, "Range [{}, {}) out of count {}", fmt_int(range.min), fmt_int(range.max), fmt_int(count));
+  }
+  return range;
+}
+
 internal u8*
 raw_buffer_get(u8 raw_buffer[], u32 elem_idx, u32 elem_size)
 {
@@ -179,7 +189,7 @@ multi_memory_pool_create(Arena *arena, MultiMemoryPoolBlockSizes create_info)
   multi_pool.memoy_pools = push_array(arena, MemoryPool, multi_pool.pools_count);
 
   for(u32 i = 0; i < multi_pool.pools_count; ++i){
-    u32 block_size = slice_get(create_info, i);
+    u32 block_size = slc_get(create_info, i);
     Assert(IsPow2(block_size), "pool_size {} isn't a power of 2", fmt_mem_size(block_size));
     *multi_pool.memoy_pools = memory_pool_create(block_size);
   }
@@ -203,13 +213,6 @@ multi_memory_pool_alloc(Arena *arena, MultiMemoryPool *multi_memory_pool, u64 si
   }
   u8 *mem = memory_pool_alloc(arena, candidate_found);
   return(mem);
-}
-
-void testsing()
-{
-  Arena *a = arena_create();
-  MULTI_MEMORY_POOL_CREATE(a, 4, 8, 16);
-  multi_memory_pool_create(a, (MultiMemoryPoolBlockSizes) slice_lit(u32, 4,8,16));
 }
 
 ////////////////////////////////////////////////////////////////
@@ -385,20 +388,20 @@ DOT_TEST_SUITE(sll_tests)
 DOT_TEST_SUITE(array_tests)
 {
   typedef Array(int, 7) intArray7;
-  intArray7 arr = array_lit(int, 3, 4, 5, 9);
+  intArray7 arr = arr_lit(int, 3, 4, 5, 9);
   (void)arr;
 
   DOT_TestResults test = {0};
-  Array(int, 7) array = array_lit(int, 3, 4, 5, 9);
+  Array(int, 7) array = arr_lit(int, 3, 4, 5, 9);
 
-  int v = array_get(array, 6);
+  int v = arr_get(array, 6);
   DOT_TEST_CHECK(test, "Array zero init", v == 0);
 
-  array_get(array, 6) = 5;
-  DOT_TEST_CHECK(test, "Array assign", array_get(array, 6) == 5);
+  arr_set(array, 6, 5);
+  DOT_TEST_CHECK(test, "Array assign", arr_get(array, 6) == 5);
 
-  array_push(array, 7);
-  DOT_TEST_CHECK(test, "Array assign", array_get(array, array.count - 1) == 7);
+  arr_push(array, 7);
+  DOT_TEST_CHECK(test, "Array assign", arr_last(array) == 7);
   return test;
 }
 
@@ -408,21 +411,21 @@ DOT_TEST_SUITE(slice_test)
   typedef Slice(int) IntSlice;
 
   DOT_TestResults test = {0};
-  Slice(int) slice = slice_lit(int, 3, 4, 5, 9, 8, 10, 50);
+  Slice(int) slice = slc_lit(int, 3, 4, 5, 9, 8, 10, 50);
 
-  int v = slice_get(slice, 6);
+  int v = slc_get(slice, 6);
   bool valid = v == 10;
 
-  slice_get(slice, 6) = 5;
+  slc_set(slice, 6, 5);
 
-  slice_get(slice, 2) = 7;
+  slc_set(slice, 2, 7);
   valid = v == 5;
   (void)valid;
 
-  IntSlice slice2 = slice_lit(int, 3, 4, 5, 9, 8, 10, 50);
-  int v2 = slice_get(slice2, 1);
+  IntSlice slice2 = slc_lit(int, 3, 4, 5, 9, 8, 10, 50);
+  int v2 = slc_get(slice2, 1);
   bool valid2 = v2 == 0;
-  slice_get(slice2, 6) = 5;
+  slc_set(slice2, 6, 5);
   (void) valid2;
   return test;
 }
