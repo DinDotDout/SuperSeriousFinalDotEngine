@@ -52,25 +52,26 @@ read_only internal RN_RenderGraphUseInfo rn_render_graph_use_infos[RN_RenderGrap
 internal RN_RenderGraphResourceData *
 rn_render_graph_resource_data(RN_RenderGraph *graph, RN_RenderGraphResource resource)
 {
-  b32 is_known_resource = rn_render_graph_resource_valid(resource) && resource.h <= cast(u64)graph->resource_count;
+  b32 is_known_resource = rn_render_graph_resource_valid(resource) && resource.h <= cast(u64)graph->resources.count;
   Assert(is_known_resource, "Unknown render graph resource {}", fmt_uint(resource.h));
-  return(&graph->resources[resource.h - 1]);
+  RN_RenderGraphResourceData *ret = &arr_get(graph->resources, cast(i64)resource.h - 1);
+  return(ret);
 }
 
 internal RN_RenderGraphResource
 rn_render_graph_resource_add(RN_RenderGraph *graph, RN_RenderGraphResourceData *data)
 {
-  Assert(graph->resource_count < rn_g_render_graph_resource_max, "Too many render graph resources ({})", fmt_uint(rn_g_render_graph_resource_max));
   Assert(data->name.size > 0 && data->name.size <= RN_RENDER_GRAPH_NAME_MAX, "Render graph resource names are 1 to {} bytes", fmt_int(RN_RENDER_GRAPH_NAME_MAX));
-  for(i64 i = 0; i < graph->resource_count; ++i){
-    b32 is_name_taken = str8_equal(graph->resources[i].name, data->name);
+
+  for(i64 i = 0; i < graph->resources.count; ++i){
+    RN_RenderGraphResourceData *existing = &arr_get(graph->resources, i);
+    b32 is_name_taken = str8_equal(existing->name, data->name);
     Assert(!is_name_taken, "Render graph resource {} added twice", fmt_str8(data->name));
   }
   data->first_timeline_entry_index = -1;
   data->last_timeline_entry_index  = -1;
-  graph->resources[graph->resource_count] = *data;
-  graph->resource_count += 1;
-  RN_RenderGraphResource resource = { .h = cast(u64)graph->resource_count };
+  arr_push(graph->resources, *data);
+  RN_RenderGraphResource resource = { .h = cast(u64)graph->resources.count };
   return(resource);
 }
 
@@ -90,7 +91,7 @@ rn_render_graph_dependency_batch(RN_RenderGraph *graph, RN_RenderGraphResourceDa
   if(data->last_timeline_entry_index < 0){
     return(-1);
   }
-  RN_RenderGraphTimelineEntry *last_entry = &graph->timeline_entries[data->last_timeline_entry_index];
+  RN_RenderGraphTimelineEntry *last_entry = &arr_get(graph->timeline_entries, data->last_timeline_entry_index);
   i64 dependency_entry = data->last_timeline_entry_index;
   b32 joins_last_entry = rn_render_graph_use_joins_entry(last_entry, use);
   if(joins_last_entry){
@@ -99,33 +100,36 @@ rn_render_graph_dependency_batch(RN_RenderGraph *graph, RN_RenderGraphResourceDa
   if(dependency_entry < 0){
     return(-1);
   }
-  return(graph->timeline_entries[dependency_entry].last_batch_index);
+  i64 ret = arr_get(graph->timeline_entries, dependency_entry).last_batch_index;
+  return(ret);
 }
 
 internal void
 rn_render_graph_timeline_append(RN_RenderGraph *graph, RN_RenderGraphResourceData *data, RN_RenderGraphPassUse *use, i64 batch)
 {
-  b32 joins_last_entry = data->last_timeline_entry_index >= 0 && rn_render_graph_use_joins_entry(&graph->timeline_entries[data->last_timeline_entry_index], use);
+  b32 joins_last_entry = data->last_timeline_entry_index >= 0 && rn_render_graph_use_joins_entry(&arr_get(graph->timeline_entries, data->last_timeline_entry_index), use);
   if(joins_last_entry){
-    RN_RenderGraphTimelineEntry *entry = &graph->timeline_entries[data->last_timeline_entry_index];
+    RN_RenderGraphTimelineEntry *entry = &arr_get(graph->timeline_entries, data->last_timeline_entry_index);
     entry->access.stage_flags  |= use->access.stage_flags;
     entry->access.access_flags |= use->access.access_flags;
     entry->first_batch_index = DOT_MIN(entry->first_batch_index, batch);
     entry->last_batch_index  = DOT_MAX(entry->last_batch_index, batch);
     return;
   }
+  i64 entry_index    = graph->timeline_entries.count;
   b32 is_first_entry = data->last_timeline_entry_index < 0;
   if(is_first_entry){
-    data->first_timeline_entry_index = graph->timeline_entry_count;
+    data->first_timeline_entry_index = entry_index;
   }
-  RN_RenderGraphTimelineEntry *entry = &graph->timeline_entries[graph->timeline_entry_count];
-  entry->previous_timeline_entry_index = data->last_timeline_entry_index;
-  entry->access                        = use->access;
-  entry->order                         = use->order;
-  entry->first_batch_index             = batch;
-  entry->last_batch_index              = batch;
-  data->last_timeline_entry_index      = graph->timeline_entry_count;
-  graph->timeline_entry_count         += 1;
+  RN_RenderGraphTimelineEntry entry = {
+    .previous_timeline_entry_index = data->last_timeline_entry_index,
+    .access                        = use->access,
+    .order                         = use->order,
+    .first_batch_index             = batch,
+    .last_batch_index              = batch,
+  };
+  arr_push(graph->timeline_entries, entry);
+  data->last_timeline_entry_index = entry_index;
 }
 
 internal b32
@@ -136,19 +140,42 @@ rn_render_graph_is_used_transient(RN_RenderGraphResourceData *data)
   return(is_transient && is_used);
 }
 
-internal b32
-rn_render_graph_texture_desc_equal(RB_TextureDesc *a, RB_TextureDesc *b)
+internal u64
+rn_render_graph_cached_texture_key_hasheq(HashMapOpKind op, void *a, void *b, u64 key_size)
 {
-  b32 is_match = a->dimension_kind == b->dimension_kind
-    && a->format_kind         == b->format_kind
-    && a->texture_usage_flags == b->texture_usage_flags
-    && a->width               == b->width
-    && a->height              == b->height
-    && a->depth               == b->depth
-    && a->array_layers        == b->array_layers
-    && a->mip_levels          == b->mip_levels
-    && a->is_format_mutable   == b->is_format_mutable;
-  return(is_match);
+  DOT_UNUSED(key_size);
+  RN_RenderGraphCachedTextureKey *ka = cast(RN_RenderGraphCachedTextureKey*) a;
+  RN_RenderGraphCachedTextureKey *kb = cast(RN_RenderGraphCachedTextureKey*) b;
+  u64 result = 0;
+  switch(op){
+  case HashMapOpKind_Hash:{
+    RN_RenderGraphCachedTextureKey hashed = {0};
+    hashed.desc.dimension_kind      = ka->desc.dimension_kind;
+    hashed.desc.format_kind         = ka->desc.format_kind;
+    hashed.desc.texture_usage_flags = ka->desc.texture_usage_flags;
+    hashed.desc.width               = ka->desc.width;
+    hashed.desc.height              = ka->desc.height;
+    hashed.desc.depth               = ka->desc.depth;
+    hashed.desc.array_layers        = ka->desc.array_layers;
+    hashed.desc.mip_levels          = ka->desc.mip_levels;
+    hashed.desc.is_format_mutable   = ka->desc.is_format_mutable;
+    hashed.heap_offset              = ka->heap_offset;
+    result = hash_xxh3_u64(&hashed, sizeof(hashed));
+  }break;
+  case HashMapOpKind_Equal:{
+    result = ka->desc.dimension_kind == kb->desc.dimension_kind
+      && ka->desc.format_kind         == kb->desc.format_kind
+      && ka->desc.texture_usage_flags == kb->desc.texture_usage_flags
+      && ka->desc.width               == kb->desc.width
+      && ka->desc.height              == kb->desc.height
+      && ka->desc.depth               == kb->desc.depth
+      && ka->desc.array_layers        == kb->desc.array_layers
+      && ka->desc.mip_levels          == kb->desc.mip_levels
+      && ka->desc.is_format_mutable   == kb->desc.is_format_mutable
+      && ka->heap_offset              == kb->heap_offset;
+  }break;
+  }
+  return(result);
 }
 
 internal void
@@ -158,21 +185,72 @@ rn_render_graph_cached_texture_destroy(RN_RenderCtx *renderer, RN_RenderGraphCac
     rn_render_view_destroy(renderer, cached->render_view);
   }
   rn_texture_destroy(renderer, cached->texture);
-  cached->render_view = (RB_RenderView){0};
-  cached->texture     = (RN_Texture){0};
+  MemoryZeroStruct(&cached->render_view);
+  MemoryZeroStruct(&cached->texture);
 }
 
-internal RN_RenderGraphCachedTexture *
-rn_render_graph_cached_texture_find(RN_RenderGraph *graph, String8 name)
+internal void
+rn_render_graph_cached_texture_remove(RN_RenderCtx *renderer, RN_RenderGraph *graph, RN_RenderGraphCachedTexture *cached)
 {
-  for(i64 i = 0; i < graph->cached_texture_count; ++i){
-    RN_RenderGraphCachedTexture *cached = &graph->cached_textures[i];
-    String8 cached_name = str8_make(cached->name_storage, cast(u64)cached->name_size);
-    if(str8_equal(cached_name, name)){
-      return(cached);
+  rn_render_graph_cached_texture_destroy(renderer, cached);
+  RN_RenderGraphCachedTextureKey key = cached->key;
+  HashMapNode *node = hm_remove(&graph->cached_textures, key);
+  SLL_STACK_PUSH_NEXT(graph->cached_texture_free_nodes, node, header.next);
+}
+
+internal void
+rn_render_graph_cached_textures_remove_all(RN_RenderCtx *renderer, RN_RenderGraph *graph)
+{
+  Scratch s = scratch_begin(0, 0);
+  i64 cached_count = cast(i64)hm_count(&graph->cached_textures);
+  Array(RN_RenderGraphCachedTexture*) removed = arr_create(s.arena, RN_RenderGraphCachedTexture*, cached_count);
+  HashMapIter it = {0};
+  for(RN_RenderGraphCachedTexture *cached = hm_iter_next(&graph->cached_textures, &it); cached; cached = hm_iter_next(&graph->cached_textures, &it)){
+    arr_push(removed, cached);
+  }
+  for(i64 i = 0; i < removed.count; ++i){
+    RN_RenderGraphCachedTexture *cached = arr_get(removed, i);
+    rn_render_graph_cached_texture_remove(renderer, graph, cached);
+  }
+  scratch_end(s);
+}
+
+// Removes entries this build didn't use when a used texture now holds their bytes, or when no build used them
+// for rn_g_render_graph_unused_builds_max builds
+internal void
+rn_render_graph_cached_textures_remove_stale(RN_RenderCtx *renderer, RN_RenderGraph *graph)
+{
+  Scratch s = scratch_begin(0, 0);
+  i64 cached_count = cast(i64)hm_count(&graph->cached_textures);
+  Array(RN_RenderGraphCachedTexture*) used   = arr_create(s.arena, RN_RenderGraphCachedTexture*, cached_count);
+  Array(RN_RenderGraphCachedTexture*) unused = arr_create(s.arena, RN_RenderGraphCachedTexture*, cached_count);
+  HashMapIter it = {0};
+  for(RN_RenderGraphCachedTexture *cached = hm_iter_next(&graph->cached_textures, &it); cached; cached = hm_iter_next(&graph->cached_textures, &it)){
+    b32 is_used_this_build = cached->last_used_build == graph->build_count;
+    if(is_used_this_build){
+      arr_push(used, cached);
+    }else{
+      arr_push(unused, cached);
     }
   }
-  return(NULL);
+  for(i64 i = 0; i < unused.count; ++i){
+    RN_RenderGraphCachedTexture *cached = arr_get(unused, i);
+    i64 begin = cached->key.heap_offset;
+    i64 end   = begin + cached->heap_size;
+    b32 is_overwritten = false;
+    for(i64 j = 0; j < used.count; ++j){
+      RN_RenderGraphCachedTexture *used_cached = arr_get(used, j);
+      i64 used_begin = used_cached->key.heap_offset;
+      i64 used_end   = used_begin + used_cached->heap_size;
+      b32 bytes_overlap = begin < used_end && used_begin < end;
+      is_overwritten = is_overwritten || bytes_overlap;
+    }
+    b32 is_unused_too_long = graph->build_count - cached->last_used_build > rn_g_render_graph_unused_builds_max;
+    if(is_overwritten || is_unused_too_long){
+      rn_render_graph_cached_texture_remove(renderer, graph, cached);
+    }
+  }
+  scratch_end(s);
 }
 
 internal void
@@ -182,10 +260,11 @@ rn_render_graph_use_declared_assert(RN_RenderGraph *graph, RN_RenderGraphResourc
   if(!is_executing){
     return;
   }
-  RN_RenderGraphPass *pass = &graph->passes[graph->executing_pass_index];
+  RN_RenderGraphPass *pass = &arr_get(graph->passes, graph->executing_pass_index);
   b32 is_declared = false;
-  for(i64 i = 0; i < pass->use_count; ++i){
-    is_declared = is_declared || pass->uses[i].resource.h == resource.h;
+  for(i64 i = 0; i < pass->uses.count; ++i){
+    RN_RenderGraphPassUse *use = &arr_get(pass->uses, i);
+    is_declared = is_declared || use->resource.h == resource.h;
   }
   RN_RenderGraphResourceData *data = rn_render_graph_resource_data(graph, resource);
   Assert(is_declared, "Pass {} didn't declare a use of {}", fmt_str8(pass->name), fmt_str8(data->name));
@@ -208,20 +287,22 @@ rn_render_graph_init(RN_RenderGraph *graph)
     .reserve_size = rn_g_render_graph_arena_size_b,
     .name         = str8("Render graph"));
 
-  u64 entry_max = cast(u64)rn_g_render_graph_pass_max * RN_RENDER_GRAPH_USES_PER_PASS_MAX;
-  graph->passes           = push_array(graph->arena, RN_RenderGraphPass, rn_g_render_graph_pass_max);
-  graph->resources        = push_array(graph->arena, RN_RenderGraphResourceData, rn_g_render_graph_resource_max);
-  graph->timeline_entries = push_array(graph->arena, RN_RenderGraphTimelineEntry, entry_max);
-  graph->batch_barriers   = push_array(graph->arena, RN_RenderGraphBarrier, rn_g_render_graph_pass_max);
-  graph->cached_textures  = push_array(graph->arena, RN_RenderGraphCachedTexture, rn_g_render_graph_cached_texture_max);
+  i64 use_max = cast(i64)rn_g_render_graph_pass_max * RN_RENDER_GRAPH_USES_PER_PASS_MAX;
+  graph->pass_uses = push_array(graph->arena, RN_RenderGraphPassUse, cast(u64)use_max);
+  arr_init(graph->arena, &graph->passes, rn_g_render_graph_pass_max);
+  arr_init(graph->arena, &graph->resources, rn_g_render_graph_resource_max);
+  arr_init(graph->arena, &graph->timeline_entries, use_max);
+  arr_init(graph->arena, &graph->batch_barriers, rn_g_render_graph_pass_max);
+  hm_init(graph->arena, &graph->cached_textures, rn_g_render_graph_cached_texture_max, HM_HASHEQ(RN_RenderGraphCachedTextureKey, rn_render_graph_cached_texture_key_hasheq));
   graph->executing_pass_index = -1;
 }
 
 internal void
 rn_render_graph_shutdown(RN_RenderCtx *renderer, RN_RenderGraph *graph)
 {
-  for(i64 i = 0; i < graph->cached_texture_count; ++i){
-    rn_render_graph_cached_texture_destroy(renderer, &graph->cached_textures[i]);
+  HashMapIter it = {0};
+  for(RN_RenderGraphCachedTexture *cached = hm_iter_next(&graph->cached_textures, &it); cached; cached = hm_iter_next(&graph->cached_textures, &it)){
+    rn_render_graph_cached_texture_destroy(renderer, cached);
   }
   if(RB_HANDLE_VALID(graph->transient_heap)){
     rn_texture_heap_destroy(renderer, graph->transient_heap);
@@ -233,12 +314,12 @@ rn_render_graph_shutdown(RN_RenderCtx *renderer, RN_RenderGraph *graph)
 internal void
 rn_render_graph_begin(RN_RenderGraph *graph)
 {
-  graph->build_count              += 1;
-  graph->pass_count                = 0;
-  graph->resource_count            = 0;
-  graph->timeline_entry_count      = 0;
-  graph->batch_count               = 0;
-  graph->current_build_last_access = (RN_RenderGraphAccess){0};
+  graph->build_count            += 1;
+  graph->passes.count            = 0;
+  graph->resources.count         = 0;
+  graph->timeline_entries.count  = 0;
+  graph->batch_barriers.count    = 0;
+  MemoryZeroStruct(&graph->current_build_last_access);
 }
 
 internal RN_RenderGraphResource
@@ -269,14 +350,19 @@ rn_render_graph_texture_import(RN_RenderGraph *graph, String8 name, RN_RenderGra
 internal RN_RenderGraphPass *
 rn_render_graph_pass_add(RN_RenderGraph *graph, String8 name, RN_RenderGraphPassKind kind, RN_RenderGraphRecordFn *record, void *module)
 {
-  Assert(graph->pass_count < rn_g_render_graph_pass_max, "Too many render graph passes ({})", fmt_uint(rn_g_render_graph_pass_max));
-  RN_RenderGraphPass *pass = &graph->passes[graph->pass_count];
-  MemoryZeroStruct(pass);
-  pass->name   = name;
-  pass->kind   = kind;
-  pass->record = record;
-  pass->module = module;
-  graph->pass_count += 1;
+  i64 pass_index = graph->passes.count;
+  RN_RenderGraphPass new_pass = {
+    .name   = name,
+    .kind   = kind,
+    .record = record,
+    .module = module,
+    .uses   = {
+      .capacity = RN_RENDER_GRAPH_USES_PER_PASS_MAX,
+      .data     = graph->pass_uses + pass_index * RN_RENDER_GRAPH_USES_PER_PASS_MAX,
+    },
+  };
+  arr_push(graph->passes, new_pass);
+  RN_RenderGraphPass *pass = &arr_last(graph->passes);
   return(pass);
 }
 
@@ -289,19 +375,20 @@ rn_render_graph_pass_use(RN_RenderGraphPass *pass, RN_RenderGraphResource resour
   Assert(is_allowed_use, "Pass {} can't use a resource as use kind {}", fmt_str8(pass->name), fmt_int(use_kind));
 
   RN_RenderGraphPassUse *use = NULL;
-  for(i64 i = 0; i < pass->use_count; ++i){
-    if(pass->uses[i].resource.h == resource.h){
-      use = &pass->uses[i];
+  for(i64 i = 0; i < pass->uses.count; ++i){
+    RN_RenderGraphPassUse *existing = &arr_get(pass->uses, i);
+    if(existing->resource.h == resource.h){
+      use = existing;
     }
   }
   b32 is_first_use_of_resource = use == NULL;
   if(is_first_use_of_resource){
-    Assert(pass->use_count < RN_RENDER_GRAPH_USES_PER_PASS_MAX, "Pass {} uses more than {} resources", fmt_str8(pass->name), fmt_int(RN_RENDER_GRAPH_USES_PER_PASS_MAX));
-    use = &pass->uses[pass->use_count];
-    pass->use_count += 1;
-    MemoryZeroStruct(use);
-    use->resource = resource;
-    use->order    = use_info.order;
+    RN_RenderGraphPassUse first_use = {
+      .resource = resource,
+      .order    = use_info.order,
+    };
+    arr_push(pass->uses, first_use);
+    use = &arr_last(pass->uses);
   }else{
     RN_RenderGraphOrderFlags write_order      = (use->order | use_info.order) & RN_RenderGraphOrderBit_Write;
     RN_RenderGraphOrderFlags concurrent_order = use->order & use_info.order & RN_RenderGraphOrderBit_Concurrent;
@@ -317,48 +404,49 @@ rn_render_graph_pass_use(RN_RenderGraphPass *pass, RN_RenderGraphResource resour
 internal void
 rn_render_graph_compile(RN_RenderGraph *graph)
 {
-  for(i64 i = 0; i < graph->resource_count; ++i){
-    graph->resources[i].first_timeline_entry_index = -1;
-    graph->resources[i].last_timeline_entry_index  = -1;
+  for(i64 i = 0; i < graph->resources.count; ++i){
+    RN_RenderGraphResourceData *data = &arr_get(graph->resources, i);
+    data->first_timeline_entry_index = -1;
+    data->last_timeline_entry_index  = -1;
   }
-  graph->timeline_entry_count = 0;
-  graph->batch_count          = 0;
+  graph->timeline_entries.count = 0;
+  graph->batch_barriers.count   = 0;
 
-  for(i64 pass_index = 0; pass_index < graph->pass_count; ++pass_index){
-    RN_RenderGraphPass *pass = &graph->passes[pass_index];
+  for(i64 pass_index = 0; pass_index < graph->passes.count; ++pass_index){
+    RN_RenderGraphPass *pass = &arr_get(graph->passes, pass_index);
 
     i64 batch = 0;
-    for(i64 i = 0; i < pass->use_count; ++i){
-      RN_RenderGraphPassUse      *use  = &pass->uses[i];
+    for(i64 i = 0; i < pass->uses.count; ++i){
+      RN_RenderGraphPassUse      *use  = &arr_get(pass->uses, i);
       RN_RenderGraphResourceData *data = rn_render_graph_resource_data(graph, use->resource);
       i64 dependency_batch = rn_render_graph_dependency_batch(graph, data, use);
       batch = DOT_MAX(batch, dependency_batch + 1);
     }
-    pass->batch_index  = batch;
-    graph->batch_count = DOT_MAX(graph->batch_count, batch + 1);
+    pass->batch_index = batch;
+    for(i64 i = graph->batch_barriers.count; i <= batch; ++i){
+      RN_RenderGraphBarrier barrier = {0};
+      arr_push(graph->batch_barriers, barrier);
+    }
 
-    for(i64 i = 0; i < pass->use_count; ++i){
-      RN_RenderGraphPassUse      *use  = &pass->uses[i];
+    for(i64 i = 0; i < pass->uses.count; ++i){
+      RN_RenderGraphPassUse      *use  = &arr_get(pass->uses, i);
       RN_RenderGraphResourceData *data = rn_render_graph_resource_data(graph, use->resource);
       rn_render_graph_timeline_append(graph, data, use, batch);
       data->desc.texture_usage_flags |= use->texture_usage_flags;
     }
   }
 
-  for(i64 i = 0; i < graph->batch_count; ++i){
-    graph->batch_barriers[i] = (RN_RenderGraphBarrier){0};
-  }
   RN_RenderGraphAccess first_use_access = {0};
-  for(i64 i = 0; i < graph->timeline_entry_count; ++i){
-    RN_RenderGraphTimelineEntry *entry = &graph->timeline_entries[i];
+  for(i64 i = 0; i < graph->timeline_entries.count; ++i){
+    RN_RenderGraphTimelineEntry *entry = &arr_get(graph->timeline_entries, i);
     b32 is_first_entry = entry->previous_timeline_entry_index < 0;
     if(is_first_entry){
       first_use_access.stage_flags  |= entry->access.stage_flags;
       first_use_access.access_flags |= entry->access.access_flags;
       continue;
     }
-    RN_RenderGraphTimelineEntry *previous = &graph->timeline_entries[entry->previous_timeline_entry_index];
-    RN_RenderGraphBarrier       *barrier  = &graph->batch_barriers[entry->first_batch_index];
+    RN_RenderGraphTimelineEntry *previous = &arr_get(graph->timeline_entries, entry->previous_timeline_entry_index);
+    RN_RenderGraphBarrier       *barrier  = &arr_get(graph->batch_barriers, entry->first_batch_index);
     barrier->before.stage_flags  |= previous->access.stage_flags;
     barrier->before.access_flags |= previous->access.access_flags & RN_RenderGraphAccessMask_Write;
     barrier->after.stage_flags   |= entry->access.stage_flags;
@@ -366,22 +454,22 @@ rn_render_graph_compile(RN_RenderGraph *graph)
   }
 
   b32 has_previous_execution = graph->previous_execution_last_access.stage_flags != 0;
-  if(has_previous_execution && graph->batch_count > 0){
-    RN_RenderGraphBarrier *barrier = &graph->batch_barriers[0];
+  if(has_previous_execution && graph->batch_barriers.count > 0){
+    RN_RenderGraphBarrier *barrier = &arr_first(graph->batch_barriers);
     barrier->before.stage_flags  |= graph->previous_execution_last_access.stage_flags;
     barrier->before.access_flags |= graph->previous_execution_last_access.access_flags;
     barrier->after.stage_flags   |= first_use_access.stage_flags;
     barrier->after.access_flags  |= first_use_access.access_flags;
   }
 
-  graph->current_build_last_access = (RN_RenderGraphAccess){0};
-  for(i64 i = 0; i < graph->resource_count; ++i){
-    RN_RenderGraphResourceData *data = &graph->resources[i];
+  MemoryZeroStruct(&graph->current_build_last_access);
+  for(i64 i = 0; i < graph->resources.count; ++i){
+    RN_RenderGraphResourceData *data = &arr_get(graph->resources, i);
     if(data->last_timeline_entry_index < 0){
       continue;
     }
-    RN_RenderGraphTimelineEntry *first_entry = &graph->timeline_entries[data->first_timeline_entry_index];
-    RN_RenderGraphTimelineEntry *entry       = &graph->timeline_entries[data->last_timeline_entry_index];
+    RN_RenderGraphTimelineEntry *first_entry = &arr_get(graph->timeline_entries, data->first_timeline_entry_index);
+    RN_RenderGraphTimelineEntry *entry       = &arr_get(graph->timeline_entries, data->last_timeline_entry_index);
     data->first_batch_index = first_entry->first_batch_index;
     data->last_batch_index  = entry->last_batch_index;
     graph->current_build_last_access.stage_flags  |= entry->access.stage_flags;
@@ -407,37 +495,37 @@ internal i64
 rn_render_graph_place(RN_RenderGraph *graph)
 {
   Scratch s = scratch_begin(0, 0);
-  i64 *placement_order       = push_array(s.arena, i64, cast(u64)graph->resource_count);
-  i64  placement_order_count = 0;
-  for(i64 i = 0; i < graph->resource_count; ++i){
-    RN_RenderGraphResourceData *data = &graph->resources[i];
+  Array(i64) placement_order = arr_create(s.arena, i64, graph->resources.count);
+  for(i64 i = 0; i < graph->resources.count; ++i){
+    RN_RenderGraphResourceData *data = &arr_get(graph->resources, i);
     b32 is_used_transient = rn_render_graph_is_used_transient(data);
     if(!is_used_transient){
       continue;
     }
-    i64 index = placement_order_count;
-    while(index > 0){
-      RN_RenderGraphResourceData *previous = &graph->resources[placement_order[index - 1]];
+    arr_push(placement_order, i);
+    i64 index = placement_order.count - 1;
+    for(; index > 0; index -= 1){
+      i64 previous_resource_index = arr_get(placement_order, index - 1);
+      RN_RenderGraphResourceData *previous = &arr_get(graph->resources, previous_resource_index);
       b32 goes_before_previous = rn_render_graph_placed_before(data, previous);
       if(!goes_before_previous){
         break;
       }
-      placement_order[index] = placement_order[index - 1];
-      index -= 1;
+      arr_set(placement_order, index, previous_resource_index);
     }
-    placement_order[index] = i;
-    placement_order_count += 1;
+    arr_set(placement_order, index, i);
   }
 
   i64 heap_size_needed = 0;
-  for(i64 i = 0; i < placement_order_count; ++i){
-    RN_RenderGraphResourceData *data = &graph->resources[placement_order[i]];
-    i64 offset         = 0;
-    b32 is_offset_free = false;
-    while(!is_offset_free){
+  for(i64 i = 0; i < placement_order.count; ++i){
+    i64 resource_index = arr_get(placement_order, i);
+    RN_RenderGraphResourceData *data = &arr_get(graph->resources, resource_index);
+    i64 offset = 0;
+    for(b32 is_offset_free = false; !is_offset_free;){
       is_offset_free = true;
       for(i64 j = 0; j < i; ++j){
-        RN_RenderGraphResourceData *placed = &graph->resources[placement_order[j]];
+        i64 placed_resource_index = arr_get(placement_order, j);
+        RN_RenderGraphResourceData *placed = &arr_get(graph->resources, placed_resource_index);
         b32 is_lifetime_shared = data->first_batch_index <= placed->last_batch_index && placed->first_batch_index <= data->last_batch_index;
         b32 lifetimes_overlap  = !rn_g_render_graph_aliasing_enabled || is_lifetime_shared;
         i64 placed_end         = placed->heap_offset + placed->heap_size_align.size;
@@ -452,11 +540,13 @@ rn_render_graph_place(RN_RenderGraph *graph)
     heap_size_needed  = DOT_MAX(heap_size_needed, offset + data->heap_size_align.size);
   }
 
-  for(i64 i = 0; i < placement_order_count; ++i){
-    RN_RenderGraphResourceData *data = &graph->resources[placement_order[i]];
+  for(i64 i = 0; i < placement_order.count; ++i){
+    i64 resource_index = arr_get(placement_order, i);
+    RN_RenderGraphResourceData *data = &arr_get(graph->resources, resource_index);
     data->is_aliased = false;
-    for(i64 j = 0; j < placement_order_count; ++j){
-      RN_RenderGraphResourceData *other = &graph->resources[placement_order[j]];
+    for(i64 j = 0; j < placement_order.count; ++j){
+      i64 other_resource_index = arr_get(placement_order, j);
+      RN_RenderGraphResourceData *other = &arr_get(graph->resources, other_resource_index);
       i64 data_end      = data->heap_offset + data->heap_size_align.size;
       i64 other_end     = other->heap_offset + other->heap_size_align.size;
       b32 bytes_overlap = i != j && data->heap_offset < other_end && other->heap_offset < data_end;
@@ -476,8 +566,8 @@ internal void
 rn_render_graph_realize(RN_RenderCtx *renderer, RN_RenderGraph *graph)
 {
   i64 unaliased_size = 0;
-  for(i64 i = 0; i < graph->resource_count; ++i){
-    RN_RenderGraphResourceData *data = &graph->resources[i];
+  for(i64 i = 0; i < graph->resources.count; ++i){
+    RN_RenderGraphResourceData *data = &arr_get(graph->resources, i);
     b32 is_used_transient = rn_render_graph_is_used_transient(data);
     if(!is_used_transient){
       continue;
@@ -496,14 +586,11 @@ rn_render_graph_realize(RN_RenderCtx *renderer, RN_RenderGraph *graph)
   }
   b32 is_underused_too_long = graph->transient_heap_underused_build_count > rn_g_render_graph_heap_shrink_builds;
   if(is_heap_too_small || is_underused_too_long){
-    for(i64 i = 0; i < graph->cached_texture_count; ++i){
-      rn_render_graph_cached_texture_destroy(renderer, &graph->cached_textures[i]);
-    }
-    graph->cached_texture_count = 0;
+    rn_render_graph_cached_textures_remove_all(renderer, graph);
     if(RB_HANDLE_VALID(graph->transient_heap)){
       rn_texture_heap_destroy(renderer, graph->transient_heap);
     }
-    graph->transient_heap                       = (RB_TextureHeap){0};
+    MemoryZeroStruct(&graph->transient_heap);
     graph->transient_heap_size                  = 0;
     graph->transient_heap_underused_build_count = 0;
     if(heap_size_needed > 0){
@@ -513,40 +600,36 @@ rn_render_graph_realize(RN_RenderCtx *renderer, RN_RenderGraph *graph)
     log_info("Render graph transient heap: {} ({} without aliasing)", fmt_mem_size(cast(u64)heap_size_needed), fmt_mem_size(cast(u64)unaliased_size));
   }
 
-  for(i64 i = 0; i < graph->resource_count; ++i){
-    RN_RenderGraphResourceData *data = &graph->resources[i];
+  for(i64 i = 0; i < graph->resources.count; ++i){
+    RN_RenderGraphResourceData *data = &arr_get(graph->resources, i);
     b32 is_used_transient = rn_render_graph_is_used_transient(data);
     if(!is_used_transient){
       continue;
     }
-    RB_TextureDesc desc = data->desc;
-    desc.debug_name = str8();
+    RN_RenderGraphCachedTextureKey key = {
+      .desc        = data->desc,
+      .heap_offset = data->heap_offset,
+    };
+    key.desc.debug_name = str8();
 
-    RN_RenderGraphCachedTexture *cached = rn_render_graph_cached_texture_find(graph, data->name);
-    b32 is_cached      = cached != NULL;
-    b32 cached_matches = is_cached && rn_render_graph_texture_desc_equal(&cached->desc, &desc) && cached->heap_offset == data->heap_offset;
-    if(is_cached && !cached_matches){
-      rn_render_graph_cached_texture_destroy(renderer, cached);
-    }
-    if(!is_cached){
-      Assert(graph->cached_texture_count < rn_g_render_graph_cached_texture_max, "Too many cached render graph textures ({})", fmt_uint(rn_g_render_graph_cached_texture_max));
-      cached = &graph->cached_textures[graph->cached_texture_count];
-      graph->cached_texture_count += 1;
-      MemoryZeroStruct(cached);
-      MemoryCopy(cached->name_storage, data->name.str, cast(u64)data->name.size);
-      cached->name_size = data->name.size;
-    }
-    if(!cached_matches){
-      RB_TextureDesc create_desc = data->desc;
-      cached->desc        = desc;
-      cached->heap_offset = data->heap_offset;
-      cached->texture     = rn_texture_create_placed(renderer, &create_desc, graph->transient_heap, data->heap_offset);
-      b32 is_render_target = DOT_BITS_MATCH(desc.texture_usage_flags, RB_TextureUsageBit_RenderTarget);
+    RN_RenderGraphCachedTexture *cached = hm_get(&graph->cached_textures, key);
+    b32 is_new_texture = cached == NULL;
+    if(is_new_texture){
+      Assert(hm_count(&graph->cached_textures) < rn_g_render_graph_cached_texture_max, "Too many cached render graph textures ({})", fmt_uint(rn_g_render_graph_cached_texture_max));
+      HashMapNode *node = SLL_STACK_POP_NEXT(graph->cached_texture_free_nodes, header.next);
+      if(node == NULL){
+        node = hm_entry_alloc(graph->arena, &graph->cached_textures);
+      }
+      cached            = hm_insert(&graph->cached_textures, key, node);
+      cached->key       = key;
+      cached->heap_size = data->heap_size_align.size;
+      cached->texture   = rn_texture_create_placed(renderer, &data->desc, graph->transient_heap, data->heap_offset);
+      b32 is_render_target = DOT_BITS_MATCH(data->desc.texture_usage_flags, RB_TextureUsageBit_RenderTarget);
       if(is_render_target){
-        cached->render_view = rn_render_view_create(renderer, cached->texture.handle, (RB_RenderViewDesc){0});
+        RB_RenderViewDesc render_view_desc = {0};
+        cached->render_view = rn_render_view_create(renderer, cached->texture.handle, render_view_desc);
       }
     }
-    b32 is_new_texture        = !cached_matches;
     b32 was_unused_last_build = cached->last_used_build + 1 != graph->build_count;
     b32 shared_bytes_recently = data->is_aliased || cached->was_aliased_in_last_used_build;
     data->needs_initialize    = cast(b8)(is_new_texture || was_unused_last_build || shared_bytes_recently);
@@ -560,15 +643,7 @@ rn_render_graph_realize(RN_RenderCtx *renderer, RN_RenderGraph *graph)
     };
   }
 
-  for(i64 i = 0; i < graph->cached_texture_count; ++i){
-    RN_RenderGraphCachedTexture *cached = &graph->cached_textures[i];
-    b32 is_unused_too_long = graph->build_count - cached->last_used_build > rn_g_render_graph_unused_builds_max;
-    if(is_unused_too_long){
-      rn_render_graph_cached_texture_destroy(renderer, cached);
-      SWAP_REMOVE_AT(graph->cached_textures, &graph->cached_texture_count, i);
-      i -= 1;
-    }
-  }
+  rn_render_graph_cached_textures_remove_stale(renderer, graph);
 }
 
 internal void
@@ -576,25 +651,24 @@ rn_render_graph_execute(RN_RenderGraph *graph, RN_FrameRecordCtx *record, RN_Ren
 {
   Scratch s = scratch_begin(0, 0);
   RB_CommandList cmd = record->cmd;
-  RB_Texture *textures_to_initialize = push_array(s.arena, RB_Texture, cast(u64)graph->resource_count);
-  for(i64 batch = 0; batch < graph->batch_count; ++batch){
-    RN_RenderGraphBarrier *barrier = &graph->batch_barriers[batch];
+  Array(RB_Texture) textures_to_initialize = arr_create(s.arena, RB_Texture, graph->resources.count);
+  for(i64 batch = 0; batch < graph->batch_barriers.count; ++batch){
+    RN_RenderGraphBarrier *barrier = &arr_get(graph->batch_barriers, batch);
     b32 needs_barrier = barrier->before.stage_flags != 0;
     if(needs_barrier){
       rb_cmd_list_barrier(cmd, barrier->before.stage_flags, barrier->before.access_flags, barrier->after.stage_flags, barrier->after.access_flags);
     }
-    i64 texture_to_initialize_count = 0;
-    for(i64 i = 0; i < graph->resource_count; ++i){
-      RN_RenderGraphResourceData *data = &graph->resources[i];
+    textures_to_initialize.count = 0;
+    for(i64 i = 0; i < graph->resources.count; ++i){
+      RN_RenderGraphResourceData *data = &arr_get(graph->resources, i);
       b32 lifetime_starts_in_batch = rn_render_graph_is_used_transient(data) && data->first_batch_index == batch;
       if(lifetime_starts_in_batch && data->needs_initialize){
-        textures_to_initialize[texture_to_initialize_count] = data->texture.texture;
-        texture_to_initialize_count += 1;
+        arr_push(textures_to_initialize, data->texture.texture);
       }
     }
-    rb_cmd_list_texture_initialize(cmd, textures_to_initialize, cast(u32)texture_to_initialize_count);
-    for(i64 i = 0; i < graph->pass_count; ++i){
-      RN_RenderGraphPass *pass = &graph->passes[i];
+    rb_cmd_list_texture_initialize(cmd, textures_to_initialize.data, cast(u32)textures_to_initialize.count);
+    for(i64 i = 0; i < graph->passes.count; ++i){
+      RN_RenderGraphPass *pass = &arr_get(graph->passes, i);
       if(pass->batch_index != batch){
         continue;
       }
@@ -658,7 +732,8 @@ DOT_TEST_SUITE(rn_render_graph_tests)
     RN_RenderGraphResource shadow_map   = rn_render_graph_test_texture_add(&graph, str8("Shadow map"), RB_FormatKind_D32_Float);
     RN_RenderGraphResource depth        = rn_render_graph_test_texture_add(&graph, str8("Depth"), RB_FormatKind_D32_Float);
     RN_RenderGraphResource output_color = rn_render_graph_test_texture_add(&graph, str8("Output color"), RB_FormatKind_Rgba8_Unorm);
-    RN_RenderGraphResource swapchain    = rn_render_graph_texture_import(&graph, str8("Swapchain"), (RN_RenderGraphTexture){0});
+    RN_RenderGraphTexture  swapchain_texture = {0};
+    RN_RenderGraphResource swapchain         = rn_render_graph_texture_import(&graph, str8("Swapchain"), swapchain_texture);
 
     RN_RenderGraphPass *shadow = rn_render_graph_pass_add(&graph, str8("Shadow"), RN_RenderGraphPassKind_Raster, NULL, NULL);
     rn_render_graph_pass_use(shadow, shadow_map, RN_RenderGraphUseKind_DepthTarget);
@@ -677,17 +752,18 @@ DOT_TEST_SUITE(rn_render_graph_tests)
     rn_render_graph_compile(&graph);
 
     b32 batches_in_order = shadow->batch_index == 0 && opaque->batch_index == 1 && clouds->batch_index == 2 && tonemap->batch_index == 3 && ui->batch_index == 4;
-    DOT_TEST_CHECK(test, "Chain gets one batch per pass", batches_in_order && graph.batch_count == 5);
-    DOT_TEST_CHECK(test, "First build has no barrier before batch 0", graph.batch_barriers[0].before.stage_flags == 0);
+    DOT_TEST_CHECK(test, "Chain gets one batch per pass", batches_in_order && graph.batch_barriers.count == 5);
+    RN_RenderGraphBarrier *first_build_start = &arr_get(graph.batch_barriers, 0);
+    DOT_TEST_CHECK(test, "First build has no barrier before batch 0", first_build_start->before.stage_flags == 0);
 
-    RN_RenderGraphBarrier *after_shadow = &graph.batch_barriers[1];
+    RN_RenderGraphBarrier *after_shadow = &arr_get(graph.batch_barriers, 1);
     DOT_TEST_CHECK(test, "Shadow write -> opaque read",
       after_shadow->before.stage_flags == RB_StageBit_DepthStencilTests
       && after_shadow->before.access_flags == RB_AccessBit_DepthStencilWrite
       && DOT_BITS_MATCH(after_shadow->after.stage_flags, RB_StageBit_Fragment)
       && DOT_BITS_MATCH(after_shadow->after.access_flags, RB_AccessBit_ShaderRead));
 
-    RN_RenderGraphBarrier *after_opaque = &graph.batch_barriers[2];
+    RN_RenderGraphBarrier *after_opaque = &arr_get(graph.batch_barriers, 2);
     DOT_TEST_CHECK(test, "Opaque writes -> clouds color and depth read",
       after_opaque->before.stage_flags == (RB_StageBit_ColorOutput | RB_StageBit_DepthStencilTests)
       && after_opaque->before.access_flags == (RB_AccessBit_ColorWrite | RB_AccessBit_DepthStencilWrite)
@@ -701,12 +777,12 @@ DOT_TEST_SUITE(rn_render_graph_tests)
     // Pretend it ran, the next build waits on its last uses first
     graph.previous_execution_last_access = graph.current_build_last_access;
     rn_render_graph_compile(&graph);
-    RN_RenderGraphBarrier *frame_start = &graph.batch_barriers[0];
+    RN_RenderGraphBarrier *frame_start = &arr_get(graph.batch_barriers, 0);
     DOT_TEST_CHECK(test, "Next build waits on the previous one's last uses",
       DOT_BITS_MATCH(frame_start->before.stage_flags, RB_StageBit_ColorOutput | RB_StageBit_Fragment)
       && DOT_BITS_MATCH(frame_start->before.access_flags, RB_AccessBit_ColorWrite)
       && DOT_BITS_MATCH(frame_start->after.stage_flags,RB_StageBit_DepthStencilTests | RB_StageBit_ColorOutput));
-    graph.previous_execution_last_access = (RN_RenderGraphAccess){0};
+    MemoryZeroStruct(&graph.previous_execution_last_access);
   }
 
   // Independent passes share a batch, and a later independent pass moves into an earlier batch
@@ -728,14 +804,15 @@ DOT_TEST_SUITE(rn_render_graph_tests)
 
     DOT_TEST_CHECK(test, "Independent passes share a batch", write_a->batch_index == 0 && write_b->batch_index == 0);
     DOT_TEST_CHECK(test, "Write after write starts a batch", rewrite_a->batch_index == 1);
-    DOT_TEST_CHECK(test, "Later independent pass goes in batch 0", write_c->batch_index == 0 && graph.batch_count == 2);
+    DOT_TEST_CHECK(test, "Later independent pass goes in batch 0", write_c->batch_index == 0 && graph.batch_barriers.count == 2);
 
     RN_RenderGraphResourceData *a_data = rn_render_graph_resource_data(&graph, a);
     DOT_TEST_CHECK(test, "Compute write makes a storage texture", a_data->desc.texture_usage_flags == RB_TextureUsageBit_Compute);
+    RN_RenderGraphBarrier *after_write_a = &arr_get(graph.batch_barriers, 1);
     DOT_TEST_CHECK(test, "Write after write barrier",
-      graph.batch_barriers[1].before.stage_flags == RB_StageBit_Compute
-      && graph.batch_barriers[1].before.access_flags == RB_AccessBit_ShaderWrite
-      && graph.batch_barriers[1].after.access_flags == RB_AccessBit_ShaderWrite);
+      after_write_a->before.stage_flags == RB_StageBit_Compute
+      && after_write_a->before.access_flags == RB_AccessBit_ShaderWrite
+      && after_write_a->after.access_flags == RB_AccessBit_ShaderWrite);
   }
 
   // The blog's two chains: recording order needs 3 batches, as early as possible 2
@@ -756,10 +833,11 @@ DOT_TEST_SUITE(rn_render_graph_tests)
 
     b32 chain_heads_in_batch_0 = gbuf->batch_index == 0 && cull->batch_index == 0;
     b32 chain_tails_in_batch_1 = ao->batch_index == 1 && shadow->batch_index == 1;
-    DOT_TEST_CHECK(test, "Two chains take 2 batches", chain_heads_in_batch_0 && chain_tails_in_batch_1 && graph.batch_count == 2);
+    DOT_TEST_CHECK(test, "Two chains take 2 batches", chain_heads_in_batch_0 && chain_tails_in_batch_1 && graph.batch_barriers.count == 2);
+    RN_RenderGraphBarrier *after_chain_heads = &arr_get(graph.batch_barriers, 1);
     DOT_TEST_CHECK(test, "One barrier covers both chains",
-      graph.batch_barriers[1].before.stage_flags == (RB_StageBit_ColorOutput | RB_StageBit_Compute)
-      && graph.batch_barriers[1].before.access_flags == (RB_AccessBit_ColorWrite | RB_AccessBit_ShaderWrite));
+      after_chain_heads->before.stage_flags == (RB_StageBit_ColorOutput | RB_StageBit_Compute)
+      && after_chain_heads->before.access_flags == (RB_AccessBit_ColorWrite | RB_AccessBit_ShaderWrite));
   }
 
   // The blog's deferred frame: recording order needs 7 batches, as early as possible 5, the length
@@ -811,13 +889,15 @@ DOT_TEST_SUITE(rn_render_graph_tests)
     b32 batch_3_matches = light->batch_index == 3;
     b32 batch_4_matches = post->batch_index == 4;
     DOT_TEST_CHECK(test, "Deferred frame takes 5 batches",
-      batch_0_matches && batch_1_matches && batch_2_matches && batch_3_matches && batch_4_matches && graph.batch_count == 5);
+      batch_0_matches && batch_1_matches && batch_2_matches && batch_3_matches && batch_4_matches && graph.batch_barriers.count == 5);
+    RN_RenderGraphBarrier *before_batch_2 = &arr_get(graph.batch_barriers, 2);
+    RN_RenderGraphBarrier *before_batch_3 = &arr_get(graph.batch_barriers, 3);
     DOT_TEST_CHECK(test, "Shadow map read group gets its barrier before its first reader",
-      DOT_BITS_MATCH(graph.batch_barriers[2].before.stage_flags, RB_StageBit_DepthStencilTests)
-      && DOT_BITS_MATCH(graph.batch_barriers[2].before.access_flags, RB_AccessBit_DepthStencilWrite));
+      DOT_BITS_MATCH(before_batch_2->before.stage_flags, RB_StageBit_DepthStencilTests)
+      && DOT_BITS_MATCH(before_batch_2->before.access_flags, RB_AccessBit_DepthStencilWrite));
     DOT_TEST_CHECK(test, "Light waits only on Denoise",
-      graph.batch_barriers[3].before.stage_flags == RB_StageBit_Compute
-      && graph.batch_barriers[3].before.access_flags == RB_AccessBit_ShaderWrite);
+      before_batch_3->before.stage_flags == RB_StageBit_Compute
+      && before_batch_3->before.access_flags == RB_AccessBit_ShaderWrite);
   }
 
   // Reads group: they share a batch, and the next write waits on all of them without a memory dependency
@@ -837,10 +917,11 @@ DOT_TEST_SUITE(rn_render_graph_tests)
 
     DOT_TEST_CHECK(test, "Reads share a batch", read_compute->batch_index == 1 && read_copy->batch_index == 1);
     DOT_TEST_CHECK(test, "Write after the read group", rewrite->batch_index == 2);
-    DOT_TEST_CHECK(test, "Read group is one timeline entry", graph.timeline_entry_count == 3);
+    DOT_TEST_CHECK(test, "Read group is one timeline entry", graph.timeline_entries.count == 3);
+    RN_RenderGraphBarrier *after_reads = &arr_get(graph.batch_barriers, 2);
     DOT_TEST_CHECK(test, "Write after reads waits on every reader, no memory dependency",
-      graph.batch_barriers[2].before.stage_flags == (RB_StageBit_Compute | RB_StageBit_Transfer)
-      && graph.batch_barriers[2].before.access_flags == RB_AccessBit_None);
+      after_reads->before.stage_flags == (RB_StageBit_Compute | RB_StageBit_Transfer)
+      && after_reads->before.access_flags == RB_AccessBit_None);
   }
 
   // Concurrent writers group like reads; uses of one resource in one pass merge
@@ -858,7 +939,7 @@ DOT_TEST_SUITE(rn_render_graph_tests)
     rn_render_graph_compile(&graph);
 
     DOT_TEST_CHECK(test, "Concurrent writers share a batch", first->batch_index == 0 && second->batch_index == 0);
-    DOT_TEST_CHECK(test, "Read and concurrent write in one pass is one plain write", read_write->use_count == 1 && read_write->uses[0].order == RN_RenderGraphOrderMask_Write);
+    DOT_TEST_CHECK(test, "Read and concurrent write in one pass is one plain write", read_write->uses.count == 1 && arr_get(read_write->uses, 0).order == RN_RenderGraphOrderMask_Write);
     DOT_TEST_CHECK(test, "Plain write after concurrent group", read_write->batch_index == 1);
   }
 

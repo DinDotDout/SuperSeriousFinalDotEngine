@@ -387,21 +387,20 @@ DOT_TEST_SUITE(sll_tests)
 
 DOT_TEST_SUITE(array_tests)
 {
-  typedef Array(int, 7) intArray7;
-  intArray7 arr = arr_lit(int, 3, 4, 5, 9);
-  (void)arr;
+  DOT_TestResults test;
+  MemoryZeroStruct(&test);
+  Scratch s = scratch_begin(0, 0);
+  Array(int) array = arr_create(s.arena, int, 7);
+  DOT_TEST_CHECK(test, "Array starts empty", arr_count(array) == 0 && arr_cap(array) == 7);
 
-  DOT_TestResults test = {0};
-  Array(int, 7) array = arr_lit(int, 3, 4, 5, 9);
+  arr_push(array, 3);
+  arr_push(array, 4);
+  arr_push(array, 5);
+  DOT_TEST_CHECK(test, "Array push", arr_count(array) == 3 && arr_first(array) == 3 && arr_last(array) == 5);
 
-  int v = arr_get(array, 6);
-  DOT_TEST_CHECK(test, "Array zero init", v == 0);
-
-  arr_set(array, 6, 5);
-  DOT_TEST_CHECK(test, "Array assign", arr_get(array, 6) == 5);
-
-  arr_push(array, 7);
-  DOT_TEST_CHECK(test, "Array assign", arr_last(array) == 7);
+  arr_set(array, 1, 9);
+  DOT_TEST_CHECK(test, "Array assign", arr_get(array, 1) == 9);
+  scratch_end(s);
   return test;
 }
 

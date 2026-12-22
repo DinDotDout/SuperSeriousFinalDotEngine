@@ -111,8 +111,7 @@ typedef struct RN_RenderGraphPass
   RN_RenderGraphRecordFn *record;
   void                   *module;
 
-  RN_RenderGraphPassUse uses[RN_RENDER_GRAPH_USES_PER_PASS_MAX];
-  i64                   use_count;
+  Array(RN_RenderGraphPassUse) uses; // mounted on the pass's block of the graph's pass_uses
 
   i64 batch_index;
 }RN_RenderGraphPass;
@@ -163,14 +162,19 @@ typedef struct RN_RenderGraphBarrier
   RN_RenderGraphAccess after;
 }RN_RenderGraphBarrier;
 
-// A transient's GPU objects, kept across builds and matched by name, description and heap offset.
-// The desc has no debug name, name_storage holds it so entries can move
-typedef struct RN_RenderGraphCachedTexture
+// What a placed transient texture is: its layout at an offset of the transient heap. desc.debug_name is
+// always empty and never hashed or compared
+typedef struct RN_RenderGraphCachedTextureKey
 {
-  u8             name_storage[RN_RENDER_GRAPH_NAME_MAX];
-  i64            name_size;
   RB_TextureDesc desc;
   i64            heap_offset;
+}RN_RenderGraphCachedTextureKey;
+
+// A transient's GPU objects, kept across builds. Resources with the same key in one build share them
+typedef struct RN_RenderGraphCachedTexture
+{
+  RN_RenderGraphCachedTextureKey key; // copy of the map key, iteration only hands out values
+  i64                            heap_size;
 
   RN_Texture    texture;
   RB_RenderView render_view;
@@ -185,17 +189,12 @@ struct RN_RenderGraph
 
   u64 build_count;
 
-  RN_RenderGraphPass *passes;
-  i64                 pass_count;
+  Array(RN_RenderGraphPass) passes;
+  RN_RenderGraphPassUse    *pass_uses; // RN_RENDER_GRAPH_USES_PER_PASS_MAX per pass
 
-  RN_RenderGraphResourceData *resources;
-  i64                         resource_count;
-
-  RN_RenderGraphTimelineEntry *timeline_entries;
-  i64                          timeline_entry_count;
-
-  RN_RenderGraphBarrier *batch_barriers;
-  i64                    batch_count;
+  Array(RN_RenderGraphResourceData)  resources;
+  Array(RN_RenderGraphTimelineEntry) timeline_entries;
+  Array(RN_RenderGraphBarrier)       batch_barriers; // one per batch
 
   // Last access to every resource in the previous execution; the first barrier of the next one waits on it
   RN_RenderGraphAccess previous_execution_last_access;
@@ -203,8 +202,8 @@ struct RN_RenderGraph
 
   i64 executing_pass_index; // -1 outside execute
 
-  RN_RenderGraphCachedTexture *cached_textures;
-  i64                          cached_texture_count;
+  HashMap(RN_RenderGraphCachedTextureKey, RN_RenderGraphCachedTexture) cached_textures;
+  HashMapNode                                                         *cached_texture_free_nodes;
 
   // Every transient texture is placed here; transients whose lifetimes don't overlap share bytes
   RB_TextureHeap transient_heap;

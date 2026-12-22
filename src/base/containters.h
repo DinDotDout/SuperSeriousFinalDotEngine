@@ -82,33 +82,36 @@ internal void *ptr_replace(void *dst, void *src); // Returns old value in dst
 ///
 /// Array
 
-#define Array(T, capacity) \
+#define Array(T) \
 struct{ \
-  i64 count; \
-  T   data[capacity]; \
+  i64  count; \
+  i64  capacity; \
+  T   *data; \
 }
 
-// #define arr_init(arr, T, ...) \
-// do{ \
-//   (arr)->count = CountOfArgs(T, __VA_ARGS__); \
-//   (arr)->data = {__VA_ARGS__}; \
-// }while(0)
+#define arr_init(arena, arr, cap) \
+  do{ \
+    (arr)->count    = 0; \
+    (arr)->capacity = (cap); \
+    (arr)->data     = arena_push((arena), sizeof(*(arr)->data) * cast(u64)(cap), DOT_MAX(ARENA_DEFAULT_ALIGNMENT, ExprAlignOf(*(arr)->data)), true); \
+  }while(0)
 
-#define arr_lit(T, ...) \
+#define arr_create(arena, T, cap) \
 { \
-  .count= CountOfArgs(T, __VA_ARGS__), \
-  .data = {__VA_ARGS__}, \
+  .count    = 0, \
+  .capacity = (cap), \
+  .data     = push_array(arena, T, cast(u64)(cap)), \
 }
 
 #define arr_get_checked(arr, count, idx) ((arr).data[array_bounds_check((idx), (count), SourceLocation())])
 
-#define arr_get(arr, idx)       arr_get_checked((arr), CountOfArray((arr).data), (idx))
+#define arr_get(arr, idx)       arr_get_checked((arr), (arr).count, (idx))
 #define arr_set(arr, idx, elem) (arr_get(arr, idx) = (elem))
-#define arr_push(arr, elem)     (arr_get_checked((arr), CountOfArray((arr).data), (arr).count++) = (elem))
+#define arr_push(arr, elem)     (arr_get_checked((arr), (arr).capacity, (arr).count++) = (elem))
 #define arr_last(arr)           arr_get_checked((arr), (arr).count, (arr).count - 1)
 #define arr_first(arr)          arr_get_checked((arr), (arr).count, 0)
 #define arr_count(arr)          ((arr).count)
-#define arr_cap(arr)            (CountOfArray((arr).data))
+#define arr_cap(arr)            ((arr).capacity)
 
 #define slc_get(slc, idx)       arr_get_checked((slc), (slc).count, (idx))
 #define slc_set(slc, idx, elem) (slc_get(slc, idx) = (elem))
@@ -231,7 +234,7 @@ _remove_swap(void *base, i64 *count, u64 elem_size, i64 idx)
 ///
 /// Unordered arrays
 /// Removing moves the last element into the hole, so it is O(1) and the order is not kept:
-///   SWAP_REMOVE(handles, &count, &handle);
+///   swap_remove(handles, &count, &handle);
 
 // Index of the first element with the same bytes as element, -1 if there's none
   internal force_inline i64
@@ -245,35 +248,39 @@ _linear_search_find(void *base, i64 count, u64 elem_size, void *element)
   return(-1);
 }
 
-  internal force_inline void
+internal force_inline b32
 _swap_remove_at(void *base, i64 *count, u64 elem_size, i64 idx)
 {
-  Assert(idx >= 0 && idx < *count, "Swap remove index {} out of range", fmt_int(idx));
+  if(idx < 0 || idx > *count){
+    Assert(false, "Swap remove index {} out of range", fmt_int(idx));
+    return false;
+  }
   *count -= 1;
   u8 *slot = cast(u8*) base + cast(u64) idx * elem_size;
   u8 *last = cast(u8*) base + cast(u64) *count * elem_size;
   if(slot != last){
     MemoryCopyNoAlias(slot, last, elem_size);
   }
+  return true;
 }
 
 // Removes the first element with the same bytes as element, returns whether there was one
-  internal force_inline b32
+internal force_inline b32
 _swap_remove(void *base, i64 *count, u64 elem_size, void *element)
 {
   i64 idx = _linear_search_find(base, *count, elem_size, element);
   if(idx < 0){
     return(false);
   }
-  _swap_remove_at(base, count, elem_size, idx);
-  return(true);
+  b32 res = _swap_remove_at(base, count, elem_size, idx);
+  return(res);
 }
 
 #define LINEAR_SEARCH_FIND(arr, count, element) _linear_search_find((arr), (count), sizeof(*(arr)), (element))
 
 // count is taken by pointer, these update it
-#define SWAP_REMOVE_AT(arr, count, idx)         _swap_remove_at((arr), (count), sizeof(*(arr)), (idx))
-#define SWAP_REMOVE(arr, count, element)        _swap_remove((arr), (count), sizeof(*(arr)), (element))
+#define swap_remove_at(arr, count, idx)   _swap_remove_at((arr), (count), sizeof(*(arr)), (idx))
+#define swap_remove(arr, count, element)  _swap_remove((arr), (count), sizeof(*(arr)), (element))
 
 ////////////////////////////////////////////////////////////////
 ///

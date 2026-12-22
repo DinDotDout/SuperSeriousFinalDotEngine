@@ -1156,7 +1156,7 @@ rn_live_handles_add(RN_LiveHandles *list, u64 handle)
 internal void
 rn_live_handles_remove(RN_LiveHandles *list, u64 handle)
 {
-  SWAP_REMOVE(list->handles, &list->count, &handle);
+  swap_remove(list->handles, &list->count, &handle);
 }
 
 // The device is idle by now, so whatever is left is destroyed right away
