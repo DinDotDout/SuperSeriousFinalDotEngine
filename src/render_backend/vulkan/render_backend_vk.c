@@ -2320,30 +2320,30 @@ rb_vk_surface_create(RB_VK_BackendCtx *backend, OS_NativeWindow window, VkSurfac
   partial_switch_begin(window.kind){
 #if defined(VK_USE_PLATFORM_WIN32_KHR)
   case OS_WindowSystemKind_Win32:{
-                                   VkWin32SurfaceCreateInfoKHR info = {0};
-                                   info.sType     = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
-                                   info.hinstance = GetModuleHandleW(NULL);
-                                   info.hwnd      = cast(HWND) window.window;
-                                   return(vk->vkCreateWin32SurfaceKHR(instance, &info, NULL, surface));
-                                 }
+    VkWin32SurfaceCreateInfoKHR info = {0};
+    info.sType     = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
+    info.hinstance = GetModuleHandleW(NULL);
+    info.hwnd      = cast(HWND) window.window;
+    return(vk->vkCreateWin32SurfaceKHR(instance, &info, NULL, surface));
+  }
 #endif
 #if defined(VK_USE_PLATFORM_XLIB_KHR)
   case OS_WindowSystemKind_Xlib:{
-                                  VkXlibSurfaceCreateInfoKHR info = {0};
-                                  info.sType  = VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR;
-                                  info.dpy    = cast(Display*) window.display;
-                                  info.window = cast(Window) cast(uintptr_t) window.window;
-                                  return(vk->vkCreateXlibSurfaceKHR(instance, &info, NULL, surface));
-                                }
+    VkXlibSurfaceCreateInfoKHR info = {0};
+    info.sType  = VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR;
+    info.dpy    = cast(Display*) window.display;
+    info.window = cast(Window) cast(uintptr_t) window.window;
+    return(vk->vkCreateXlibSurfaceKHR(instance, &info, NULL, surface));
+  }
 #endif
 #if defined(VK_USE_PLATFORM_WAYLAND_KHR)
   case OS_WindowSystemKind_Wayland:{
-                                     VkWaylandSurfaceCreateInfoKHR info = {0};
-                                     info.sType   = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR;
-                                     info.display = cast(struct wl_display*) window.display;
-                                     info.surface = cast(struct wl_surface*) window.window;
-                                     return(vk->vkCreateWaylandSurfaceKHR(instance, &info, NULL, surface));
-                                   }
+    VkWaylandSurfaceCreateInfoKHR info = {0};
+    info.sType   = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR;
+    info.display = cast(struct wl_display*) window.display;
+    info.surface = cast(struct wl_surface*) window.window;
+    return(vk->vkCreateWaylandSurfaceKHR(instance, &info, NULL, surface));
+  }
 #endif
   }partial_switch_end;
   FatalError("No Vulkan surface support for window system {}", fmt_int(window.kind));

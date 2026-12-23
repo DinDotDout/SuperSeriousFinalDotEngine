@@ -55,17 +55,17 @@ rb_debug_message_default(RB_DebugMessage *msg, void *user_data)
 
   partial_switch_begin(msg->severity){
   case RB_DebugSeverity_Error:{
-                                // Validation errors are our bug, so panic. Loader/general ones are environmental: log and go on.
-                                if(msg->categories & RB_DebugCategoryBit_Validation){
-                                  FatalError("{}", fmt_str8(mssg));
-                                }else{
-			                            log_warning("{}", fmt_str8(mssg));
-			                            log_stacktrace();
-		                            }
-                              }break;
+    // Validation errors are our bug, so panic. Loader/general ones are environmental: log and go on.
+    if(msg->categories & RB_DebugCategoryBit_Validation){
+      FatalError("{}", fmt_str8(mssg));
+    }else{
+			log_warning("{}", fmt_str8(mssg));
+			log_stacktrace();
+		}
+  }break;
   case RB_DebugSeverity_Warning:{
-                                  log_warning("{}", fmt_str8(mssg));
-                                }break;
+    log_warning("{}", fmt_str8(mssg));
+  }break;
   default: break;
   }partial_switch_end;
 
