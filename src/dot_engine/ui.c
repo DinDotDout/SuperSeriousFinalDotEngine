@@ -116,8 +116,8 @@ dot_ui_view_int(DOT_UICtx *ctx, char *label, RFL_Any v)
   }else{
     i64 max = is_signed ? (1ll << (v.type->size * 8 - 1)) - 1 : (1ll << (v.type->size * 8)) - 1;
     i64 min = is_signed ? -max - 1 : 0;
-    max = DOT_MIN(max, cast(i64)INT32_MAX);
-    int edited = cast(int)DOT_CLAMP(value, min, max);
+    max = Min(max, cast(i64)INT32_MAX);
+    int edited = cast(int)Clamp(value, min, max);
     nk_property_int(&ctx->nk, str8_fmt(s.arena, "#{}", fmt_cstr(label)).cstr, cast(int)min, &edited, cast(int)max, 1, 1.0f);
     if(edited != value){
       rfl_int_write(v.data, v.type->size, edited);
@@ -133,11 +133,11 @@ dot_ui_view_float(DOT_UICtx *ctx, char *label, RFL_Any v)
   char *name = str8_fmt(s.arena, "#{}", fmt_cstr(label)).cstr;
   if(v.type->size == sizeof(f64)){
     f64 *value = cast(f64*)v.data;
-    f64 step = *value == 0.0 ? 0.1 : DOT_MAX(fabs(*value) * 0.1, 1e-6);
+    f64 step = *value == 0.0 ? 0.1 : Max(fabs(*value) * 0.1, 1e-6);
     nk_property_double(&ctx->nk, name, -DBL_MAX, value, DBL_MAX, step, cast(f32)(step * 0.05));
   }else{
     f32 *value = cast(f32*)v.data;
-    f32 step = *value == 0.0f ? 0.1f : DOT_MAX(fabsf(*value) * 0.1f, 1e-6f);
+    f32 step = *value == 0.0f ? 0.1f : Max(fabsf(*value) * 0.1f, 1e-6f);
     nk_property_float(&ctx->nk, name, -FLT_MAX, value, FLT_MAX, step, step * 0.05f);
   }
   scratch_end(s);
@@ -424,8 +424,15 @@ dot_ui_render_init(DOT_UICtx *ctx, RN_RenderCtx *renderer)
 internal void
 dot_ui_setup(RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module)
 {
-  RN_RenderGraphPass *pass = rn_render_graph_pass_add(graph, str8("UI"), RN_RenderGraphPassKind_Raster, dot_ui_record, module);
-  rn_render_graph_pass_use(pass, blackboard->swapchain, RN_RenderGraphUseKind_ColorTarget);
+  rn_render_graph_pass_add(graph, &(RN_RenderGraphPassDesc){
+    .name   = str8("UI"),
+    .kind   = RN_RenderGraphPassKind_Raster,
+    .record = dot_ui_record,
+    .module = module,
+    .uses   = {
+      { blackboard->swapchain, RN_RenderGraphUseKind_ColorTarget },
+    },
+  });
 }
 
 internal void
@@ -467,8 +474,8 @@ dot_ui_record(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_RenderGraphBl
   RB_GpuRange indices  = rn_frame_push_data(record, ctx->index_buf,  cast(i64)ebuf.allocated);
 
   i32x2 extent  = blackboard->extent;
-  u32 ui_width  = cast(u32)DOT_MAX(ctx->window_size.x, 1);
-  u32 ui_height = cast(u32)DOT_MAX(ctx->window_size.y, 1);
+  u32 ui_width  = cast(u32)Max(ctx->window_size.x, 1);
+  u32 ui_height = cast(u32)Max(ctx->window_size.y, 1);
   // Nuklear works in window units; the framebuffer may be larger on scaled outputs.
   f32 fb_scale_x = cast(f32)extent.x / cast(f32)ui_width;
   f32 fb_scale_y = cast(f32)extent.y / cast(f32)ui_height;
@@ -492,10 +499,10 @@ dot_ui_record(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_RenderGraphBl
   nk_draw_foreach(draw_cmd, &ctx->nk, &ctx->cmds){
     if(!draw_cmd->elem_count){ continue; }
 
-    f32 x0 = DOT_CLAMP(draw_cmd->clip_rect.x * fb_scale_x, 0.0f, cast(f32)extent.x);
-    f32 y0 = DOT_CLAMP(draw_cmd->clip_rect.y * fb_scale_y, 0.0f, cast(f32)extent.y);
-    f32 x1 = DOT_CLAMP((draw_cmd->clip_rect.x + draw_cmd->clip_rect.w) * fb_scale_x, 0.0f, cast(f32)extent.x);
-    f32 y1 = DOT_CLAMP((draw_cmd->clip_rect.y + draw_cmd->clip_rect.h) * fb_scale_y, 0.0f, cast(f32)extent.y);
+    f32 x0 = Clamp(draw_cmd->clip_rect.x * fb_scale_x, 0.0f, cast(f32)extent.x);
+    f32 y0 = Clamp(draw_cmd->clip_rect.y * fb_scale_y, 0.0f, cast(f32)extent.y);
+    f32 x1 = Clamp((draw_cmd->clip_rect.x + draw_cmd->clip_rect.w) * fb_scale_x, 0.0f, cast(f32)extent.x);
+    f32 y1 = Clamp((draw_cmd->clip_rect.y + draw_cmd->clip_rect.h) * fb_scale_y, 0.0f, cast(f32)extent.y);
     b32 scissor_has_area = x1 > x0 && y1 > y0;
     if(scissor_has_area){
       rb_cmd_list_set_scissor(cmd, (RB_Extent2D16){ .x = cast(i16)x0, .y = cast(i16)y0, .w = cast(u16)(x1 - x0), .h = cast(u16)(y1 - y0) });
@@ -603,7 +610,7 @@ dot_ui_frame_begin(DOT_UI *ui, DOT_Input *input, i32x2 window_size)
 
   if(input->mouse_pressed[DOT_MouseButtonKind_Left]){
     u64 now_ns          = os_time_ns();
-    f64 now_ms          = cast(f64)now_ns / cast(f64)MS_TO_NS(1);
+    f64 now_ms          = cast(f64)now_ns / cast(f64)MsecToNsec(1);
     f64 since_last_ms   = now_ms - ctx->last_left_click_ms;
     b32 is_double_click = since_last_ms > cast(f64)DOT_UI_DOUBLE_CLICK_MIN_MS && since_last_ms < cast(f64)DOT_UI_DOUBLE_CLICK_MAX_MS;
     if(is_double_click){

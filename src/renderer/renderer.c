@@ -1,16 +1,16 @@
-DOT_BOOT_SETTING(u32,"Render", rn_gtransient_memory_size_b, DOT_MB(80));
-DOT_BOOT_SETTING(u32,"Render", rn_gpermanent_memory_size_b, DOT_MB(80));
-DOT_BOOT_SETTING(u32,"Render", rn_g_frame_arena_size_b, DOT_KB(32));
-DOT_BOOT_SETTING(u32,"Render", rn_g_texture_heap_size_b, DOT_MB(512));
+DOT_BOOT_SETTING(u32,"Render", rn_gtransient_memory_size_b, MiB(80));
+DOT_BOOT_SETTING(u32,"Render", rn_gpermanent_memory_size_b, MiB(80));
+DOT_BOOT_SETTING(u32,"Render", rn_g_frame_arena_size_b, KiB(32));
+DOT_BOOT_SETTING(u32,"Render", rn_g_texture_heap_size_b, MiB(512));
 DOT_BOOT_SETTING(u32,"Render", rn_g_texture_heap_block_max, 16384);
-DOT_BOOT_SETTING(u32,"Render", rn_g_data_heap_size_b, DOT_MB(64));
+DOT_BOOT_SETTING(u32,"Render", rn_g_data_heap_size_b, MiB(64));
 DOT_BOOT_SETTING(u32,"Render", rn_g_data_heap_block_max, 16384);
-DOT_BOOT_SETTING(u32,"Render", rn_g_frame_heap_size_b, DOT_MB(4));   // per frame in flight
-DOT_BOOT_SETTING(u32,"Render", rn_g_upload_batch_staging_size_b, DOT_MB(64));
+DOT_BOOT_SETTING(u32,"Render", rn_g_frame_heap_size_b, MiB(4));   // per frame in flight
+DOT_BOOT_SETTING(u32,"Render", rn_g_upload_batch_staging_size_b, MiB(64));
 DOT_BOOT_SETTING(u32,"Render", rn_g_upload_batch_count, 3);
 DOT_BOOT_SETTING(u32,"Render", rn_g_upload_copy_max, 4096);
 DOT_BOOT_SETTING(u32,"Render", rn_g_upload_init_max, 1024);
-DOT_BOOT_SETTING(u32,"Render", rn_g_delete_queue_reserve_size_b, DOT_MB(64));
+DOT_BOOT_SETTING(u32,"Render", rn_g_delete_queue_reserve_size_b, MiB(64));
 DOT_BOOT_SETTING(u32,"Render", rn_g_texture_descriptor_max, 16384);
 DOT_BOOT_SETTING(u32,"Render", rn_g_sampler_descriptor_max, 32);
 DOT_BOOT_SETTING(u32,"Render", rn_g_live_texture_max, 4096);
@@ -19,7 +19,7 @@ DOT_BOOT_SETTING(f32,"Render", rn_g_max_anisotropy, 16.0f);
 DOT_BOOT_SETTING(f32x4,"Render", rn_g_null_texture_color, {0});
 
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_device_kind, RB_BackendKind_Default);
-DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_device_permanent_memory_size_b, DOT_MB(64));
+DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_device_permanent_memory_size_b, MiB(64));
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_timestamp_query_max, 64); // Per command buffer; 0 disables rb_cmd_list_write_timestamp
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_frame_overlap, 3);
 DOT_BOOT_SETTING(u32,"RenderDevice", rn_g_general_queue_count, 1);
@@ -175,7 +175,7 @@ rn_create(OS_NativeWindow native_window)
   null_texture_desc.debug_name     = str8("Null texture");
   u8 null_texture_data[4];
   for EachIndex(i, CountOfArray(null_texture_data)){
-    f32 channel = DOT_CLAMP01(rn_g_null_texture_color.e[i]);
+    f32 channel = Clamp01(rn_g_null_texture_color.e[i]);
     null_texture_data[i] = cast(u8)(channel * 255.0f + 0.5f);
   }
   RB_TlsfAllocation null_texture_heap_allocation = {0};
@@ -254,7 +254,7 @@ rn_texture_heap_destroy(RN_RenderCtx *renderer, RB_TextureHeap heap)
   }
 }
 
-  void
+void
 rn_pso_destroy(RN_RenderCtx *renderer, RN_PSO handle)
 {
   if(!RB_HANDLE_VALID(handle)){
@@ -272,7 +272,7 @@ rn_pso_destroy(RN_RenderCtx *renderer, RN_PSO handle)
   SLL_STACK_PUSH(renderer->free_pso_slots, slot);
 }
 
-  void
+void
 rn_render_view_destroy(RN_RenderCtx *renderer, RB_RenderView handle)
 {
   MutexScope(renderer->resources.mutex)
@@ -282,7 +282,7 @@ rn_render_view_destroy(RN_RenderCtx *renderer, RB_RenderView handle)
   }
 }
 
-  RB_RenderView
+RB_RenderView
 rn_render_view_create(RN_RenderCtx *renderer, RB_Texture texture, RB_RenderViewDesc desc)
 {
   RB_RenderView view = {0};
@@ -299,7 +299,7 @@ rn_render_view_create(RN_RenderCtx *renderer, RB_Texture texture, RB_RenderViewD
 ////////////////////////////////////////////////////////////////
 /// RN_RECORDING
 
-  RB_GpuRange
+RB_GpuRange
 rn_frame_push_data(RN_FrameRecordCtx *record, void *data, i64 size)
 {
   Assert(record->frame_slot, "rn_frame_push needs the frame's record ctx (renderer->current_record)");
@@ -308,11 +308,22 @@ rn_frame_push_data(RN_FrameRecordCtx *record, void *data, i64 size)
   return(range);
 }
 
-  void
+void
 rn_bind_pso(RB_CommandList cmd, RN_PSO pso)
 {
   RB_PSO rb_pso = rn_pso_resolve(pso);
   rb_cmd_list_pso_bind(cmd, rb_pso);
+}
+
+internal i64
+rn_index_size_from_kind(RB_IndexKind index_kind)
+{
+  i64 index_size = 0;
+  switch(index_kind){
+  case RB_IndexKind_U16: index_size = sizeof(u16); break;
+  case RB_IndexKind_U32: index_size = sizeof(u32); break;
+  }
+  return(index_size);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -328,7 +339,7 @@ rn_gpu_timestamp_write(RN_FrameRecordCtx *record)
   return(cast(u16)(frame_slot->slot_index * rn_g_timestamp_query_max + index));
 }
 
-  void
+void
 rn_gpu_profile_begin(RN_FrameRecordCtx *record, String8 name, SourceLocation location, String8 func)
 {
   DOT_UNUSED(location, func);
@@ -342,7 +353,7 @@ rn_gpu_profile_begin(RN_FrameRecordCtx *record, String8 name, SourceLocation loc
 #endif
 }
 
-  void
+void
 rn_gpu_profile_end(RN_FrameRecordCtx *record)
 {
 #if DOT_ENABLED(TRACY_ENABLE)
@@ -484,7 +495,7 @@ rn_frame_slot_current(RN_RenderCtx *renderer)
   return(&renderer->frame_slots[slot_index]);
 }
 
-  RB_GpuTlsfAllocation
+RB_GpuTlsfAllocation
 rn_data_heap_alloc(RN_RenderCtx *renderer, i64 size)
 {
   RB_GpuTlsfAllocation allocation = {0};
@@ -496,7 +507,7 @@ rn_data_heap_alloc(RN_RenderCtx *renderer, i64 size)
   return(allocation);
 }
 
-  void
+void
 rn_data_heap_free(RN_RenderCtx *renderer, RB_GpuTlsfAllocation allocation)
 {
   MutexScope(renderer->resources.mutex)
@@ -505,7 +516,7 @@ rn_data_heap_free(RN_RenderCtx *renderer, RB_GpuTlsfAllocation allocation)
   }
 }
 
-  RB_FormatKind
+RB_FormatKind
 rn_format_resolve(RN_RenderCtx *renderer, RN_FormatKind format)
 {
   if(format < RB_FormatKind_Count){
@@ -607,7 +618,7 @@ rn_upload_reserve(RN_RenderCtx *renderer, i64 size)
   return(staging);
 }
 
-  void *
+void *
 rn_upload_memory_reserve(RN_RenderCtx *renderer, RB_GpuAddress dst, i64 size)
 {
   void *cpu = NULL;
@@ -625,7 +636,7 @@ rn_upload_memory_reserve(RN_RenderCtx *renderer, RB_GpuAddress dst, i64 size)
   return(cpu);
 }
 
-  void
+void
 rn_upload_texture_reserve(RN_RenderCtx *renderer, RB_Texture texture, RN_UploadTextureRegion *regions, i64 region_count)
 {
   Assert(region_count <= rn_g_upload_copy_max, "Texture upload of {} regions exceeds rn_g_upload_copy_max", fmt_int(region_count));
@@ -655,7 +666,7 @@ rn_upload_texture_reserve(RN_RenderCtx *renderer, RB_Texture texture, RN_UploadT
   }
 }
 
-  void
+void
 rn_upload_commit(RN_RenderCtx *renderer)
 {
   ins_atomic_i64_add_eval(&renderer->uploads.uncommitted_staging_write_count, -1);
@@ -703,16 +714,16 @@ rn_texture_upload(RN_RenderCtx *renderer, RB_Texture texture, RB_TextureDesc *de
   Scratch s = scratch_begin(0, 0);
 
   RB_TextureFormatInfo format_info = rb_texture_format_info_from_format(desc->format_kind);
-  u32 mip_count    = DOT_MAX(desc->mip_levels, 1);
+  u32 mip_count    = Max(desc->mip_levels, 1);
   i64 region_count = cast(i64)desc->array_layers * mip_count;
 
   RN_UploadTextureRegion *regions = push_array(s.arena, RN_UploadTextureRegion, cast(u64)region_count);
   i64 region_index = 0;
   for(u32 slice = 0; slice < desc->array_layers; ++slice){
     for(u32 mip = 0; mip < mip_count; ++mip){
-      i64 mip_w = DOT_MAX(desc->width  >> mip, 1);
-      i64 mip_h = DOT_MAX(desc->height >> mip, 1);
-      i64 mip_d = DOT_MAX(desc->depth  >> mip, 1);
+      i64 mip_w = Max(desc->width  >> mip, 1);
+      i64 mip_h = Max(desc->height >> mip, 1);
+      i64 mip_d = Max(desc->depth  >> mip, 1);
 
       regions[region_index].copy = (RB_TextureCopyDesc){ .slice = slice, .mip_level = mip };
       regions[region_index].size = format_info.block_size * mip_w * mip_h * mip_d;
@@ -1012,7 +1023,7 @@ rn_shader_reload_poll(RN_RenderCtx *renderer)
   if(now_ns < renderer->shader_reload_next_ns){
     return;
   }
-  renderer->shader_reload_next_ns = now_ns + MS_TO_NS(rn_g_shader_reload_poll_ms);
+  renderer->shader_reload_next_ns = now_ns + MsecToNsec(rn_g_shader_reload_poll_ms);
 
   for(RN_PSOSlot *slot = renderer->live_psos_head; slot; slot = slot->next){
     i64 modified_ns[2];
@@ -1189,9 +1200,9 @@ rn_shader_desc_make(RN_RenderCtx *renderer, RB_ShaderStageKind stage_kind, Strin
     resolved_optimization = cast(RN_ShaderOptimizationLevel)rn_g_shader_optimization_level;
   }
   u32x3 resolved_threadgroup_size = {
-    .x = DOT_MAX(threadgroup_size.x, 1),
-    .y = DOT_MAX(threadgroup_size.y, 1),
-    .z = DOT_MAX(threadgroup_size.z, 1),
+    .x = Max(threadgroup_size.x, 1),
+    .y = Max(threadgroup_size.y, 1),
+    .z = Max(threadgroup_size.z, 1),
   };
   RN_ShaderDesc desc = {
     .stage_kind       = stage_kind,

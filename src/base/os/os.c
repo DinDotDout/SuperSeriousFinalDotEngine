@@ -81,7 +81,7 @@ internal String8
 os_stacktrace_frame_push_string8(OS_StacktraceFrame *frame, String8 string)
 {
   i64 backing_text_left = OS_STACKTRACE_FRAME_BACKING_TEXT_SIZE - frame->backing_text_used;
-  i64 size              = DOT_MIN(string.size, backing_text_left);
+  i64 size              = Min(string.size, backing_text_left);
   String8 result = str8_make(frame->backing_text + frame->backing_text_used, cast(u64)size);
   MemoryCopyNoAlias(result.str, string.str, size);
 
@@ -111,7 +111,7 @@ os_stacktrace_walk(u32 skip_frame_count, OS_StacktraceItemFn *item_fn)
 #if DOT_DEBUG
   void *frames[OS_STACKTRACE_MAX_FRAMES];
   u32 frame_count = os_stacktrace_capture(frames, OS_STACKTRACE_MAX_FRAMES);
-  u32 first_frame = DOT_MIN(skip_frame_count, frame_count);
+  u32 first_frame = Min(skip_frame_count, frame_count);
 
   OS_Symbolizer symbolizer = {0};
   os_symbolizer_begin(&symbolizer);
@@ -215,7 +215,7 @@ os_write_entire_file(String8 path, const void *data, u64 size)
 internal b32
 os_file_copy(String8 src, String8 dst)
 {
-  u8      chunk[DOT_KB(64)];
+  u8      chunk[KiB(64)];
   OS_File src_file = os_file_open(src, OS_FileAccessFlag_Read);
   OS_File dst_file = os_file_open(dst, OS_FileAccessFlag_Write | OS_FileAccessFlag_Create | OS_FileAccessFlag_Truncate);
   b32 res = os_file_is_open(src_file) && os_file_is_open(dst_file);
@@ -223,7 +223,7 @@ os_file_copy(String8 src, String8 dst)
   u64 size   = res ? os_file_size(src_file) : 0;
   u64 offset = 0;
   while(res && offset < size){
-    u64     chunk_size = DOT_MIN(size - offset, sizeof(chunk));
+    u64     chunk_size = Min(size - offset, sizeof(chunk));
     String8 read       = os_file_read_at(src_file, offset, chunk, chunk_size);
     i64     written    = os_file_write_at(dst_file, offset, read.str, cast(u64)read.size);
     res     = read.size == cast(i64)chunk_size && written == read.size;
@@ -259,7 +259,7 @@ os_cpu_timer_read(void)
 internal u64
 os_cpu_timer_estimate_freq(void)
 {
-  u64 wait_ns   = SEC_TO_NS(1) / 10;
+  u64 wait_ns   = SecToNsec(1) / 10;
   u64 cpu_start = os_cpu_timer_read();
   u64 os_start  = os_time_ns();
   u64 os_elapsed = 0;
@@ -267,7 +267,7 @@ os_cpu_timer_estimate_freq(void)
     os_elapsed = os_time_ns() - os_start;
   }
   u64 cpu_elapsed = os_cpu_timer_read() - cpu_start;
-  return(cpu_elapsed * SEC_TO_NS(1) / os_elapsed);
+  return(cpu_elapsed * SecToNsec(1) / os_elapsed);
 }
 
 ////////////////////////////////////////////////////////////////

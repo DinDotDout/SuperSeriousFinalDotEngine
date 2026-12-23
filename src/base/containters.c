@@ -10,9 +10,9 @@ array_bounds_check(i64 elem_idx, i64 capacity, SourceLocation location)
 internal RangeI64
 range_bounds_check(RangeI64 range, i64 count, SourceLocation location)
 {
-  b32 is_range_in_bounds = 0 <= range.min && range.min <= range.max && range.max <= count;
+  b32 is_range_in_bounds = 0 <= range.first && range.first <= range.opl && range.opl <= count;
   if(!is_range_in_bounds){
-    FatalErrorAt(location, "Range [{}, {}) out of count {}", fmt_int(range.min), fmt_int(range.max), fmt_int(count));
+    FatalErrorAt(location, "Range [{}, {}) out of count {}", fmt_int(range.first), fmt_int(range.opl), fmt_int(count));
   }
   return range;
 }
@@ -393,9 +393,9 @@ DOT_TEST_SUITE(array_tests)
   Array(int) array = arr_create(s.arena, int, 7);
   DOT_TEST_CHECK(test, "Array starts empty", arr_count(array) == 0 && arr_cap(array) == 7);
 
-  arr_push(array, 3);
-  arr_push(array, 4);
-  arr_push(array, 5);
+  arr_push_copy(array, 3);
+  arr_push_copy(array, 4);
+  arr_push_copy(array, 5);
   DOT_TEST_CHECK(test, "Array push", arr_count(array) == 3 && arr_first(array) == 3 && arr_last(array) == 5);
 
   arr_set(array, 1, 9);

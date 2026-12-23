@@ -32,8 +32,8 @@ app_destroy(void)
   g_engine = NULL;
 }
 
-DOT_BOOT_SETTING(u32,"Core",          g_core_reserve_memory_size_b, DOT_MB(512));
-DOT_BOOT_SETTING(u32,"Engine", g_engine_reserve_memory_size_b, DOT_GB(1));
+DOT_BOOT_SETTING(u32,"Core",   g_core_reserve_memory_size_b, MiB(512));
+DOT_BOOT_SETTING(u32,"Engine", g_engine_reserve_memory_size_b, GiB(1));
 
 enum
 {
@@ -185,7 +185,7 @@ dot_engine_tick(DOT_Engine *engine)
   engine->last_frame_ns = now_ns;
   app->dt = dt;
   u64 fps_elapsed_ns     = now_ns - engine->fps_window_start_ns;
-  b32 fps_window_elapsed = fps_elapsed_ns >= MS_TO_NS(DOT_FPS_WINDOW_MS);
+  b32 fps_window_elapsed = fps_elapsed_ns >= MsecToNsec(DOT_FPS_WINDOW_MS);
   if(fps_window_elapsed){
     app->fps                    = cast(f64)engine->fps_frame_count * 1e9 / cast(f64)fps_elapsed_ns;
     app->frame_ms               = cast(f64)fps_elapsed_ns / 1e6 / cast(f64)engine->fps_frame_count;

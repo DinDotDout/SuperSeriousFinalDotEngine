@@ -4,10 +4,10 @@
 DOT_SETTING(b32,"Bake", dot_g_bake_bc7_three_subsets, false);
 DOT_SETTING(b32,"Bake", dot_g_bake_report_bc5_quality, false);
 DOT_SETTING(u32,"Bake", dot_g_bake_shader_optimization_level, RN_ShaderOptimizationLevel_Maximal); // independent of the build, bakes run at full speed in debug too
-DOT_BOOT_SETTING(u32,"Bake", dot_g_bake_staging_size_b, DOT_MB(64));   // per bake batch
-DOT_BOOT_SETTING(u32,"Bake", dot_g_bake_scratch_size_b, DOT_MB(128));  // per bake batch
-DOT_BOOT_SETTING(u32,"Bake", dot_g_bake_readback_size_b, DOT_MB(64));  // per bake batch
-DOT_BOOT_SETTING(u32,"Bake", dot_g_bake_roots_size_b, DOT_MB(4));      // per bake batch
+DOT_BOOT_SETTING(u32,"Bake", dot_g_bake_staging_size_b, MiB(64));   // per bake batch
+DOT_BOOT_SETTING(u32,"Bake", dot_g_bake_scratch_size_b, MiB(128));  // per bake batch
+DOT_BOOT_SETTING(u32,"Bake", dot_g_bake_readback_size_b, MiB(64));  // per bake batch
+DOT_BOOT_SETTING(u32,"Bake", dot_g_bake_roots_size_b, MiB(4));      // per bake batch
 
 ////////////////////////////////////////////////////////////////
 /// DOT_MODEL_BAKE_CONSTANTS
@@ -48,6 +48,7 @@ typedef enum DOT_ModelFileDataKind
 typedef struct DOT_ModelFileMeshHashSeed
 {
   u32 kind;
+  u32 index_kind;
   u32 index_count;
   u32 vertex_count;
   u32 has_tangents;
@@ -73,6 +74,7 @@ enum
 
 // The mesh and texture data already written to the .dotm being baked: content hash -> file offset.
 // Open addressing with a capacity fixed before baking, so it never allocates inside the bake's temp regions
+// (jd) should we make the open a proper hasmap data structure?
 typedef struct DOT_ModelFileWrittenDataEntry
 {
   Hash128 data_hash;
@@ -228,7 +230,8 @@ internal u64
 dot_model_file_write_or_reuse(DOT_ModelBakeCtx *ctx, Hash128 data_hash, const void *data, u64 size)
 {
   DOT_ModelFileWrittenData *written = &ctx->written_data;
-  u64 slot = data_hash.lo & (written->capacity - 1);
+  u64 slot = data_hash.lo & (written->capacity - 1); // Comme on...
+
   while(written->entries[slot].occupied){
     DOT_ModelFileWrittenDataEntry *entry = &written->entries[slot];
     b32 same_data = entry->data_hash.lo == data_hash.lo && entry->data_hash.hi == data_hash.hi;
@@ -240,6 +243,7 @@ dot_model_file_write_or_reuse(DOT_ModelBakeCtx *ctx, Hash128 data_hash, const vo
   }
   u64 data_offset = dot_model_file_offset_push(&ctx->file_cursor, size, DOT_MODEL_FILE_ALIGN);
   ctx->file_ok = ctx->file_ok && os_file_write_at(ctx->file, data_offset, data, size) == cast(i64)size;
+
   written->entries[slot] = (DOT_ModelFileWrittenDataEntry){ .data_hash = data_hash, .data_offset = data_offset, .occupied = true };
   return(data_offset);
 }
@@ -256,6 +260,7 @@ dot_mesh_bake(DOT_ModelBakeCtx *ctx, cgltf_primitive *primitive)
   const cgltf_accessor *normal_accessor   = cgltf_find_accessor(primitive, cgltf_attribute_type_normal, 0);
   const cgltf_accessor *texcoord_accessor = cgltf_find_accessor(primitive, cgltf_attribute_type_texcoord, 0);
   const cgltf_accessor *tangent_accessor  = cgltf_find_accessor(primitive, cgltf_attribute_type_tangent, 0);
+
   if(!index_accessor || !position_accessor || !normal_accessor || !texcoord_accessor){
     log_warning("Skipping primitive without indices, positions, normals or texcoords");
     return(mesh);
@@ -267,8 +272,13 @@ dot_mesh_bake(DOT_ModelBakeCtx *ctx, cgltf_primitive *primitive)
   mesh.index_count  = cast(u32)index_accessor->count;
   mesh.vertex_count = cast(u32)position_accessor->count;
 
+  b32 indices_fit_u16     = mesh.vertex_count <= U16_MAX;
+  RB_IndexKind index_kind = indices_fit_u16 ? RB_IndexKind_U16 : RB_IndexKind_U32;
+  u64 index_size          = cast(u64)rn_index_size_from_kind(index_kind);
+  mesh.index_kind = cast(u32)index_kind;
+
   u64 cursor = 0;
-  mesh.index_offset    = dot_model_file_offset_push(&cursor, mesh.index_count  * sizeof(u32),   DOT_MODEL_FILE_ALIGN);
+  mesh.index_offset    = dot_model_file_offset_push(&cursor, mesh.index_count  * index_size,    DOT_MODEL_FILE_ALIGN);
   mesh.position_offset = dot_model_file_offset_push(&cursor, mesh.vertex_count * sizeof(f32x3), DOT_MODEL_FILE_ALIGN);
   mesh.normal_offset   = dot_model_file_offset_push(&cursor, mesh.vertex_count * sizeof(f32x3), DOT_MODEL_FILE_ALIGN);
   mesh.texcoord_offset = dot_model_file_offset_push(&cursor, mesh.vertex_count * sizeof(f32x2), DOT_MODEL_FILE_ALIGN);
@@ -278,7 +288,15 @@ dot_mesh_bake(DOT_ModelBakeCtx *ctx, cgltf_primitive *primitive)
   mesh.data_size = cursor;
 
   u8 *data = push_array(temp.arena, u8, mesh.data_size);
-  cgltf_accessor_unpack_indices(index_accessor, data + mesh.index_offset, sizeof(u32), mesh.index_count);
+  if(indices_fit_u16){
+    // The file may store these as u32, and cgltf_accessor_unpack_indices fails instead of converting to a smaller type
+    u16 *indices = cast(u16*)(data + mesh.index_offset);
+    for(u32 i = 0; i < mesh.index_count; ++i){
+      indices[i] = cast(u16)cgltf_accessor_read_index(index_accessor, i);
+    }
+  }else{
+    cgltf_accessor_unpack_indices(index_accessor, data + mesh.index_offset, sizeof(u32), mesh.index_count);
+  }
   cgltf_accessor_unpack_floats(position_accessor, cast(f32*)(data + mesh.position_offset), mesh.vertex_count * 3);
   cgltf_accessor_unpack_floats(normal_accessor,   cast(f32*)(data + mesh.normal_offset),   mesh.vertex_count * 3);
   cgltf_accessor_unpack_floats(texcoord_accessor, cast(f32*)(data + mesh.texcoord_offset), mesh.vertex_count * 2);
@@ -286,10 +304,11 @@ dot_mesh_bake(DOT_ModelBakeCtx *ctx, cgltf_primitive *primitive)
     cgltf_accessor_unpack_floats(tangent_accessor, cast(f32*)(data + mesh.tangent_offset), mesh.vertex_count * 4);
   }
 
-  DOT_ModelFileMeshHashSeed seed = { .kind = DOT_ModelFileDataKind_Mesh, .index_count = mesh.index_count, .vertex_count = mesh.vertex_count, .has_tangents = has_tangents };
+  DOT_ModelFileMeshHashSeed seed = { .kind = DOT_ModelFileDataKind_Mesh, .index_kind = mesh.index_kind, .index_count = mesh.index_count, .vertex_count = mesh.vertex_count, .has_tangents = has_tangents };
   u64 seed_hash    = hash_xxh3_u64(&seed, sizeof(seed));
   mesh.data_hash   = hash_xxh3_128(data, mesh.data_size, seed_hash);
   mesh.data_offset = dot_model_file_write_or_reuse(ctx, mesh.data_hash, data, mesh.data_size);
+
   if(!hm_get(&ctx->store->meshes, mesh.data_hash)){
     RB_GpuAddress address = dot_model_store_add_mesh(ctx->store, &mesh);
     b32 has_mesh_memory = address != 0;
@@ -357,8 +376,8 @@ dot_texture_encode_layout_compute(DOT_TextureEncodeLayout *layout, int width, in
   out->mip_count = mip_count;
   u64 cursor = 0;
   for(u32 mip = 0; mip < mip_count; ++mip){
-    layout->mip_width[mip]       = cast(u32)DOT_MAX(width  >> mip, 1);
-    layout->mip_height[mip]      = cast(u32)DOT_MAX(height >> mip, 1);
+    layout->mip_width[mip]       = cast(u32)Max(width  >> mip, 1);
+    layout->mip_height[mip]      = cast(u32)Max(height >> mip, 1);
     layout->mip_blocks_x[mip]    = (layout->mip_width[mip] + 3) / 4;
     layout->mip_blocks[mip]      = layout->mip_blocks_x[mip] * ((layout->mip_height[mip] + 3) / 4);
     layout->mip_first_block[mip] = layout->total_blocks;
@@ -475,7 +494,7 @@ dot_texture_encode_bc7(DOT_BakeBatch *batch, DOT_TextureEncodePSOs *psos, DOT_Te
     for(u32 mip = 0; mip < mip_count; ++mip){
       RB_GpuAddress mip_candidates = candidates + layout->mip_first_block[mip] * DOT_BC_BLOCK_BYTES;
       for(u32 start = 0; start < layout->mip_blocks[mip]; start += DOT_TEXTURE_ENCODE_BC7_DISPATCH_BLOCKS){
-        u32 dispatch_blocks = DOT_MIN(layout->mip_blocks[mip] - start, DOT_TEXTURE_ENCODE_BC7_DISPATCH_BLOCKS);
+        u32 dispatch_blocks = Min(layout->mip_blocks[mip] - start, DOT_TEXTURE_ENCODE_BC7_DISPATCH_BLOCKS);
         RN_BC7EncodeRoot root = {0};
         root.pixels           = layout->mip_pixels[mip];
         root.in_buffer        = mip_candidates;
@@ -531,7 +550,7 @@ dot_texture_encode_bc5(DOT_BakeBatch *batch, DOT_TextureEncodePSOs *psos, DOT_Te
   rn_bind_pso(cmd, psos->bc5_encode);
   for(u32 mip = 0; mip < mip_count; ++mip){
     for(u32 start = 0; start < layout->mip_blocks[mip]; start += DOT_TEXTURE_ENCODE_BC5_DISPATCH_BLOCKS){
-      u32 dispatch_blocks = DOT_MIN(layout->mip_blocks[mip] - start, DOT_TEXTURE_ENCODE_BC5_DISPATCH_BLOCKS);
+      u32 dispatch_blocks = Min(layout->mip_blocks[mip] - start, DOT_TEXTURE_ENCODE_BC5_DISPATCH_BLOCKS);
       RN_BC5EncodeRoot root = {0};
       root.pixels           = layout->mip_pixels[mip];
       root.out_buffer       = layout->readback.gpu.gpu + out->mip_offsets[mip];
@@ -600,8 +619,8 @@ dot_bc5_psnr(const u8 *bc5_blocks, const u8 *rgba, u32 width, u32 height)
         u8 decoded[DOT_BC_BLOCK_PIXELS];
         dot_bc4_decode_block(bc5_block + channel * DOT_BC4_BLOCK_BYTES, decoded);
         for(u32 pixel = 0; pixel < DOT_BC_BLOCK_PIXELS; ++pixel){
-          u32 x = DOT_MIN(block_x * DOT_BC_BLOCK_DIM + pixel % DOT_BC_BLOCK_DIM, width  - 1);
-          u32 y = DOT_MIN(block_y * DOT_BC_BLOCK_DIM + pixel / DOT_BC_BLOCK_DIM, height - 1);
+          u32 x = Min(block_x * DOT_BC_BLOCK_DIM + pixel % DOT_BC_BLOCK_DIM, width  - 1);
+          u32 y = Min(block_y * DOT_BC_BLOCK_DIM + pixel / DOT_BC_BLOCK_DIM, height - 1);
           i32 source = rgba[(cast(u64)y * width + x) * DOT_RGBA8_CHANNELS + channel];
           i32 diff   = cast(i32)decoded[pixel] - source;
           squared_error_sum += cast(f64)(diff * diff);
@@ -665,10 +684,12 @@ dot_bake_batch_readback_to_file_and_store(DOT_ModelBakeCtx *ctx, DOT_BakeBatch *
   for(u32 i = 0; i < batch->texture_count; ++i){
     DOT_BakeBatchTexture *recorded = &batch->textures[i];
     DOT_ModelFileTexture *texture  = &ctx->textures[recorded->texture_index];
+
     DOT_ModelFileTextureHashSeed seed = { .kind = DOT_ModelFileDataKind_Texture, .width = texture->width, .height = texture->height, .format_kind = texture->format_kind, .mip_count = texture->mip_count };
     u64 seed_hash        = hash_xxh3_u64(&seed, sizeof(seed));
     texture->data_hash   = hash_xxh3_128(recorded->readback_data, texture->data_size, seed_hash);
     texture->data_offset = dot_model_file_write_or_reuse(ctx, texture->data_hash, recorded->readback_data, texture->data_size);
+
     if(!hm_get(&ctx->store->textures, texture->data_hash)){
       RN_RenderCtx *renderer = ctx->renderer;
       RB_Texture handle = dot_model_store_add_texture(ctx->store, texture);
@@ -767,7 +788,7 @@ dot_texture_encode_record(DOT_ModelBakeCtx *ctx, u32 texture_index, String8 path
   }
 
   u8 mip_count = 1;
-  for(int w = width, h = height; w > 1 || h > 1; w = DOT_MAX(w / 2, 1), h = DOT_MAX(h / 2, 1)){
+  for(int w = width, h = height; w > 1 || h > 1; w = Max(w / 2, 1), h = Max(h / 2, 1)){
     mip_count++;
   }
   Assert(mip_count <= DOT_MODEL_FILE_MAX_MIPS, "Texture {} has too many mips ({})", fmt_str8(path), fmt_uint(mip_count));

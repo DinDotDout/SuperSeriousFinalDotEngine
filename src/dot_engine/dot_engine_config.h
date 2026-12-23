@@ -8,7 +8,7 @@
 #define DOT_WORKING_DIRECTORY_PROJECT_ROOT  1
 #define DOT_CRASH_HANDLERS                  1
 #define DOT_HOT_RELOAD_MODULE_NAME          "dot_engine"
-#define THREAD_CTX_TEMP_ARENA_SIZE          DOT_MB(128)
+#define THREAD_CTX_TEMP_ARENA_SIZE          MiB(128)
 
 /// Engine
 #define DOT_ENGINE_ASSET_PATH  "assets/"

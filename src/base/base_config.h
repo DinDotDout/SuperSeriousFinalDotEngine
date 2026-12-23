@@ -32,7 +32,7 @@
 #endif
 
 #ifndef THREAD_CTX_TEMP_ARENA_SIZE
-# define THREAD_CTX_TEMP_ARENA_SIZE DOT_MB(64)
+# define THREAD_CTX_TEMP_ARENA_SIZE MiB(64)
 #endif
 
 ////////////////////////////////////////////////////////////////

@@ -328,7 +328,7 @@ os_file_read_at(OS_File file, u64 offset, void *dst, u64 size)
   u8 *cursor = dst;
   u64 remaining = size;
   while(remaining > 0){
-    u32 chunk = cast(u32)DOT_MIN(remaining, cast(u64)UINT32_MAX);
+    u32 chunk = cast(u32)Min(remaining, cast(u64)UINT32_MAX);
     OVERLAPPED overlapped = {0};
     overlapped.Offset     = cast(u32)offset;
     overlapped.OffsetHigh = cast(u32)(offset >> 32);
@@ -352,7 +352,7 @@ os_file_write_at(OS_File file, u64 offset, const void *src, u64 size)
   const u8 *cursor = src;
   u64 remaining = size;
   while(remaining > 0){
-    u32 chunk = cast(u32)DOT_MIN(remaining, cast(u64)UINT32_MAX);
+    u32 chunk = cast(u32)Min(remaining, cast(u64)UINT32_MAX);
     OVERLAPPED overlapped = {0};
     overlapped.Offset     = cast(u32)offset;
     overlapped.OffsetHigh = cast(u32)(offset >> 32);
@@ -438,7 +438,7 @@ os_time_ns_from_counter(u64 counter)
     QueryPerformanceFrequency(&value);
     freq = cast(u64)value.QuadPart;
   }
-  return((counter / freq) * SEC_TO_NS(1) + (counter % freq) * SEC_TO_NS(1) / freq);
+  return((counter / freq) * SecToNsec(1) + (counter % freq) * SecToNsec(1) / freq);
 }
 
 internal u64

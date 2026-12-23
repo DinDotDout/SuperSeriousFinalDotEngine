@@ -119,7 +119,7 @@ os_stdout_color_enable(void)
 os_stacktrace_capture(void **frames, u32 capacity)
 {
   void *all[OS_STACKTRACE_MAX_FRAMES + 2];
-  u32 max_count = DOT_MIN(capacity, cast(u32)OS_STACKTRACE_MAX_FRAMES) + 2;
+  u32 max_count = Min(capacity, cast(u32)OS_STACKTRACE_MAX_FRAMES) + 2;
   int count = backtrace(all, cast(int)max_count);
   u32 result = 0;
   for(int i = 2; i < count; i += 1){
@@ -289,7 +289,7 @@ os_file_properties(String8 path)
 #endif
     result.exists      = true;
     result.size        = cast(u64)st.st_size;
-    result.modified_ns = SEC_TO_NS(cast(u64)modified.tv_sec) + cast(u64)modified.tv_nsec;
+    result.modified_ns = SecToNsec(cast(u64)modified.tv_sec) + cast(u64)modified.tv_nsec;
   }
   scratch_end(scratch);
   return(result);
@@ -344,7 +344,7 @@ os_time_ns(void)
 {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
-  return(cast(u64)ts.tv_sec * SEC_TO_NS(1) + cast(u64)ts.tv_nsec);
+  return(cast(u64)ts.tv_sec * SecToNsec(1) + cast(u64)ts.tv_nsec);
 }
 
 internal u64

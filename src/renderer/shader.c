@@ -65,7 +65,7 @@ rn_shader_cache_sources_modified_ns(const RN_ShaderDesc *desc, const RN_ShaderCa
   for EachNode(String8Node, node, dep_paths.first){
     String8 dep_path = str8_copy(s.arena, node->str);
     OS_FileProperties dep = os_file_properties(dep_path);
-    modified_ns = DOT_MAX(modified_ns, dep.modified_ns);
+    modified_ns = Max(modified_ns, dep.modified_ns);
   }
 
   scratch_end(s);

@@ -37,14 +37,14 @@ typedef struct FMT_Args FMT_Args;
 
 typedef struct RangeU64
 {
-  u64 min;
-  u64 max;
+  u64 first;
+  u64 opt;
 }RangeU64;
 
 typedef struct RangeI64
 {
-  i64 min;
-  i64 max;
+  i64 first;
+  i64 opl;
 }RangeI64;
 
 typedef struct SizeAlign

@@ -61,8 +61,15 @@ rn_shadow_setup(RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, voi
   desc.debug_name     = str8("Sun shadow map");
   blackboard->shadow_map = rn_render_graph_texture_add(graph, &desc);
 
-  RN_RenderGraphPass *pass = rn_render_graph_pass_add(graph, str8("Shadow"), RN_RenderGraphPassKind_Raster, rn_shadow_record, module);
-  rn_render_graph_pass_use(pass, blackboard->shadow_map, RN_RenderGraphUseKind_DepthTarget);
+  rn_render_graph_pass_add(graph, &(RN_RenderGraphPassDesc){
+    .name   = str8("Shadow"),
+    .kind   = RN_RenderGraphPassKind_Raster,
+    .record = rn_shadow_record,
+    .module = module,
+    .uses   = {
+      { blackboard->shadow_map, RN_RenderGraphUseKind_DepthTarget },
+    },
+  });
 }
 
 internal void
@@ -93,40 +100,35 @@ rn_shadow_record(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_RenderGrap
   RN_ShadowModule *shadow = module;
 
   f32x4x4 light_clip_from_world = rn_shadow_light_clip_from_world(rn_g_shadow_data, &blackboard->sun);
-  RB_RenderingDesc desc = {
-    .extent           = (i32x2){ .x = RN_SHADOW_MAP_SIZE, .y = RN_SHADOW_MAP_SIZE },
+
+  rb_cmd_list_render_pass_begin(cmd, &(RB_RenderingDesc){
+    .extent           = { .x = RN_SHADOW_MAP_SIZE, .y = RN_SHADOW_MAP_SIZE },
     .depth_attachment = {
       .view        = rn_render_graph_render_view(graph, blackboard->shadow_map),
       .load_op     = RB_LoadOpKind_Clear,
       .store_op    = RB_StoreOpKind_Store,
       .clear_value = 1.0f,
     },
-  };
-  rb_cmd_list_render_pass_begin(cmd, &desc, RB_RenderingBit_None);
+  }, RB_RenderingBit_None);
 
-  RB_Extent2D16 rect = { .x = 0, .y = 0, .w = RN_SHADOW_MAP_SIZE, .h = RN_SHADOW_MAP_SIZE };
-  rb_cmd_list_set_viewport(cmd, (RB_Viewport){ .viewport_rect = rect, .max_depth = 1.0f });
-  rb_cmd_list_set_scissor(cmd, rect);
-  rb_cmd_list_set_depth_stencil_state(cmd,
-    &(RB_DepthStencilState){
+  rb_cmd_list_set_depth_stencil_state(cmd, &(RB_DepthStencilState){
     .depth_enable       = true,
     .depth_write_enable = true,
     .depth_comparison   = RB_CompareOpKind_Less,
-    }
-    );
+  });
+
   rn_bind_pso(cmd, shadow->pso);
   for(i64 i = 0; i < blackboard->mesh_draw_count; ++i){
-    RN_MeshDraw *draw = &blackboard->mesh_draws[i];
+    const RN_MeshDraw *draw = &blackboard->mesh_draws[i];
 
-    RN_ModelRoot root = {0};
-    root.world_from_model = draw->world_from_model;
-    root.clip_from_model  = f32x4x4_mul(light_clip_from_world, draw->world_from_model);
-    root.positions        = draw->positions;
-    root.normals          = draw->normals;
-    root.texcoords        = draw->texcoords;
-    RB_GpuRange root_range = rn_frame_push(record, root);
-    RB_GpuRange indices    = { .gpu = draw->indices, .size = cast(i64)(draw->index_count * sizeof(u32)) };
-    rb_cmd_list_draw_indexed(cmd, root_range.gpu, indices, RB_IndexKind_U32, draw->index_count, 1, 0, 0, 0);
+    RB_GpuRange root_range = rn_frame_push(record, (RN_ModelRoot){
+      .world_from_model = draw->world_from_model,
+      .clip_from_model  = f32x4x4_mul(light_clip_from_world, draw->world_from_model),
+      .positions        = draw->positions,
+      .normals          = draw->normals,
+      .texcoords        = draw->texcoords,
+    });
+    rn_draw_mesh(cmd, root_range.gpu, draw);
   }
   rb_cmd_list_render_pass_end(cmd);
 }

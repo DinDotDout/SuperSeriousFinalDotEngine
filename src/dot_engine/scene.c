@@ -79,6 +79,7 @@ dot_scene_mesh_draws(Arena *arena, DOT_Scene *scene, i64 *out_count)
       draws[draw_index++] = (RN_MeshDraw){
         .world_from_model = f32x4x4_mul(entity->world_from_model, submesh->transform),
         .indices          = submesh->indices,
+        .index_kind       = submesh->index_kind,
         .index_count      = submesh->index_count,
         .positions        = submesh->positions,
         .normals          = submesh->normals,

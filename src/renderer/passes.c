@@ -3,7 +3,7 @@
 
 // Kept sorted, a pass goes after the ones already registered with the same stage and priority
 internal void
-rn_pass_register(RN_PassList *list, RN_Pass *pass)
+rn_pass_register(RN_PassList *list, const RN_Pass *pass)
 {
   Assert(list->pass_count < RN_PASSES_MAX, "Too many passes ({})", fmt_int(RN_PASSES_MAX));
   i64 index = list->pass_count;
@@ -64,4 +64,15 @@ rn_passes_prepare(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_PassList 
       pass->prepare(record, graph, blackboard, pass->module);
     }
   }
+}
+
+internal void
+rn_draw_mesh(RB_CommandList cmd, RB_GpuAddress root, const RN_MeshDraw *draw)
+{
+  i64 index_size = rn_index_size_from_kind(draw->index_kind);
+  RB_GpuRange indices = {
+    .gpu  = draw->indices,
+    .size = cast(i64)draw->index_count * index_size,
+  };
+  rb_cmd_list_draw_indexed(cmd, root, indices, draw->index_kind, draw->index_count, 1, 0, 0, 0);
 }

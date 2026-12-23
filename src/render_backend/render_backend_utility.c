@@ -271,7 +271,7 @@ rb_tlsf_alloc(RB_Tlsf *tlsf, SizeAlign size_align)
   RB_TlsfAllocation allocation = {0};
 
   i64 size        = AlignPow2(size_align.size, cast(i64)RB_TLSF_MIN_BLOCK_SIZE);
-  i64 align       = DOT_MAX(size_align.align, cast(i64)RB_TLSF_MIN_BLOCK_SIZE);
+  i64 align       = Max(size_align.align, cast(i64)RB_TLSF_MIN_BLOCK_SIZE);
   i64 search_size = size + align - RB_TLSF_MIN_BLOCK_SIZE;
   i64 index       = rb_tlsf_free_block_find(tlsf, search_size);
   if(!index){

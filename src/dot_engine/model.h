@@ -8,7 +8,7 @@
 
 enum
 {
-  DOT_MODEL_FILE_VERSION     = 5,
+  DOT_MODEL_FILE_VERSION     = 6,
   DOT_MODEL_FILE_NONE        = 0,
 
   DOT_MODEL_FILE_ALIGN       = 256,
@@ -23,14 +23,15 @@ typedef struct DOT_Submesh
 {
   f32x4x4 transform;
 
-  RB_GpuPtr(u32)             indices;
+  RB_GpuAddress              indices;
   RB_GpuPtr(f32x3)           positions;
   RB_GpuPtr(f32x3)           normals;
   RB_GpuPtr(f32x4)           tangents;    // 0 if the source mesh had no tangents
   RB_GpuPtr(f32x2)           texcoords;
   RB_GpuPtr(RN_MaterialData) material;
 
-  u32 index_count;
+  RB_IndexKind index_kind;
+  u32          index_count;
 }DOT_Submesh;
 
 typedef struct DOT_Model
@@ -86,6 +87,7 @@ typedef struct DOT_ModelFileMesh
   u64 texcoord_offset;
   u64 tangent_offset;
 
+  u32 index_kind; // RB_IndexKind
   u32 index_count;
   u32 vertex_count;
 }DOT_ModelFileMesh;

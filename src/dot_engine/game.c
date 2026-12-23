@@ -1,5 +1,5 @@
-DOT_BOOT_SETTING(u32, "Game", g_game_permanent_memory_size_b, DOT_MB(20));
-DOT_BOOT_SETTING(u32, "Game", g_game_transient_memory_size_b, DOT_KB(32));
+DOT_BOOT_SETTING(u32, "Game", g_game_permanent_memory_size_b, MiB(20));
+DOT_BOOT_SETTING(u32, "Game", g_game_transient_memory_size_b, KiB(32));
 
 ////////////////////////////////////////////////////////////////
 /// DOT_GAME_GLOBALS

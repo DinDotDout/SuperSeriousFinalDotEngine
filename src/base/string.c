@@ -120,14 +120,14 @@ str8_trim_whitespace(String8 string)
 internal String8
 str8_prefix(String8 string, i64 size)
 {
-  string.size = DOT_CLAMP(size, 0, string.size);
+  string.size = Clamp(size, 0, string.size);
   return(string);
 }
 
 internal String8
 str8_skip(String8 string, i64 size)
 {
-  i64 skip_size = DOT_CLAMP(size, 0, string.size);
+  i64 skip_size = Clamp(size, 0, string.size);
   string.str  += skip_size;
   string.size -= skip_size;
   return(string);
@@ -355,7 +355,7 @@ cstr_array_from_string8_array(Arena *arena, u64 size, const String8 src[])
 internal i64
 str8_compare(String8 a, String8 b)
 {
-  for(u32 i = 0; i < DOT_MIN(a.size, b.size); ++i){
+  for(u32 i = 0; i < Min(a.size, b.size); ++i){
     u8 char_a = a.str[i];
     u8 char_b = b.str[i];
     if(char_a < char_b){

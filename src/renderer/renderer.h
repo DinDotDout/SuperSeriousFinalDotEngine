@@ -338,6 +338,11 @@ internal RB_TextureHeap rn_texture_heap_create(RN_RenderCtx *renderer, i64 size)
 internal void           rn_texture_heap_destroy(RN_RenderCtx *renderer, RB_TextureHeap heap);
 
 ////////////////////////////////////////////////////////////////
+/// Utils
+
+internal i64 rn_index_size_from_kind(RB_IndexKind index_kind);
+
+////////////////////////////////////////////////////////////////
 /// RN_PSO
 
 DOT_ENGINE_API RN_PSO rn_pso_graphics_create(RN_RenderCtx *renderer, RN_PSOGraphicsDesc *pso);
@@ -355,7 +360,7 @@ DOT_ENGINE_API void        rn_bind_pso(RB_CommandList cmd, RN_PSO pso);
 DOT_ENGINE_API void        rn_gpu_profile_begin(RN_FrameRecordCtx *record, String8 name, SourceLocation location, String8 func);
 DOT_ENGINE_API void        rn_gpu_profile_end(RN_FrameRecordCtx *record);
 
-#define rn_frame_push(record, value) rn_frame_push_data((record), &(value), sizeof(value))
+#define rn_frame_push(record, ...) rn_frame_push_data((record), &(__VA_ARGS__), sizeof(__VA_ARGS__))
 
 // Debug label around the commands recorded inside, plus a Tracy GPU zone when TRACY_ENABLE is on
 #define RN_GPU_PROFILE_BLOCK(record, name) \

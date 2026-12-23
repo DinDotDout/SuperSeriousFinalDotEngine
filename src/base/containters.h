@@ -1,7 +1,7 @@
 #ifndef CONTAINERS_H
 #define CONTAINERS_H
 
-internal u8*   raw_buffer_get(u8 raw_buffer[], u32 elem_idx, u32 elem_size);
+internal u8   *raw_buffer_get(u8 raw_buffer[], u32 elem_idx, u32 elem_size);
 internal i64   array_bounds_check(i64 elem_idx, i64 capacity, SourceLocation location);
 internal RangeI64 range_bounds_check(RangeI64 range, i64 count, SourceLocation location);
 internal void *ptr_replace(void *dst, void *src); // Returns old value in dst
@@ -69,7 +69,7 @@ internal void *ptr_replace(void *dst, void *src); // Returns old value in dst
 #define slc_init(arena, slc, c)\
   do{ \
     (slc)->count = c; \
-    (slc)->data = arena_push((arena), sizeof(*(slc)->data) * (c), DOT_MAX(ARENA_DEFAULT_ALIGNMENT, DOT_ALIGNOF_EXPR(*(slc)->data)), true); \
+    (slc)->data = arena_push((arena), sizeof(*(slc)->data) * cast(u64)(c), Max(ARENA_DEFAULT_ALIGNMENT, ExprAlignOf(*(slc)->data)), true); \
   }while(0)
 
 #define slc_create(arena, T, c) \
@@ -90,11 +90,11 @@ struct{ \
 }
 
 #define arr_init(arena, arr, cap) \
-  do{ \
-    (arr)->count    = 0; \
-    (arr)->capacity = (cap); \
-    (arr)->data     = arena_push((arena), sizeof(*(arr)->data) * cast(u64)(cap), DOT_MAX(ARENA_DEFAULT_ALIGNMENT, ExprAlignOf(*(arr)->data)), true); \
-  }while(0)
+do{ \
+  (arr)->count    = 0; \
+  (arr)->capacity = (cap); \
+  (arr)->data     = arena_push((arena), sizeof(*(arr)->data) * cast(u64)(cap), Max(ARENA_DEFAULT_ALIGNMENT, ExprAlignOf(*(arr)->data)), true); \
+}while(0)
 
 #define arr_create(arena, T, cap) \
 { \
@@ -107,11 +107,14 @@ struct{ \
 
 #define arr_get(arr, idx)       arr_get_checked((arr), (arr).count, (idx))
 #define arr_set(arr, idx, elem) (arr_get(arr, idx) = (elem))
-#define arr_push(arr, elem)     (arr_get_checked((arr), (arr).capacity, (arr).count++) = (elem))
+#define arr_push(arr)           (arr_get_checked((arr), (arr).capacity, (arr).count++))
+#define arr_push_copy(arr, ...) (arr_push((arr)) = (__VA_ARGS__), &arr_last(arr))
 #define arr_last(arr)           arr_get_checked((arr), (arr).count, (arr).count - 1)
 #define arr_first(arr)          arr_get_checked((arr), (arr).count, 0)
 #define arr_count(arr)          ((arr).count)
 #define arr_cap(arr)            ((arr).capacity)
+
+#define EachIn(it, container)       (i64 it = 0; it < container.count; ++it)
 
 #define slc_get(slc, idx)       arr_get_checked((slc), (slc).count, (idx))
 #define slc_set(slc, idx, elem) (slc_get(slc, idx) = (elem))

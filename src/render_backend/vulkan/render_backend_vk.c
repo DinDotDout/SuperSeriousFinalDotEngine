@@ -515,8 +515,8 @@ rb_vk_physical_device_swapchain_support(
     VkSurfaceCapabilitiesKHR surface_capabilities = swapchain_support_details.surface_capabilities.surfaceCapabilities;
     VkExtent2D surface_extent = surface_capabilities.currentExtent;
     if(surface_extent.width == U32_MAX){ // Should we just do this outside this func?
-      surface_extent.width = DOT_CLAMP(cast(u32)details->requested_extent.x, surface_capabilities.minImageExtent.width, surface_capabilities.maxImageExtent.width);
-      surface_extent.height = DOT_CLAMP(cast(u32)details->requested_extent.y, surface_capabilities.minImageExtent.height, surface_capabilities.maxImageExtent.height);
+      surface_extent.width = Clamp(cast(u32)details->requested_extent.x, surface_capabilities.minImageExtent.width, surface_capabilities.maxImageExtent.width);
+      surface_extent.height = Clamp(cast(u32)details->requested_extent.y, surface_capabilities.minImageExtent.height, surface_capabilities.maxImageExtent.height);
     }
 
     VkSurfaceFormat2KHR desired_format      = swapchain_support_details.surface_formats[0]; // Keep this one if none found
@@ -1294,7 +1294,7 @@ rb_vk_descriptor_heap_layout(RB_VK_BackendCtx *backend, RB_MemoryKind kind)
   RB_VK_DescriptorHeapLayout layout = {0};
   if(kind == RB_MemoryKind_TextureDescriptorHeap){
     layout.descriptor_size    = p->imageDescriptorSize;
-    layout.reserved_alignment = DOT_MAX(p->imageDescriptorAlignment, p->bufferDescriptorAlignment);
+    layout.reserved_alignment = Max(p->imageDescriptorAlignment, p->bufferDescriptorAlignment);
     layout.reserved_size      = p->minResourceHeapReservedRange;
     layout.heap_alignment     = p->resourceHeapAlignment;
   }else{
@@ -1380,18 +1380,18 @@ rb_vk_descriptor_buffer_layout_create(RB_VK_BackendCtx *backend)
   properties2.pNext = properties;
   vk->vkGetPhysicalDeviceProperties2(backend->device.vk_gpu, &properties2);
 
-  u64 texture_descriptor_size = DOT_MAX(properties->sampledImageDescriptorSize, properties->storageImageDescriptorSize);
+  u64 texture_descriptor_size = Max(properties->sampledImageDescriptorSize, properties->storageImageDescriptorSize);
   layout->texture_descriptor_size = cast(i64)texture_descriptor_size;
 
   VkPhysicalDeviceLimits *limits = &backend->device.device_properties->limits;
   u64 sampler_range_limit = properties->maxSamplerDescriptorBufferRange / properties->samplerDescriptorSize;
   u64 texture_range_limit = properties->maxResourceDescriptorBufferRange / texture_descriptor_size;
-  u64 sampler_limit = DOT_MIN(limits->maxPerStageDescriptorSamplers, limits->maxDescriptorSetSamplers);
-  u64 sampled_limit = DOT_MIN(limits->maxPerStageDescriptorSampledImages, limits->maxDescriptorSetSampledImages);
-  u64 storage_limit = DOT_MIN(limits->maxPerStageDescriptorStorageImages, limits->maxDescriptorSetStorageImages);
-  u64 texture_limit = DOT_MIN(sampled_limit, storage_limit);
-  layout->sampler_max = cast(u32)DOT_MIN(cast(u64)RB_VK_SAMPLER_DESCRIPTOR_MAX, DOT_MIN(sampler_limit, sampler_range_limit));
-  layout->texture_max = cast(u32)DOT_MIN(cast(u64)RB_VK_TEXTURE_DESCRIPTOR_MAX, DOT_MIN(texture_limit, texture_range_limit));
+  u64 sampler_limit = Min(limits->maxPerStageDescriptorSamplers, limits->maxDescriptorSetSamplers);
+  u64 sampled_limit = Min(limits->maxPerStageDescriptorSampledImages, limits->maxDescriptorSetSampledImages);
+  u64 storage_limit = Min(limits->maxPerStageDescriptorStorageImages, limits->maxDescriptorSetStorageImages);
+  u64 texture_limit = Min(sampled_limit, storage_limit);
+  layout->sampler_max = cast(u32)Min(cast(u64)RB_VK_SAMPLER_DESCRIPTOR_MAX, Min(sampler_limit, sampler_range_limit));
+  layout->texture_max = cast(u32)Min(cast(u64)RB_VK_TEXTURE_DESCRIPTOR_MAX, Min(texture_limit, texture_range_limit));
 
   VkMutableDescriptorTypeCreateInfoEXT mutable_info = rb_vk_texture_mutable_info();
   layout->vk_texture_set_layout = rb_vk_descriptor_set_layout_single(backend, bindless->texture_binding, VK_DESCRIPTOR_TYPE_MUTABLE_EXT, layout->texture_max, &mutable_info);
@@ -1705,7 +1705,7 @@ rb_vk_sampler_descriptor_write(RB_GpuHeap heap, u32 index, RB_SamplerDesc *desc)
   sampler_info.compareOp     = rb_vk_compare_op_from_compare_op_kind(desc->compare_op);
   if(desc->max_anisotropy > 1.0f && backend->device.has_sampler_anisotropy){
     sampler_info.anisotropyEnable = VK_TRUE;
-    sampler_info.maxAnisotropy    = DOT_MIN(desc->max_anisotropy, backend->device.device_properties->limits.maxSamplerAnisotropy);
+    sampler_info.maxAnisotropy    = Min(desc->max_anisotropy, backend->device.device_properties->limits.maxSamplerAnisotropy);
   }
 
   if(!backend->device.has_descriptor_heap){
@@ -2289,8 +2289,8 @@ rb_vk_surface_extent(RB_VK_BackendCtx *backend)
     return((VkExtent2D){0});
   }
   VkExtent2D extent = {
-    DOT_CLAMP(cast(u32) requested.x, caps.minImageExtent.width,  caps.maxImageExtent.width),
-    DOT_CLAMP(cast(u32) requested.y, caps.minImageExtent.height, caps.maxImageExtent.height),
+    Clamp(cast(u32) requested.x, caps.minImageExtent.width,  caps.maxImageExtent.width),
+    Clamp(cast(u32) requested.y, caps.minImageExtent.height, caps.maxImageExtent.height),
   };
   return(extent);
 }
@@ -2442,7 +2442,7 @@ rb_vk_device_create(OS_NativeWindow window, const RB_DeviceDesc *desc)
       fmt_uint(desc->bindless_layout.texture_set),
       fmt_uint(desc->bindless_layout.sampler_set));
   }
-  backend->swapchain_arena = arena_create(.reserve_size = DOT_KB(16), .name = str8("Vk Swapchain"));
+  backend->swapchain_arena = arena_create(.reserve_size = KiB(16), .name = str8("Vk Swapchain"));
 
   rb_vk_procedures_load_loader(vk);
   // backend->vk_allocator = VkAllocatorParams(ctx_arena);
@@ -2534,7 +2534,7 @@ rb_vk_device_create(OS_NativeWindow window, const RB_DeviceDesc *desc)
 
     RB_VK_QueueFamilies queue_families = rb_vk_queue_families_select(backend, device->vk_gpu);
     u32 requested_queue_counts[RB_QUEUE_KIND_COUNT] = {
-      [RB_QueueKind_General / RB_QUEUE_PER_KIND_MAX] = DOT_MAX(desc->general_queue_count, 1),
+      [RB_QueueKind_General / RB_QUEUE_PER_KIND_MAX] = Max(desc->general_queue_count, 1),
       [RB_QueueKind_Compute / RB_QUEUE_PER_KIND_MAX] = desc->compute_queue_count,
       [RB_QueueKind_Copy    / RB_QUEUE_PER_KIND_MAX] = desc->copy_queue_count,
     };
@@ -2552,8 +2552,8 @@ rb_vk_device_create(OS_NativeWindow window, const RB_DeviceDesc *desc)
       if(is_kind_missing){
         log_warning("{} {} queue(s) requested, but the GPU has no {} queue family", fmt_uint(requested_queue_counts[block]), fmt_str8(queue_kind_names[block]), fmt_str8(queue_kind_names[block]));
       }
-      u32 offered_count = DOT_MIN(available_count, RB_QUEUE_PER_KIND_MAX);
-      u32 queue_count   = DOT_MIN(requested_queue_counts[block], offered_count);
+      u32 offered_count = Min(available_count, RB_QUEUE_PER_KIND_MAX);
+      u32 queue_count   = Min(requested_queue_counts[block], offered_count);
       device->queue_counts[block] = queue_count;
       if(queue_count == 0){
         continue;
@@ -2845,8 +2845,8 @@ rb_vk_render_view_create(RB_Texture texture_h, RB_RenderViewDesc desc)
   view->backend           = backend;
   view->is_swapchain_view = false;
   view->extent            = (VkExtent2D){
-    DOT_MAX(1u, texture->vk_extent3d.width  >> desc.mip_level),
-    DOT_MAX(1u, texture->vk_extent3d.height >> desc.mip_level),
+    Max(1u, texture->vk_extent3d.width  >> desc.mip_level),
+    Max(1u, texture->vk_extent3d.height >> desc.mip_level),
   };
 
   VkImageViewCreateInfo view_info = {0};
@@ -4034,11 +4034,11 @@ rb_vk_gpu_heap_create(RB_Device device, RB_MemoryKind kind, i64 bytes)
   if(is_descriptor_buffer){
     u64 offset_alignment = backend->bindless_info.descriptor_buffer_layout.properties.descriptorBufferOffsetAlignment;
     i64 binding_offset   = rb_vk_descriptor_buffer_binding_offset(backend, kind);
-    base_alignment = DOT_MAX(offset_alignment, RB_GPU_HEAP_ALIGN);
+    base_alignment = Max(offset_alignment, RB_GPU_HEAP_ALIGN);
     buffer_size   += cast(u64)binding_offset;
   }else if(is_descriptor_heap){
     RB_VK_DescriptorHeapLayout layout = rb_vk_descriptor_heap_layout(backend, kind);
-    base_alignment = DOT_MAX(layout.heap_alignment, RB_GPU_HEAP_ALIGN);
+    base_alignment = Max(layout.heap_alignment, RB_GPU_HEAP_ALIGN);
     buffer_size    = AlignPow2(buffer_size, layout.reserved_alignment) + layout.reserved_size;
   }
   buffer_size += base_alignment - 1;
@@ -4225,7 +4225,7 @@ rb_vk_texture_memory_select(RB_VK_BackendCtx *backend)
     vk->vkGetDeviceImageMemoryRequirements(backend->device.vk_device, &device_image_reqs, &mem_reqs2);
 
     type_bits &= mem_reqs2.memoryRequirements.memoryTypeBits;
-    align      = DOT_MAX(align, mem_reqs2.memoryRequirements.alignment);
+    align      = Max(align, mem_reqs2.memoryRequirements.alignment);
   }
 
   if(type_bits == 0){
@@ -4324,9 +4324,9 @@ rb_vk_cmd_list_copy_memory(RB_CommandList cmd_list_h, RB_GpuRange src, RB_GpuRan
 internal VkDeviceMemoryImageCopyKHR
 rb_vk_texture_copy_region(RB_VK_Texture *texture, RB_GpuRange memory, RB_TextureCopyDesc copy)
 {
-  u32 mip_w = DOT_MAX(1u, texture->vk_extent3d.width  >> copy.mip_level);
-  u32 mip_h = DOT_MAX(1u, texture->vk_extent3d.height >> copy.mip_level);
-  u32 mip_d = DOT_MAX(1u, texture->vk_extent3d.depth  >> copy.mip_level);
+  u32 mip_w = Max(1u, texture->vk_extent3d.width  >> copy.mip_level);
+  u32 mip_h = Max(1u, texture->vk_extent3d.height >> copy.mip_level);
+  u32 mip_d = Max(1u, texture->vk_extent3d.depth  >> copy.mip_level);
 
   VkDeviceMemoryImageCopyKHR region = {
     .sType                           = VK_STRUCTURE_TYPE_DEVICE_MEMORY_IMAGE_COPY_KHR,

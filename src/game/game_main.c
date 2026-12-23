@@ -88,7 +88,7 @@ game_camera_move(DOT_Camera *camera, DOT_Input *input, f32 dt)
   if(!input->mouse_captured){ return; } // UI mode (F1)
   f32 mouse_dx = input->mouse_delta.x, mouse_dy = input->mouse_delta.y;
   camera->yaw   += mouse_dx * look_speed;
-  camera->pitch  = DOT_CLAMP(camera->pitch - mouse_dy*look_speed, -pitch_limit, pitch_limit);
+  camera->pitch  = Clamp(camera->pitch - mouse_dy*look_speed, -pitch_limit, pitch_limit);
 
   f32x3 forward = dot_camera_forward(camera);
   f32x3 right   = f32x3_normalize(f32x3_cross(forward, f32x3_up));

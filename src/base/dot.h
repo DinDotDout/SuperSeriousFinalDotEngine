@@ -165,34 +165,34 @@
 //
 // B size utils
 
-#define DOT_KB(x) ((x) * (u64)1024)
-#define DOT_MB(x) ((DOT_KB(x)) * (u64)1024)
-#define DOT_GB(x) ((DOT_MB(x)) * (u64)1024)
+#define KiB(x) ((x) * (u64)1024)
+#define MiB(x) ((KiB(x)) * (u64)1024)
+#define GiB(x) ((MiB(x)) * (u64)1024)
 
 ////////////////////////////////////////////////////////////////
 //
 // TIME
 
-#define SEC_TO_NS(seconds) ((seconds)*(u64)1000000000)
-#define SEC_TO_US(seconds) ((seconds)*(u64)1000000)
-#define SEC_TO_MS(seconds) ((seconds)*(u64)1000)
-#define MS_TO_NS(ms)       ((ms)*(u64)1000000)
+#define SecToNsec(seconds) ((seconds) * (u64)1000000000)
+#define SecToUsec(seconds) ((seconds) * (u64)1000000)
+#define SecToMsec(seconds) ((seconds) * (u64)1000)
+#define MsecToNsec(ms)     ((ms) * (u64)1000000)
 
 ////////////////////////////////////////////////////////////////
 //
 // MATH
 
-#define DOT_MAX(a, b)           ((a) > (b) ? (a) : (b))
-#define DOT_MAX3(a, b, c)       (DOT_MAX(DOT_MAX(a,b), c))
-#define DOT_MIN(a, b)           ((a) < (b) ? (a) : (b))
-#define DOT_MIN3(a, b, c)       (DOT_MIN(DOT_MIN(a,b), c))
+#define Max(a, b)           ((a) > (b) ? (a) : (b))
+#define Max3(a, b, c)       (Max(Max(a,b), c))
+#define Min(a, b)           ((a) < (b) ? (a) : (b))
+#define Min3(a, b, c)       (Min(Min(a,b), c))
 
-#define DOT_CLAMP(x, bot, top)  (((x) < (bot)) ? (bot) : ((x) > (top)) ? (top) : (x))
-#define DOT_CLAMP_BOT(a, b)     DOT_MAX(a, b)
-#define DOT_CLAMP_TOP(a, b)     DOT_MIN(a, b)
-#define DOT_CLAMP01(x)          (DOT_CLAMP((x),0,1))
+#define Clamp(x, bot, top)  (((x) < (bot)) ? (bot) : ((x) > (top)) ? (top) : (x))
+#define ClampBot(a, b)      Max(a, b)
+#define ClampTop(a, b)      Min(a, b)
+#define Clamp01(x)          (Clamp((x),0,1))
 
-#define DOT_ABS(x)              ((x) < 0 ? -(x) : (x))
+#define Abs(x)              ((x) < 0 ? -(x) : (x))
 
 ////////////////////////////////////////////////////////////////
 //

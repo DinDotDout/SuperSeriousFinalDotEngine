@@ -340,6 +340,7 @@ dot_model_from_tables(DOT_ModelStore *store, DOT_ModelFileTables *tables)
       RB_GpuAddress base = mesh_addresses[entry->mesh_index];
       DOT_Submesh *sub_mesh = &model.submeshes[i];
       sub_mesh->transform   = entry->transform;
+      sub_mesh->index_kind  = cast(RB_IndexKind)mesh->index_kind;
       sub_mesh->index_count = mesh->index_count;
       sub_mesh->indices     = base + mesh->index_offset;
       sub_mesh->positions   = base + mesh->position_offset;

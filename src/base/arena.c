@@ -7,11 +7,11 @@ _arena_create(ArenaInitParams *params)
   u64 page_size = params->large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
 
   u64 reserved    = AlignPow2(params->reserve_size, page_size);
-  u64 commit_size = AlignPow2(DOT_MAX(params->commit_size, page_size), page_size);
+  u64 commit_size = AlignPow2(Max(params->commit_size, page_size), page_size);
 
   void *memory = os_reserve(reserved);
 
-  u64 initial_commit = DOT_MIN(commit_size, reserved);
+  u64 initial_commit = Min(commit_size, reserved);
   if(params->large_pages){
     os_commit_large(memory, initial_commit);
   }else{
@@ -38,7 +38,7 @@ internal void
 _arena_pop_to(Arena *arena, u64 pos, SourceLocation location)
 {
   DOT_UNUSED(location);
-  u64 new_used = DOT_CLAMP_BOT(ARENA_HEADER_SIZE_B, pos);
+  u64 new_used = ClampBot(ARENA_HEADER_SIZE_B, pos);
   ASAN_POISON(arena->base + new_used, arena->reserved - new_used);
   arena->used = new_used;
 }
@@ -53,7 +53,7 @@ internal void *
 arena_realloc(Arena *arena, void *ptr, u64 old_size, u64 new_size)
 {
   void *result = push_array_no_zero(arena, u8, new_size);
-  if(ptr && result){ MemoryCopy(result, ptr, DOT_MIN(old_size, new_size)); }
+  if(ptr && result){ MemoryCopy(result, ptr, Min(old_size, new_size)); }
   return(result);
 }
 
@@ -105,7 +105,7 @@ _arena_push(Arena *arena, u64 alloc_size, u64 alignment, b32 should_zero, Source
     b32 large_pages = DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages);
     u64 page_size = large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
     usize need_aligned = AlignPow2(needed_memory, page_size);
-    usize commit_size  = DOT_MAX(arena->commit_size, need_aligned);
+    usize commit_size  = Max(arena->commit_size, need_aligned);
     usize arena_leftover_memory = arena->reserved - arena->committed;
     if(commit_size > arena_leftover_memory) commit_size = need_aligned;
     if(DOT_UNLIKELY(commit_size > arena_leftover_memory)){
@@ -221,11 +221,11 @@ test_basic_allocation_fn(void)
 {
   DOT_TestResults test = {0};
 
-  Arena *arena = arena_create(.reserve_size = DOT_MB(4), .commit_size = DOT_KB(64));
+  Arena *arena = arena_create(.reserve_size = MiB(4), .commit_size = KiB(64));
 
   DOT_TEST_CHECK(test, "Arena created", arena != NULL);
-  DOT_TEST_CHECK(test, "Reserve size", arena->reserved >= DOT_MB(4));
-  DOT_TEST_CHECK(test, "Commit size", arena->committed >= DOT_KB(64));
+  DOT_TEST_CHECK(test, "Reserve size", arena->reserved >= MiB(4));
+  DOT_TEST_CHECK(test, "Commit size", arena->committed >= KiB(64));
   DOT_TEST_CHECK(test, "Initial used", arena->used == ARENA_HEADER_SIZE_B);
 
   arena_destroy(arena);
@@ -237,7 +237,7 @@ test_alignment_fn(void)
 {
   DOT_TestResults test = {0};
 
-  Arena *arena = arena_create(.reserve_size = DOT_MB(2), .commit_size = DOT_KB(64));
+  Arena *arena = arena_create(.reserve_size = MiB(2), .commit_size = KiB(64));
 
   u8 *p1 = push_array_aligned(arena, u8, 32, 8);
   DOT_TEST_CHECK(test, "Align 8", ((uintptr_t)p1 % 8) == 0);
@@ -254,11 +254,11 @@ test_out_of_bounds_fn(void)
 {
   DOT_TestResults test = {0};
 
-  Arena *arena = arena_create(.reserve_size = DOT_MB(1), .commit_size = DOT_KB(64));
+  Arena *arena = arena_create(.reserve_size = MiB(1), .commit_size = KiB(64));
 
-  push_array(arena, u8, DOT_MB(1) - sizeof(Arena) - 128);
+  push_array(arena, u8, MiB(1) - sizeof(Arena) - 128);
 
-  void *p = push_array_no_zero(arena, u8, DOT_KB(256));
+  void *p = push_array_no_zero(arena, u8, KiB(256));
   DOT_TEST_CHECK(test, "Out-of-bounds returns NULL", p == NULL);
 
   arena_destroy(arena);
@@ -270,7 +270,7 @@ test_reset_fn(void)
 {
   DOT_TestResults test = {0};
 
-  Arena *arena = arena_create(.reserve_size = DOT_MB(2), .commit_size = DOT_KB(64));
+  Arena *arena = arena_create(.reserve_size = MiB(2), .commit_size = KiB(64));
 
   push_array(arena, u8, 128);
   DOT_TEST_CHECK(test, "Used > sizeof(Arena)", arena->used > sizeof(Arena));
@@ -278,8 +278,8 @@ test_reset_fn(void)
   arena_reset(arena);
 
   DOT_TEST_CHECK(test, "Used reset", arena->used == ARENA_HEADER_SIZE_B);
-  DOT_TEST_CHECK(test, "Reserve preserved", arena->reserved >= DOT_MB(2));
-  DOT_TEST_CHECK(test, "Commit preserved", arena->committed >= DOT_KB(64));
+  DOT_TEST_CHECK(test, "Reserve preserved", arena->reserved >= MiB(2));
+  DOT_TEST_CHECK(test, "Commit preserved", arena->committed >= KiB(64));
 
   arena_destroy(arena);
   return test;
@@ -291,8 +291,8 @@ test_large_pages_fn(void)
   DOT_TestResults test = {0};
 
   Arena *arena = arena_create(
-    .reserve_size = DOT_MB(32),
-    .commit_size = DOT_MB(2),
+    .reserve_size = MiB(32),
+    .commit_size = MiB(2),
     .large_pages = true
     );
 
@@ -309,7 +309,7 @@ test_padding_behavior_fn(void)
 {
   DOT_TestResults test = {0};
 
-  Arena *arena = arena_create(.reserve_size = DOT_MB(1), .commit_size = DOT_KB(64));
+  Arena *arena = arena_create(.reserve_size = MiB(1), .commit_size = KiB(64));
 
   u64 before = arena->used;
   u8 *p = push_array_aligned(arena, u8, 16, 64);
@@ -327,8 +327,8 @@ test_padding_behavior_fn(void)
 // test_page_fault_progression()
 // {
 //     Arena *arena = arena_create(
-//         .reserve_size = DOT_MB(300),
-//         .commit_size = DOT_MB(200),
+//         .reserve_size = MiB(300),
+//         .commit_size = MiB(200),
 //         // .large_pages = true,
 //     );
 //
@@ -358,7 +358,7 @@ test_padding_behavior_fn(void)
 //             // flush no‑fault run before printing the fault
 //             if (nofault_count > 0) {
 //                 DOT_LOG(
-//                     "No‑fault run: %lu DOT_KB (%lu pages) from page %lu to %lu",
+//                     "No‑fault run: %lu KiB (%lu pages) from page %lu to %lu",
 //                     nofault_count * (OS_REGULAR_PAGE_SIZE / 1024),
 //                     nofault_count,
 //                     nofault_start,
@@ -379,7 +379,7 @@ test_padding_behavior_fn(void)
 //     // flush trailing no‑fault run
 //     if (nofault_count > 0) {
 //         DOT_LOG(
-//             "No‑fault run: %lu DOT_KB (%lu pages) from page %lu to %lu\n",
+//             "No‑fault run: %lu KiB (%lu pages) from page %lu to %lu\n",
 //             nofault_count * (OS_REGULAR_PAGE_SIZE / 1024),
 //             nofault_count,
 //             nofault_start,

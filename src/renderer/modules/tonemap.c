@@ -27,9 +27,16 @@ rn_tonemap_shutdown(RN_RenderCtx *renderer, RN_TonemapModule *tonemap)
 internal void
 rn_tonemap_setup(RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module)
 {
-  RN_RenderGraphPass *pass = rn_render_graph_pass_add(graph, str8("Tonemap"), RN_RenderGraphPassKind_Raster, rn_tonemap_record, module);
-  rn_render_graph_pass_use(pass, blackboard->output_color, RN_RenderGraphUseKind_Read);
-  rn_render_graph_pass_use(pass, blackboard->swapchain, RN_RenderGraphUseKind_ColorTarget);
+  rn_render_graph_pass_add(graph, &(RN_RenderGraphPassDesc){
+    .name   = str8("Tonemap"),
+    .kind   = RN_RenderGraphPassKind_Raster,
+    .record = rn_tonemap_record,
+    .module = module,
+    .uses   = {
+      { blackboard->output_color, RN_RenderGraphUseKind_Read },
+      { blackboard->swapchain,    RN_RenderGraphUseKind_ColorTarget },
+    },
+  });
 }
 
 internal void
@@ -38,17 +45,17 @@ rn_tonemap_record(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_RenderGra
   RB_CommandList    cmd     = record->cmd;
   RN_TonemapModule *tonemap = module;
 
-  RB_RenderingDesc desc = {0};
-  desc.extent = blackboard->extent;
-  desc.color_attachments[0].view     = rn_render_graph_render_view(graph, blackboard->swapchain);
-  desc.color_attachments[0].load_op  = RB_LoadOpKind_DontCare;
-  desc.color_attachments[0].store_op = RB_StoreOpKind_Store;
+  RB_RenderingDesc desc = {
+    .extent = blackboard->extent,
+    .color_attachments = {
+      {
+        .view     = rn_render_graph_render_view(graph, blackboard->swapchain),
+        .load_op  = RB_LoadOpKind_DontCare,
+        .store_op = RB_StoreOpKind_Store,
+      }
+    }
+  };
   rb_cmd_list_render_pass_begin(cmd, &desc, RB_RenderingBit_None);
-
-  RB_Extent2D16 rect = { .x = 0, .y = 0, .w = cast(u16)blackboard->extent.x, .h = cast(u16)blackboard->extent.y };
-  rb_cmd_list_set_viewport(cmd, (RB_Viewport){ .viewport_rect = rect, .max_depth = 1.0f });
-  rb_cmd_list_set_scissor(cmd, rect);
-  rb_cmd_list_set_depth_stencil_state(cmd, &(RB_DepthStencilState){0});
   rn_bind_pso(cmd, tonemap->pso);
 
   RN_TonemapRoot root = {

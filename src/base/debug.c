@@ -62,7 +62,7 @@ log_line_format(FMT_Buffer *buffer, LOG_SeverityKind severity, SourceLocation lo
   String8 truncated_mark = str8("...");
 
   i64 full_capacity = buffer->capacity;
-  buffer->capacity  = DOT_MAX(full_capacity - LOG_LINE_END_RESERVE, 0);
+  buffer->capacity  = Max(full_capacity - LOG_LINE_END_RESERVE, 0);
 
   fmt_buffer_fmt(buffer, "{}:{}: ", fmt_str8(location.file), fmt_uint(location.line));
   b32 term_has_color = g_log->stderr_has_color;

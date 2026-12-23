@@ -321,7 +321,7 @@ rfl_lex_tag_args(RFL_Parser *parser)
     }
     parser->pos += 1;
   }
-  u64 end = DOT_MIN(parser->pos, cast(u64)body.size);
+  u64 end = Min(parser->pos, cast(u64)body.size);
   while(end > start && (rfl_g_char_flags[body.str[end - 1]] & RFL_Char_Space)){
     end -= 1;
   }
@@ -692,7 +692,7 @@ rfl_resolve_struct(RFL_Type *type)
     offset        = AlignPow2(offset, field_align);
     field->offset = offset;
     offset       += field_size * field->array_count;
-    struct_align  = DOT_MAX(struct_align, field_align);
+    struct_align  = Max(struct_align, field_align);
   }
   u32 struct_size = AlignPow2(offset, struct_align);
   if(struct_size != type->size || struct_align != type->align){
@@ -1024,7 +1024,7 @@ rfl_struct_migrate(RFL_Any dst, RFL_Any src)
     if(!is_same_indirection){
       continue;
     }
-    u32 element_count = DOT_MIN(dst_field->array_count, src_field->array_count);
+    u32 element_count = Min(dst_field->array_count, src_field->array_count);
 
     if(dst_field->pointer_depth){
       b32 is_same_pointee = str8_equal(dst_field->type_name, src_field->type_name);

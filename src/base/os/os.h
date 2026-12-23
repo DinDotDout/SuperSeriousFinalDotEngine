@@ -5,20 +5,20 @@
 // Reserve granularity is 64KB even though commit granularity is 4KB
 enum
 {
-  OS_REGULAR_PAGE_SIZE    = DOT_KB(64),
-  OS_LARGE_PAGE_SIZE      = DOT_MB(2),
+  OS_REGULAR_PAGE_SIZE    = KiB(64),
+  OS_LARGE_PAGE_SIZE      = MiB(2),
 };
 #elif DOT_OS_MAC && DOT_ARCH_ARM64
 enum
 {
-  OS_REGULAR_PAGE_SIZE    = DOT_KB(16),
-  OS_LARGE_PAGE_SIZE      = DOT_MB(2),
+  OS_REGULAR_PAGE_SIZE    = KiB(16),
+  OS_LARGE_PAGE_SIZE      = MiB(2),
 };
 #else
 enum
 {
-  OS_REGULAR_PAGE_SIZE    = DOT_KB(4),
-  OS_LARGE_PAGE_SIZE      = DOT_MB(2),
+  OS_REGULAR_PAGE_SIZE    = KiB(4),
+  OS_LARGE_PAGE_SIZE      = MiB(2),
 };
 #endif
 

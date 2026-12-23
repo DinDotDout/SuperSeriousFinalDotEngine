@@ -4,7 +4,6 @@
 enum
 {
   RN_RENDER_GRAPH_USES_PER_PASS_MAX = 16,
-  RN_RENDER_GRAPH_NAME_MAX          = 64,
 };
 
 typedef enum RN_RenderGraphPassKind
@@ -95,6 +94,22 @@ typedef struct RN_RenderGraphUseInfo
   RB_TextureUsageFlags    texture_usage_flags;
 }RN_RenderGraphUseInfo;
 
+typedef struct RN_RenderGraphPassUseDesc
+{
+  RN_RenderGraphResource resource;
+  RN_RenderGraphUseKind  use_kind;
+}RN_RenderGraphPassUseDesc;
+
+// What a pass is added with. Uses without a resource are skipped, so optional resources can be listed as is
+typedef struct RN_RenderGraphPassDesc
+{
+  String8                   name;
+  RN_RenderGraphPassKind    kind;
+  RN_RenderGraphRecordFn   *record;
+  void                     *module;
+  RN_RenderGraphPassUseDesc uses[RN_RENDER_GRAPH_USES_PER_PASS_MAX];
+}RN_RenderGraphPassDesc;
+
 // Uses of one resource by one pass are merged into one
 typedef struct RN_RenderGraphPassUse
 {
@@ -134,12 +149,19 @@ typedef struct RN_RenderGraphTexture
   RN_TextureSlot sampled_slot;
 }RN_RenderGraphTexture;
 
-typedef struct RN_RenderGraphResourceData
+// What a resource is added with. For transients compile fills texture_desc.texture_usage_flags from
+// the uses and realize sets texture
+typedef struct RN_RenderGraphResourceDesc
 {
   String8                    name;
   RN_RenderGraphResourceKind kind;
-  RB_TextureDesc             desc;    // transients only
-  RN_RenderGraphTexture      texture; // set by import, or by realize for transients
+  RB_TextureDesc             texture_desc; // transients only
+  RN_RenderGraphTexture      texture;      // given by import, set by realize for transients
+}RN_RenderGraphResourceDesc;
+
+typedef struct RN_RenderGraphResourceData
+{
+  RN_RenderGraphResourceDesc desc;
 
   i64 first_timeline_entry_index; // -1 until a pass uses it
   i64 last_timeline_entry_index;  // -1 until a pass uses it
@@ -166,15 +188,15 @@ typedef struct RN_RenderGraphBarrier
 // always empty and never hashed or compared
 typedef struct RN_RenderGraphCachedTextureKey
 {
-  RB_TextureDesc desc;
+  RB_TextureDesc desc; // reusing all fields except debug name
   i64            heap_offset;
 }RN_RenderGraphCachedTextureKey;
 
 // A transient's GPU objects, kept across builds. Resources with the same key in one build share them
 typedef struct RN_RenderGraphCachedTexture
 {
-  RN_RenderGraphCachedTextureKey key; // copy of the map key, iteration only hands out values
-  i64                            heap_size;
+  RN_RenderGraphCachedTextureKey key;
+  i64 heap_size;
 
   RN_Texture    texture;
   RB_RenderView render_view;
@@ -189,12 +211,11 @@ struct RN_RenderGraph
 
   u64 build_count;
 
-  Array(RN_RenderGraphPass) passes;
-  RN_RenderGraphPassUse    *pass_uses; // RN_RENDER_GRAPH_USES_PER_PASS_MAX per pass
-
-  Array(RN_RenderGraphResourceData)  resources;
-  Array(RN_RenderGraphTimelineEntry) timeline_entries;
-  Array(RN_RenderGraphBarrier)       batch_barriers; // one per batch
+  Slice(RN_RenderGraphPassUse) pass_uses; // RN_RENDER_GRAPH_USES_PER_PASS_MAX per pass
+  Array(RN_RenderGraphPass)           passes;
+  Array(RN_RenderGraphResourceData)   resources;
+  Array(RN_RenderGraphTimelineEntry)  timeline_entries;
+  Array(RN_RenderGraphBarrier)        batch_barriers; // one per batch
 
   // Last access to every resource in the previous execution; the first barrier of the next one waits on it
   RN_RenderGraphAccess previous_execution_last_access;
@@ -222,8 +243,7 @@ internal void rn_render_graph_shutdown(RN_RenderCtx *renderer, RN_RenderGraph *g
 internal void                   rn_render_graph_begin(RN_RenderGraph *graph);
 internal RN_RenderGraphResource rn_render_graph_texture_add(RN_RenderGraph *graph, RB_TextureDesc *desc);
 internal RN_RenderGraphResource rn_render_graph_texture_import(RN_RenderGraph *graph, String8 name, RN_RenderGraphTexture texture);
-internal RN_RenderGraphPass    *rn_render_graph_pass_add(RN_RenderGraph *graph, String8 name, RN_RenderGraphPassKind kind, RN_RenderGraphRecordFn *record, void *module);
-internal void                   rn_render_graph_pass_use(RN_RenderGraphPass *pass, RN_RenderGraphResource resource, RN_RenderGraphUseKind use_kind);
+internal RN_RenderGraphPass    *rn_render_graph_pass_add(RN_RenderGraph *graph, RN_RenderGraphPassDesc *desc);
 internal void                   rn_render_graph_compile(RN_RenderGraph *graph);
 internal i64                    rn_render_graph_place(RN_RenderGraph *graph);
 internal void                   rn_render_graph_realize(RN_RenderCtx *renderer, RN_RenderGraph *graph);

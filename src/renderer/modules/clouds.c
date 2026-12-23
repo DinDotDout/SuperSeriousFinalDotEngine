@@ -4,7 +4,7 @@
 internal f32
 rn_clouds_smoothstep(f32 edge0, f32 edge1, f32 x)
 {
-  f32 t = DOT_CLAMP01((x - edge0) / (edge1 - edge0));
+  f32 t = Clamp01((x - edge0) / (edge1 - edge0));
   return t * t * (3.0f - 2.0f * t);
 }
 
@@ -169,9 +169,16 @@ rn_clouds_shutdown(RN_RenderCtx *renderer, RN_CloudsModule *clouds)
 internal void
 rn_clouds_setup(RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module)
 {
-  RN_RenderGraphPass *pass = rn_render_graph_pass_add(graph, str8("Clouds"), RN_RenderGraphPassKind_Raster, rn_clouds_record, module);
-  rn_render_graph_pass_use(pass, blackboard->output_color, RN_RenderGraphUseKind_ColorTarget);
-  rn_render_graph_pass_use(pass, blackboard->depth, RN_RenderGraphUseKind_Read);
+  rn_render_graph_pass_add(graph, &(RN_RenderGraphPassDesc){
+    .name   = str8("Clouds"),
+    .kind   = RN_RenderGraphPassKind_Raster,
+    .record = rn_clouds_record,
+    .module = module,
+    .uses   = {
+      { blackboard->output_color, RN_RenderGraphUseKind_ColorTarget },
+      { blackboard->depth,        RN_RenderGraphUseKind_Read },
+    },
+  });
 }
 
 internal void
@@ -214,7 +221,6 @@ rn_clouds_record(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_RenderGrap
     },
   };
   rb_cmd_list_render_pass_begin(cmd, &desc, RB_RenderingBit_None);
-  rb_cmd_list_set_depth_stencil_state(cmd, &(RB_DepthStencilState){0});
   rn_bind_pso(cmd, clouds->pso);
 
   RB_GpuRange root_range = rn_frame_push(record, root);

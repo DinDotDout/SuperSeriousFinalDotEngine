@@ -71,6 +71,8 @@ internal void    rw_mutex_release(RWMutex mutex);
 internal void    rw_mutex_lock(RWMutex mutex, RW_Mode mode);
 internal void    rw_mutex_unlock(RWMutex mutex, RW_Mode mode);
 
+internal RangeI64 lange_range_from_count(i64 lane_idx, i64 lane_count, i64 total_work);
+
 #define MutexScope(mutex)         DeferLoop(mutex_lock(mutex), mutex_unlock(mutex))
 #define RWMutexScope(mutex, mode) DeferLoop(rw_mutex_lock((mutex), (mode)), rw_mutex_unlock((mutex), (mode)))
 #endif // !THREAD_CTX_H

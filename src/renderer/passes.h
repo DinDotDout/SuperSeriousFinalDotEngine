@@ -28,6 +28,7 @@ typedef struct RN_MeshDraw
   f32x4x4 world_from_model;
 
   RB_GpuAddress indices;
+  RB_IndexKind  index_kind;
   u32           index_count;
 
   RB_GpuAddress positions;
@@ -91,9 +92,10 @@ typedef struct RN_PassList
   i64     pass_count;
 }RN_PassList;
 
-internal void rn_pass_register(RN_PassList *list, RN_Pass *pass);
+internal void rn_pass_register(RN_PassList *list, const RN_Pass *pass);
 internal void rn_frame_targets_add(RN_RenderCtx *renderer, RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard);
 internal void rn_passes_setup(RN_RenderGraph *graph, RN_PassList *list, RN_RenderGraphBlackboard *blackboard);
 internal void rn_passes_prepare(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_PassList *list, RN_RenderGraphBlackboard *blackboard);
+internal void rn_draw_mesh(RB_CommandList cmd, RB_GpuAddress root, const RN_MeshDraw *draw);
 
 #endif // !RENDERER_PASSES_H

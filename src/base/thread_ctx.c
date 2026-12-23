@@ -69,6 +69,23 @@ threadctx_count()
   return g_thread_ctx_shared->thread_id_counter;
 }
 
+internal RangeI64
+lane_range_from_count(i64 lane_idx, i64 lane_count, i64 total_work)
+{
+  Assert(lane_count > 0);
+  i64 lane_work = total_work / lane_count;
+  i64 remainder = total_work % lane_count;
+
+  // Distribute remaining work equally on lanes
+  i64 lane_remainder = cast(i64)(lane_idx < remainder);
+
+  // Account for distributted work by adding all the remainders from prev lanes
+  RangeI64 rng = {0};
+  rng.first = lane_idx * lane_work + Min(lane_idx, remainder);
+  rng.opl   = rng.first + lane_work + lane_remainder;
+  return(rng);
+}
+
 internal Scratch
 scratch_begin(u32 avoid_count, Arena *avoid_arenas[])
 {

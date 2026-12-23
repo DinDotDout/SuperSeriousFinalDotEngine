@@ -24,13 +24,17 @@ rn_opaque_shutdown(RN_RenderCtx *renderer, RN_OpaqueModule *opaque)
 internal void
 rn_opaque_setup(RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module)
 {
-  RN_RenderGraphPass *pass = rn_render_graph_pass_add(graph, str8("Opaque"), RN_RenderGraphPassKind_Raster, rn_opaque_record, module);
-  rn_render_graph_pass_use(pass, blackboard->output_color, RN_RenderGraphUseKind_ColorTarget);
-  rn_render_graph_pass_use(pass, blackboard->depth, RN_RenderGraphUseKind_DepthTarget);
-  b32 has_shadow_map = rn_render_graph_resource_valid(blackboard->shadow_map);
-  if(has_shadow_map){
-    rn_render_graph_pass_use(pass, blackboard->shadow_map, RN_RenderGraphUseKind_Read);
-  }
+  rn_render_graph_pass_add(graph, &(RN_RenderGraphPassDesc){
+    .name   = str8("Opaque"),
+    .kind   = RN_RenderGraphPassKind_Raster,
+    .record = rn_opaque_record,
+    .module = module,
+    .uses   = {
+      { blackboard->output_color, RN_RenderGraphUseKind_ColorTarget },
+      { blackboard->depth,        RN_RenderGraphUseKind_DepthTarget },
+      { blackboard->shadow_map,   RN_RenderGraphUseKind_Read }, // no resource when shadows are off
+    },
+  });
 }
 
 internal void
@@ -64,17 +68,11 @@ rn_opaque_record(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_RenderGrap
     },
   };
   rb_cmd_list_render_pass_begin(cmd, &desc, RB_RenderingBit_None);
-  rb_cmd_list_set_depth_stencil_state(cmd,
-    &(RB_DepthStencilState){
+  rb_cmd_list_set_depth_stencil_state(cmd, &(RB_DepthStencilState){
     .depth_enable       = true,
     .depth_write_enable = true,
     .depth_comparison   = RB_CompareOpKind_Less,
-    }
-    );
-
-  RB_Extent2D16 rect = { .x = 0, .y = 0, .w = cast(u16)blackboard->extent.x, .h = cast(u16)blackboard->extent.y };
-  rb_cmd_list_set_viewport(cmd, (RB_Viewport){ .viewport_rect = rect, .max_depth = 1.0f });
-  rb_cmd_list_set_scissor(cmd, rect);
+  });
   rn_bind_pso(cmd, opaque->pso);
 
   RB_GpuRange sun_range = rn_frame_push(record, blackboard->sun);
@@ -91,8 +89,7 @@ rn_opaque_record(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_RenderGrap
     root.sun_data            = sun_range.gpu;
     root.shadow_map_sampling = shadow_map_sampling;
     RB_GpuRange root_range = rn_frame_push(record, root);
-    RB_GpuRange indices    = { .gpu = draw->indices, .size = cast(i64)(draw->index_count * sizeof(u32)) };
-    rb_cmd_list_draw_indexed(cmd, root_range.gpu, indices, RB_IndexKind_U32, draw->index_count, 1, 0, 0, 0);
+    rn_draw_mesh(cmd, root_range.gpu, draw);
   }
 
   rb_cmd_list_render_pass_end(cmd);

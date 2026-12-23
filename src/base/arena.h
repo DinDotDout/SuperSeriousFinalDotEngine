@@ -9,10 +9,10 @@
 // the start and destroys them when it dies
 
 #ifndef ARENA_DEFAULT_RESERVE_SIZE
-#   define ARENA_DEFAULT_RESERVE_SIZE DOT_MB(64)
+#   define ARENA_DEFAULT_RESERVE_SIZE MiB(64)
 #endif
 #ifndef ARENA_DEFAULT_COMMIT_SIZE
-#   define ARENA_DEFAULT_COMMIT_SIZE  DOT_KB(64)
+#   define ARENA_DEFAULT_COMMIT_SIZE  KiB(64)
 #endif
 
 enum
@@ -73,17 +73,14 @@ internal void   arena_free(); // (jd) NOTE: Stub to pass to generic allocators
 internal void       arena_print_debug(Arena *arena);
 internal String8    arena_to_string(Arena *arena);
 
-
-#define arena_create(...) _arena_create( \
-  &(ArenaInitParams){ \
-  .reserve_size       = ARENA_DEFAULT_RESERVE_SIZE,\
-  .commit_size       = ARENA_DEFAULT_COMMIT_SIZE, \
-  .large_pages        = false, \
-  .name               = DOT_FILE_LINE, \
-  .location           = SourceLocation(), \
+#define arena_create(...) _arena_create(&(ArenaInitParams){ \
+  .reserve_size = ARENA_DEFAULT_RESERVE_SIZE,\
+  .commit_size  = ARENA_DEFAULT_COMMIT_SIZE, \
+  .large_pages  = false, \
+  .name         = DOT_FILE_LINE, \
+  .location     = SourceLocation(), \
   __VA_ARGS__ \
-  } \
-  )
+})
 
 #define arena_reset(a)              _arena_reset((a), SourceLocation())
 #define arena_destroy(a)            _arena_destroy((a), SourceLocation())
@@ -92,8 +89,8 @@ internal String8    arena_to_string(Arena *arena);
 
 #define push_array_aligned(arena, T, count, alignment)          (T*)arena_push(arena, sizeof(T) * (count), alignment, true)
 #define push_array_no_zero_aligned(arena, T, count, alignment)  (T*)arena_push(arena, sizeof(T) * (count), alignment, false)
-#define push_array(arena, T, count)                             push_array_aligned(arena, T, count, DOT_MAX(ARENA_DEFAULT_ALIGNMENT, AlignOf(T)))
-#define push_array_no_zero(arena, T, count)                     push_array_no_zero_aligned(arena, T, count, DOT_MAX(ARENA_DEFAULT_ALIGNMENT, AlignOf(T)))
+#define push_array(arena, T, count)                             push_array_aligned(arena, T, count, Max(ARENA_DEFAULT_ALIGNMENT, AlignOf(T)))
+#define push_array_no_zero(arena, T, count)                     push_array_no_zero_aligned(arena, T, count, Max(ARENA_DEFAULT_ALIGNMENT, AlignOf(T)))
 
 #define push_struct(arena, T)         push_array(arena, T, 1)
 #define push_struct_no_zero(arena, T) push_array_no_zero(arena, T, 1)

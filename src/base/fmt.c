@@ -28,7 +28,7 @@ fmt_buffer_write(FMT_Buffer *buffer, const void *src, i64 size)
 {
   buffer->needed_size += size;
   i64 room      = buffer->capacity - buffer->size;
-  i64 copy_size = DOT_MIN(size, room);
+  i64 copy_size = Min(size, room);
   if(copy_size > 0){
     MemoryCopyNoAlias(buffer->data + buffer->size, src, copy_size);
     buffer->size += copy_size;
@@ -40,7 +40,7 @@ fmt_buffer_fill(FMT_Buffer *buffer, u8 c, i64 count)
 {
   buffer->needed_size += count;
   i64 room       = buffer->capacity - buffer->size;
-  i64 fill_count = DOT_MIN(count, room);
+  i64 fill_count = Min(count, room);
   if(fill_count > 0){
     memset(buffer->data + buffer->size, c, fill_count);
     buffer->size += fill_count;
@@ -243,8 +243,8 @@ fmt_float_digits(FMT_Buffer *buffer, b32 negative, char *digits, i64 digit_count
     if(fraction_count > 0){
       fmt_buffer_write_char(buffer, '.');
     }
-    i64 leading_zero_count = DOT_MIN(-decimal_pos, fraction_count);
-    i64 copy_count         = DOT_MIN(digit_count, fraction_count - leading_zero_count);
+    i64 leading_zero_count = Min(-decimal_pos, fraction_count);
+    i64 copy_count         = Min(digit_count, fraction_count - leading_zero_count);
     fmt_buffer_fill(buffer, '0', leading_zero_count);
     fmt_buffer_write(buffer, digits, copy_count);
     fmt_buffer_fill(buffer, '0', fraction_count - leading_zero_count - copy_count);
@@ -260,7 +260,7 @@ fmt_float_digits(FMT_Buffer *buffer, b32 negative, char *digits, i64 digit_count
     if(fraction_count > 0){
       fmt_buffer_write_char(buffer, '.');
     }
-    i64 copy_count = DOT_MIN(digit_count - decimal_pos, fraction_count);
+    i64 copy_count = Min(digit_count - decimal_pos, fraction_count);
     fmt_buffer_write(buffer, digits + decimal_pos, copy_count);
     fmt_buffer_fill(buffer, '0', fraction_count - copy_count);
   }
@@ -275,24 +275,24 @@ fmt_render_float(FMT_Buffer *buffer, f64 value, i32 precision)
   i32         decimal_pos = 0;
 
   if(precision >= 0){
-    i32 clamped_precision = DOT_MIN(precision, 30);
+    i32 clamped_precision = Min(precision, 30);
     b32 negative = stbsp__real_to_str(cast(const char **)&digits, &digit_count, digit_memory, &decimal_pos, value, cast(u32)clamped_precision);
     fmt_float_digits(buffer, negative, digits, digit_count, decimal_pos, clamped_precision);
     return;
   }
 
   b32 negative   = stbsp__real_to_str(cast(const char **)&digits, &digit_count, digit_memory, &decimal_pos, value, (FMT_FLOAT_DEFAULT_PRECISION - 1) | FMT_FLOAT_SIGNIFICANT_DIGITS_FLAG);
-  i32 kept_count = DOT_MIN(cast(i32)digit_count, FMT_FLOAT_DEFAULT_PRECISION);
+  i32 kept_count = Min(cast(i32)digit_count, FMT_FLOAT_DEFAULT_PRECISION);
   while(kept_count > 1 && digits[kept_count - 1] == '0'){
     kept_count -= 1;
   }
   if(decimal_pos != FMT_FLOAT_SPECIAL_DECIMAL_POS && (decimal_pos <= -4 || decimal_pos > FMT_FLOAT_DEFAULT_PRECISION)){
     char text[64];
     i32 written = dot_snprintf(text, sizeof(text), "%g", value);
-    fmt_buffer_write(buffer, text, DOT_MAX(written, 0));
+    fmt_buffer_write(buffer, text, Max(written, 0));
     return;
   }
-  i32 fraction_count = decimal_pos > 0 ? DOT_MAX(kept_count - decimal_pos, 0) : -decimal_pos + kept_count;
+  i32 fraction_count = decimal_pos > 0 ? Max(kept_count - decimal_pos, 0) : -decimal_pos + kept_count;
   fmt_float_digits(buffer, negative, digits, kept_count, decimal_pos, fraction_count);
 }
 
@@ -327,7 +327,7 @@ fmt_render_arg(FMT_Buffer *buffer, FMT_Arg arg, FMT_Spec spec)
   case FMT_ArgKind_Str8:{
                           i64 size = arg.str8.size;
                           if(spec.precision >= 0){
-                            size = DOT_MIN(size, spec.precision);
+                            size = Min(size, spec.precision);
                           }
                           fmt_bad_spec(buffer, spec);
                           fmt_buffer_write(buffer, arg.str8.str, size);
@@ -337,7 +337,7 @@ fmt_render_arg(FMT_Buffer *buffer, FMT_Arg arg, FMT_Spec spec)
                           const char *cstr = arg.cstr ? arg.cstr : "(null)";
                           i64 size = cast(i64)strlen(cstr);
                           if(spec.precision >= 0){
-                            size = DOT_MIN(size, spec.precision);
+                            size = Min(size, spec.precision);
                           }
                           fmt_bad_spec(buffer, spec);
                           fmt_buffer_write(buffer, cstr, size);
@@ -444,12 +444,12 @@ fmt_pad(FMT_Buffer *buffer, i64 start_size, i64 start_needed_size, FMT_Spec spec
     i64 moved_start = start_size + left_count;
     i64 kept_size   = 0;
     if(moved_start < buffer->capacity){
-      kept_size = DOT_MIN(stored_size, buffer->capacity - moved_start);
+      kept_size = Min(stored_size, buffer->capacity - moved_start);
     }
     if(kept_size > 0){
       MemoryCopy(buffer->data + moved_start, buffer->data + start_size, kept_size);
     }
-    i64 fill_count = DOT_MIN(left_count, buffer->capacity - start_size);
+    i64 fill_count = Min(left_count, buffer->capacity - start_size);
     if(fill_count > 0){
       memset(buffer->data + start_size, spec.fill, fill_count);
     }
@@ -507,7 +507,7 @@ fmt_parse_spec(char *at, FMT_Spec *out_spec)
 
   u32 width = 0;
   while(char_is_digit(cast(u8)*at)){
-    width = DOT_MIN(width * 10 + cast(u32)(*at - '0'), 0xFFFF);
+    width = Min(width * 10 + cast(u32)(*at - '0'), 0xFFFF);
     at += 1;
   }
   spec.width = cast(u16)width;
@@ -519,7 +519,7 @@ fmt_parse_spec(char *at, FMT_Spec *out_spec)
     }
     i32 precision = 0;
     while(char_is_digit(cast(u8)*at)){
-      precision = DOT_MIN(precision * 10 + (*at - '0'), 999);
+      precision = Min(precision * 10 + (*at - '0'), 999);
       at += 1;
     }
     spec.precision = cast(i16)precision;

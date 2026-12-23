@@ -188,8 +188,8 @@ dot_window_init(DOT_Window *window, String8 window_name)
   break;
   default: log_warning("Unknown window mode {}", fmt_uint(dot_g_window_mode)); break;
   }
-  dot_g_window_dimension.x = DOT_MAX(dot_g_window_dimension.x, 500);
-  dot_g_window_dimension.y = DOT_MAX(dot_g_window_dimension.y, 500);
+  dot_g_window_dimension.x = Max(dot_g_window_dimension.x, 500);
+  dot_g_window_dimension.y = Max(dot_g_window_dimension.y, 500);
   RGFW_window *rgfw = RGFW_createWindow("Super Final DOT Engine", 0, 0, dot_g_window_dimension.x, dot_g_window_dimension.y, flags);
   RGFW_window_setExitKey(rgfw, RGFW_keyEscape);
   window->backend = rgfw;
