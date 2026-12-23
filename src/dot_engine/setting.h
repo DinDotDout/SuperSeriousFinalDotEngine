@@ -65,7 +65,7 @@ LINKER_SECTION_ITEM(DOT_Setting) dot_g_setting_##var = { \
 internal u64
 dot__setting_key_hasheq(HashMapOpKind op, void *a, void *b, u64 key_size)
 {
-  DOT_UNUSED(key_size);
+  Unused(key_size);
   DOT_SettingKey *ka = cast(DOT_SettingKey*) a;
   DOT_SettingKey *kb = cast(DOT_SettingKey*) b;
   switch(op){

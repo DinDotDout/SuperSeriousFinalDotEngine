@@ -51,8 +51,8 @@ typedef u32 RN_RenderGraphOrderFlags;
 enum
 {
   RN_RenderGraphOrderBit_Read       = 0,
-  RN_RenderGraphOrderBit_Write      = DOT_BIT(0),
-  RN_RenderGraphOrderBit_Concurrent = DOT_BIT(1),
+  RN_RenderGraphOrderBit_Write      = Bit(0),
+  RN_RenderGraphOrderBit_Concurrent = Bit(1),
 };
 
 typedef u32 RN_RenderGraphOrderMask;

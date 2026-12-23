@@ -40,7 +40,7 @@ internal inline void
 dot_cgltf_free(void *user, void* ptr)
 {
   log_info("freeing memory {}", fmt_ptr(ptr));
-  DOT_UNUSED(user, ptr);
+  Unused(user, ptr);
 }
 
 internal inline void *

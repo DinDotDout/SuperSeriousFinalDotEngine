@@ -139,7 +139,7 @@ rn_render_graph_resource_used_and_transient(RN_RenderGraphResourceData *data)
 internal u64
 rn_render_graph_cached_texture_key_hasheq(HashMapOpKind op, void *a, void *b, u64 key_size)
 {
-  DOT_UNUSED(key_size);
+  Unused(key_size);
   RN_RenderGraphCachedTextureKey *ka = cast(RN_RenderGraphCachedTextureKey*) a;
   RN_RenderGraphCachedTextureKey *kb = cast(RN_RenderGraphCachedTextureKey*) b;
   u64 result = 0;
@@ -620,7 +620,7 @@ rn_render_graph_realize(RN_RenderCtx *renderer, RN_RenderGraph *graph)
       cached->key       = key;
       cached->heap_size = data->heap_size_align.size;
       cached->texture   = rn_texture_create_placed(renderer, &data->desc.texture_desc, graph->transient_heap, data->heap_offset);
-      b32 is_render_target = DOT_BITS_MATCH(data->desc.texture_desc.texture_usage_flags, RB_TextureUsageBit_RenderTarget);
+      b32 is_render_target = BitMaskHasAll(data->desc.texture_desc.texture_usage_flags, RB_TextureUsageBit_RenderTarget);
       if(is_render_target){
         RB_RenderViewDesc render_view_desc = {0};
         cached->render_view = rn_render_view_create(renderer, cached->texture.handle, render_view_desc);
@@ -777,14 +777,14 @@ DOT_TEST_SUITE(rn_render_graph_tests)
     DOT_TEST_CHECK(test, "Shadow write -> opaque read",
       after_shadow->before.stage_flags == RB_StageBit_DepthStencilTests
       && after_shadow->before.access_flags == RB_AccessBit_DepthStencilWrite
-      && DOT_BITS_MATCH(after_shadow->after.stage_flags, RB_StageBit_Fragment)
-      && DOT_BITS_MATCH(after_shadow->after.access_flags, RB_AccessBit_ShaderRead));
+      && BitMaskHasAll(after_shadow->after.stage_flags, RB_StageBit_Fragment)
+      && BitMaskHasAll(after_shadow->after.access_flags, RB_AccessBit_ShaderRead));
 
     RN_RenderGraphBarrier *after_opaque = &arr_get(graph.batch_barriers, 2);
     DOT_TEST_CHECK(test, "Opaque writes -> clouds color and depth read",
       after_opaque->before.stage_flags == (RB_StageBit_ColorOutput | RB_StageBit_DepthStencilTests)
       && after_opaque->before.access_flags == (RB_AccessBit_ColorWrite | RB_AccessBit_DepthStencilWrite)
-      && DOT_BITS_MATCH(after_opaque->after.access_flags,RB_AccessBit_ColorWrite | RB_AccessBit_ShaderRead));
+      && BitMaskHasAll(after_opaque->after.access_flags,RB_AccessBit_ColorWrite | RB_AccessBit_ShaderRead));
 
     RN_RenderGraphResourceData *output_color_data = rn_render_graph_resource_data(&graph, output_color);
     RN_RenderGraphResourceData *shadow_map_data   = rn_render_graph_resource_data(&graph, shadow_map);
@@ -807,9 +807,9 @@ DOT_TEST_SUITE(rn_render_graph_tests)
     rn_render_graph_compile(&graph);
     RN_RenderGraphBarrier *frame_start = &arr_get(graph.batch_barriers, 0);
     DOT_TEST_CHECK(test, "Next build waits on the previous one's last uses",
-      DOT_BITS_MATCH(frame_start->before.stage_flags, RB_StageBit_ColorOutput | RB_StageBit_Fragment)
-      && DOT_BITS_MATCH(frame_start->before.access_flags, RB_AccessBit_ColorWrite)
-      && DOT_BITS_MATCH(frame_start->after.stage_flags,RB_StageBit_DepthStencilTests | RB_StageBit_ColorOutput));
+      BitMaskHasAll(frame_start->before.stage_flags, RB_StageBit_ColorOutput | RB_StageBit_Fragment)
+      && BitMaskHasAll(frame_start->before.access_flags, RB_AccessBit_ColorWrite)
+      && BitMaskHasAll(frame_start->after.stage_flags,RB_StageBit_DepthStencilTests | RB_StageBit_ColorOutput));
     MemoryZeroStruct(&graph.previous_execution_last_access);
   }
 
@@ -981,8 +981,8 @@ DOT_TEST_SUITE(rn_render_graph_tests)
     RN_RenderGraphBarrier *before_batch_2 = &arr_get(graph.batch_barriers, 2);
     RN_RenderGraphBarrier *before_batch_3 = &arr_get(graph.batch_barriers, 3);
     DOT_TEST_CHECK(test, "Shadow map read group gets its barrier before its first reader",
-      DOT_BITS_MATCH(before_batch_2->before.stage_flags, RB_StageBit_DepthStencilTests)
-      && DOT_BITS_MATCH(before_batch_2->before.access_flags, RB_AccessBit_DepthStencilWrite));
+      BitMaskHasAll(before_batch_2->before.stage_flags, RB_StageBit_DepthStencilTests)
+      && BitMaskHasAll(before_batch_2->before.access_flags, RB_AccessBit_DepthStencilWrite));
     DOT_TEST_CHECK(test, "Light waits only on Denoise",
       before_batch_3->before.stage_flags == RB_StageBit_Compute
       && before_batch_3->before.access_flags == RB_AccessBit_ShaderWrite);

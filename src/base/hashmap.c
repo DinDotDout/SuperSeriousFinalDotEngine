@@ -62,7 +62,7 @@ hm__hasheq_bytes(HashMapOpKind op, void *a, void *b, u64 key_size)
 internal u64
 hm__hasheq_string8(HashMapOpKind op, void *a, void *b, u64 key_size)
 {
-  DOT_UNUSED(key_size);
+  Unused(key_size);
   String8 *sa = cast(String8*) a;
   String8 *sb = cast(String8*) b;
   switch(op){

@@ -75,7 +75,7 @@ rn_shadow_setup(RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, voi
 internal void
 rn_shadow_prepare(RN_FrameRecordCtx *record, RN_RenderGraph *graph, RN_RenderGraphBlackboard *blackboard, void *module)
 {
-  DOT_UNUSED(module);
+  Unused(module);
   RN_ShadowData *data = rn_g_shadow_data;
   b32 has_shadow_map = rn_render_graph_resource_valid(blackboard->shadow_map);
   if(!has_shadow_map){

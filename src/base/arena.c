@@ -37,7 +37,7 @@ _arena_create(ArenaInitParams *params)
 internal void
 _arena_pop_to(Arena *arena, u64 pos, SourceLocation location)
 {
-  DOT_UNUSED(location);
+  Unused(location);
   u64 new_used = ClampBot(ARENA_HEADER_SIZE_B, pos);
   ASAN_POISON(arena->base + new_used, arena->reserved - new_used);
   arena->used = new_used;
@@ -102,7 +102,7 @@ _arena_push(Arena *arena, u64 alloc_size, u64 alignment, b32 should_zero, Source
   if(need_more_pages){
     i64 needed_memory = arena->used - arena->committed;
 
-    b32 large_pages = DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages);
+    b32 large_pages = BitMaskHasAll(arena->flags, ArenaFlags_LargePages);
     u64 page_size = large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
     usize need_aligned = AlignPow2(needed_memory, page_size);
     usize commit_size  = Max(arena->commit_size, need_aligned);
@@ -151,7 +151,7 @@ arena_to_string(Arena *arena)
     return str;
   }
 
-  b32 large_pages = DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages);
+  b32 large_pages = BitMaskHasAll(arena->flags, ArenaFlags_LargePages);
   const u64 page_size = large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
 
   const u64 committed_pages = arena->committed / page_size;
@@ -185,7 +185,7 @@ arena_print_debug(Arena *arena)
     return;
   }
 
-  b32 large_pages = DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages);
+  b32 large_pages = BitMaskHasAll(arena->flags, ArenaFlags_LargePages);
   const u64 page_size = large_pages ? OS_LARGE_PAGE_SIZE : OS_REGULAR_PAGE_SIZE;
 
   const u64 committed_pages = arena->committed / page_size;
@@ -296,7 +296,7 @@ test_large_pages_fn(void)
     .large_pages = true
     );
 
-  DOT_TEST_CHECK(test, "Large pages flag", DOT_BITS_MATCH(arena->flags, ArenaFlags_LargePages));
+  DOT_TEST_CHECK(test, "Large pages flag", BitMaskHasAll(arena->flags, ArenaFlags_LargePages));
   DOT_TEST_CHECK(test, "Commit LP aligned", arena->committed % OS_LARGE_PAGE_SIZE == 0);
   DOT_TEST_CHECK(test, "Reserve LP aligned", arena->reserved % OS_LARGE_PAGE_SIZE == 0);
 

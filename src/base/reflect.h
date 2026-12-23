@@ -208,7 +208,7 @@ LINKER_SECTION_DECLARE(RFL_TagDef);
 #define rfl_type_def(T)                 (&rfl_g_type_##T)
 #define reflect_type(T)                 ((void)T##_type_is_not_reflected_use_Reflect, rfl_g_type_##T.canonical)
 #define reflect_enum(T)                 ((void)T##_enum_is_not_reflected_use_Reflect, rfl_g_type_##T.canonical)
-#define rfl_any(T, ptr)                 ((RFL_Any){ .type = reflect_type(T), .data = TYPE_CHECKED((T*)0, (ptr)) })
+#define rfl_any(T, ptr)                 ((RFL_Any){ .type = reflect_type(T), .data = TypeCheck((T*)0, (ptr)) })
 #define rfl_string8_from_enum(T, value) rfl__string8_from_enum(reflect_enum(T), cast(i64)(value))
 
 ////////////////////////////////

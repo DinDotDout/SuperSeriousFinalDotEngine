@@ -342,7 +342,7 @@ rn_gpu_timestamp_write(RN_FrameRecordCtx *record)
 void
 rn_gpu_profile_begin(RN_FrameRecordCtx *record, String8 name, SourceLocation location, String8 func)
 {
-  DOT_UNUSED(location, func);
+  Unused(location, func);
   rb_cmd_list_debug_label_begin(record->cmd, name);
 #if DOT_ENABLED(TRACY_ENABLE)
   if(record->gpu_profile_enabled){
@@ -387,7 +387,7 @@ rn_gpu_profile_collect(RN_RenderCtx *renderer, RN_FrameSlot *frame_slot)
     }
   }
 #else
-  DOT_UNUSED(renderer);
+  Unused(renderer);
 #endif
   frame_slot->timestamp_count = 0;
 }
@@ -395,7 +395,7 @@ rn_gpu_profile_collect(RN_RenderCtx *renderer, RN_FrameSlot *frame_slot)
 internal void
 rn_gpu_profile_init(RN_RenderCtx *renderer, RB_DeviceInfo *device_info)
 {
-  DOT_UNUSED(renderer, device_info);
+  Unused(renderer, device_info);
 #if DOT_ENABLED(TRACY_ENABLE)
   b32 device_has_timestamps = device_info->timestamp_period_ns > 0.0f;
   if(!device_has_timestamps){
@@ -1053,7 +1053,7 @@ rn_shader_reload_poll(RN_RenderCtx *renderer)
     scratch_end(s);
   }
 #else
-  DOT_UNUSED(renderer);
+  Unused(renderer);
 #endif
 }
 

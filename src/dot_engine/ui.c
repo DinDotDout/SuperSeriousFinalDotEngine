@@ -204,7 +204,7 @@ dot_ui_view_color(DOT_UICtx *ctx, char *label, RFL_Any v)
 internal void
 dot_ui_view_hidden(DOT_UICtx *ctx, char *label, RFL_Any v)
 {
-  DOT_UNUSED(ctx, label, v);
+  Unused(ctx, label, v);
 }
 
 internal void
@@ -349,7 +349,7 @@ dot_ui_view_any(DOT_UICtx *ctx, char *label, RFL_Any v)
 internal void
 dot_ui_clipboard_paste(nk_handle usr, struct nk_text_edit *edit)
 {
-  DOT_UNUSED(usr);
+  Unused(usr);
   String8 text = dot_window_get_clipboard();
   if(text.size){
     nk_textedit_paste(edit, text.cstr, cast(int)text.size);
@@ -359,7 +359,7 @@ dot_ui_clipboard_paste(nk_handle usr, struct nk_text_edit *edit)
 internal void
 dot_ui_clipboard_copy(nk_handle usr, const char *text, int len)
 {
-  DOT_UNUSED(usr);
+  Unused(usr);
   if(!len) return;
   String8 res = str8_make(cast(u8*)text, cast(u64)len);
   dot_window_set_clipboard(res);

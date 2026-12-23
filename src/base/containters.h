@@ -12,7 +12,7 @@ internal void *ptr_replace(void *dst, void *src); // Returns old value in dst
 ///
 /// Use _NEXT versions direction if "next" field has some other name
 
-#define PTR_REPLACE_CHECKED(dst, src) (cast_typeof(dst) ptr_replace(&(dst), TYPE_CHECKED(dst, src)))
+#define PTR_REPLACE_CHECKED(dst, src) (cast_typeof(dst) ptr_replace(&(dst), TypeCheck(dst, src)))
 
 #define SLL_STACK_PUSH(top, node) SLL_STACK_PUSH_NEXT(top, node, next)
 #define SLL_STACK_PUSH_NEXT(top, node, next)  ((node)->next = PTR_REPLACE_CHECKED(top, node))

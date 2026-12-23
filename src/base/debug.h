@@ -99,10 +99,10 @@ internal void log__stacktrace_item(OS_StacktraceItem *item);
     } \
   }while(0)
 #else
-#   define log_debug_at(location, ...)         do{ DOT_UNUSED(location, __VA_ARGS__); }while(0)
-#   define log_info_at(location, ...)          do{ DOT_UNUSED(location, __VA_ARGS__); }while(0)
-#   define log_warning_at(location, ...)       do{ DOT_UNUSED(location, __VA_ARGS__); }while(0)
-#   define log_warning_once(...)               do{ DOT_UNUSED(__VA_ARGS__); }while(0)
+#   define log_debug_at(location, ...)         do{ Unused(location, __VA_ARGS__); }while(0)
+#   define log_info_at(location, ...)          do{ Unused(location, __VA_ARGS__); }while(0)
+#   define log_warning_at(location, ...)       do{ Unused(location, __VA_ARGS__); }while(0)
+#   define log_warning_once(...)               do{ Unused(__VA_ARGS__); }while(0)
 #endif // !DOT_DEBUG
 
 #define log_debug(...)      log_debug_at(SourceLocation(), __VA_ARGS__)
@@ -138,7 +138,7 @@ internal void log__stacktrace_item(OS_StacktraceItem *item);
     } \
   }while(0)
 #else
-#   define AssertAt(location, cond, ...)  do{ DOT_UNUSED(location, cond, "" __VA_ARGS__); }while(0)
+#   define AssertAt(location, cond, ...)  do{ Unused(location, cond, "" __VA_ARGS__); }while(0)
 #endif // !DOT_DEBUG
 
 #define Assert(cond, ...)       AssertAt(SourceLocation(), cond, __VA_ARGS__)
@@ -169,7 +169,7 @@ typedef struct DOT_DebugName8
 #   define DOT_DebugName32(field)
 #   define DOT_DebugName16(field)
 #   define DOT_DebugName8(field)
-#   define DOT_DebugNameSet(field, str8)    DOT_UNUSED(str8)
+#   define DOT_DebugNameSet(field, str8)    Unused(str8)
 #   define DOT_DebugNameGet(field)          (str8())
 #endif
 

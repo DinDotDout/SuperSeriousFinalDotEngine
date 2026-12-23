@@ -52,7 +52,7 @@ os_ctx_create(void)
 internal void
 os_signal_handler(int sig, siginfo_t *_info, void *_arg)
 {
-  DOT_UNUSED(_info, _arg);
+  Unused(_info, _arg);
   local_persist volatile u32 handler_entered = 0;
   u32 previous_entered      = ins_atomic_u32_eval_cond_assign(&handler_entered, 1, 0);
   b32 other_signal_handling = previous_entered != 0;
@@ -517,7 +517,7 @@ rw_mutex_lock(RWMutex mutex, RW_Mode mode)
 internal void
 rw_mutex_unlock(RWMutex mutex, RW_Mode mode)
 {
-  DOT_UNUSED(mode);
+  Unused(mode);
   OS_RWMutexEntry *entry = cast(OS_RWMutexEntry*)mutex.handle;
   pthread_rwlock_unlock(&entry->rw_lock);
 }

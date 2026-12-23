@@ -107,7 +107,7 @@ os_stacktrace_frame_push_entry(OS_StacktraceFrame *frame, String8 func, String8 
   no_inline internal void
 os_stacktrace_walk(u32 skip_frame_count, OS_StacktraceItemFn *item_fn)
 {
-  DOT_UNUSED(skip_frame_count, item_fn);
+  Unused(skip_frame_count, item_fn);
 #if DOT_DEBUG
   void *frames[OS_STACKTRACE_MAX_FRAMES];
   u32 frame_count = os_stacktrace_capture(frames, OS_STACKTRACE_MAX_FRAMES);
@@ -277,7 +277,7 @@ os_cpu_timer_estimate_freq(void)
 internal b32
 os_window_system_is_native(OS_WindowSystemKind kind)
 {
-  DOT_UNUSED(kind);
+  Unused(kind);
 #if DOT_OS_WINDOWS
   return(kind == OS_WindowSystemKind_Win32);
 #elif DOT_OS_LINUX

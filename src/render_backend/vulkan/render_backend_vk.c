@@ -568,9 +568,9 @@ rb_vk_queue_families_select(RB_VK_BackendCtx *backend, VkPhysicalDevice gpu)
   for(u32 family = 0; family < family_count; ++family){
     VkQueueFamilyProperties *properties = &family_properties[family];
     VkQueueFlags flags = properties->queueFlags;
-    b32 has_graphics = DOT_BITS_MATCH(flags, VK_QUEUE_GRAPHICS_BIT);
-    b32 has_compute  = DOT_BITS_MATCH(flags, VK_QUEUE_COMPUTE_BIT);
-    b32 has_transfer = DOT_BITS_MATCH(flags, VK_QUEUE_TRANSFER_BIT);
+    b32 has_graphics = BitMaskHasAll(flags, VK_QUEUE_GRAPHICS_BIT);
+    b32 has_compute  = BitMaskHasAll(flags, VK_QUEUE_COMPUTE_BIT);
+    b32 has_transfer = BitMaskHasAll(flags, VK_QUEUE_TRANSFER_BIT);
     b32 is_copy_only = has_transfer && (flags & ~copy_only_allowed) == 0;
 
     RB_QueueKind kind = RB_QueueKind_Max;
@@ -1122,8 +1122,8 @@ rb_vk_aspect_from_format(RB_FormatKind format)
 {
   const RB_TextureFormatInfo format_info = rb_texture_format_info_from_format(format);
   VkImageAspectFlags aspect = 0;
-  aspect |= DOT_BITS_MATCH(format_info.format_flags, RB_TextureFormatBit_Depth)   ? VK_IMAGE_ASPECT_DEPTH_BIT : 0;
-  aspect |= DOT_BITS_MATCH(format_info.format_flags, RB_TextureFormatBit_Stencil) ? VK_IMAGE_ASPECT_STENCIL_BIT : 0;
+  aspect |= BitMaskHasAll(format_info.format_flags, RB_TextureFormatBit_Depth)   ? VK_IMAGE_ASPECT_DEPTH_BIT : 0;
+  aspect |= BitMaskHasAll(format_info.format_flags, RB_TextureFormatBit_Stencil) ? VK_IMAGE_ASPECT_STENCIL_BIT : 0;
   return(aspect ? aspect : VK_IMAGE_ASPECT_COLOR_BIT);
 }
 
@@ -1131,12 +1131,12 @@ internal VkImageUsageFlags
 rb_vk_image_usage_from_texture_usage(RB_FormatKind format, RB_TextureUsageFlags usage)
 {
   VkImageUsageFlags image_usage = VK_IMAGE_USAGE_SAMPLED_BIT;
-  image_usage |= DOT_BITS_MATCH(usage, RB_TextureUsageBit_Compute) ? VK_IMAGE_USAGE_STORAGE_BIT : 0;
+  image_usage |= BitMaskHasAll(usage, RB_TextureUsageBit_Compute) ? VK_IMAGE_USAGE_STORAGE_BIT : 0;
   if(rb_vk_aspect_from_format(format) != VK_IMAGE_ASPECT_COLOR_BIT){
     image_usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
   }else{
     image_usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    image_usage |= DOT_BITS_MATCH(usage, RB_TextureUsageBit_RenderTarget) ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : 0;
+    image_usage |= BitMaskHasAll(usage, RB_TextureUsageBit_RenderTarget) ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : 0;
   }
   return(image_usage);
 }
@@ -1145,12 +1145,12 @@ internal VkFormatFeatureFlags2
 rb_vk_format_features_from_image_usage(VkImageUsageFlags image_usage)
 {
   VkFormatFeatureFlags2 features = 0;
-  features |= DOT_BITS_MATCH(image_usage, VK_IMAGE_USAGE_SAMPLED_BIT)                  ? VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT : 0;
-  features |= DOT_BITS_MATCH(image_usage, VK_IMAGE_USAGE_STORAGE_BIT)                  ? VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT | VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT : 0;
-  features |= DOT_BITS_MATCH(image_usage, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)         ? VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT : 0;
-  features |= DOT_BITS_MATCH(image_usage, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) ? VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT : 0;
-  features |= DOT_BITS_MATCH(image_usage, VK_IMAGE_USAGE_TRANSFER_SRC_BIT)             ? VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT : 0;
-  features |= DOT_BITS_MATCH(image_usage, VK_IMAGE_USAGE_TRANSFER_DST_BIT)             ? VK_FORMAT_FEATURE_2_TRANSFER_DST_BIT : 0;
+  features |= BitMaskHasAll(image_usage, VK_IMAGE_USAGE_SAMPLED_BIT)                  ? VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT : 0;
+  features |= BitMaskHasAll(image_usage, VK_IMAGE_USAGE_STORAGE_BIT)                  ? VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT | VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT : 0;
+  features |= BitMaskHasAll(image_usage, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)         ? VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT : 0;
+  features |= BitMaskHasAll(image_usage, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) ? VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT : 0;
+  features |= BitMaskHasAll(image_usage, VK_IMAGE_USAGE_TRANSFER_SRC_BIT)             ? VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT : 0;
+  features |= BitMaskHasAll(image_usage, VK_IMAGE_USAGE_TRANSFER_DST_BIT)             ? VK_FORMAT_FEATURE_2_TRANSFER_DST_BIT : 0;
   return(features);
 }
 
@@ -1161,7 +1161,7 @@ rb_vk_texture_format_supported(RB_Device device_h, RB_FormatKind format_kind, RB
   VkImageUsageFlags     image_usage       = rb_vk_image_usage_from_texture_usage(format_kind, usage);
   VkFormatFeatureFlags2 required_features = rb_vk_format_features_from_image_usage(image_usage);
   VkFormatFeatureFlags2 features          = backend->device.optimal_tiling_format_features[format_kind];
-  b32 is_supported = DOT_BITS_MATCH(features, required_features);
+  b32 is_supported = BitMaskHasAll(features, required_features);
   return(is_supported);
 }
 
@@ -1189,7 +1189,7 @@ rb_vk_image_create_info_from_texture_desc(RB_VK_BackendCtx *backend, RB_TextureD
 
   VkFormatFeatureFlags2 sampled_features = VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT;
   VkFormatFeatureFlags2 storage_features = rb_vk_format_features_from_image_usage(VK_IMAGE_USAGE_STORAGE_BIT);
-  b32 has_storage_usage = DOT_BITS_MATCH(info->usage, VK_IMAGE_USAGE_STORAGE_BIT);
+  b32 has_storage_usage = BitMaskHasAll(info->usage, VK_IMAGE_USAGE_STORAGE_BIT);
   u32 view_format_count = 0;
   create_info->view_formats[view_format_count++] = info->format;
   if(desc->is_format_mutable){
@@ -1199,8 +1199,8 @@ rb_vk_image_create_info_from_texture_desc(RB_VK_BackendCtx *backend, RB_TextureD
         continue;
       }
       VkFormatFeatureFlags2 view_features = backend->device.optimal_tiling_format_features[view_format];
-      b32 is_sampleable = DOT_BITS_MATCH(view_features, sampled_features);
-      b32 is_storable   = has_storage_usage && DOT_BITS_MATCH(view_features, storage_features);
+      b32 is_sampleable = BitMaskHasAll(view_features, sampled_features);
+      b32 is_storable   = has_storage_usage && BitMaskHasAll(view_features, storage_features);
       if(!is_sampleable && !is_storable){
         continue;
       }
@@ -2706,7 +2706,7 @@ rb_vk_device_create(OS_NativeWindow window, const RB_DeviceDesc *desc)
     VkFormat preferred = rb_vk_format_from_format_kind(desc->depth_format);
     VkFormatFeatureFlags2 features = backend->device.optimal_tiling_format_features[desc->depth_format];
     VkFormatFeatureFlags2 need     = VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT;
-    if(DOT_BITS_MATCH(features, need)){
+    if(BitMaskHasAll(features, need)){
       backend->depth_format = preferred;
     }else{
       log_warning("Depth format {} unsupported, falling back to D16_UNORM", fmt_str8(rfl_string8_from_enum(RB_FormatKind, desc->depth_format)));
@@ -2718,7 +2718,7 @@ rb_vk_device_create(OS_NativeWindow window, const RB_DeviceDesc *desc)
     VkFormat preferred = rb_vk_format_from_format_kind(desc->output_color_format);
     VkFormatFeatureFlags2 features = backend->device.optimal_tiling_format_features[desc->output_color_format];
     VkFormatFeatureFlags2 need     = VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BLEND_BIT | VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT;
-    if(DOT_BITS_MATCH(features, need)){
+    if(BitMaskHasAll(features, need)){
       backend->output_color_format = preferred;
     }else{
       log_warning("Output color format {} unsupported, falling back to Rgba16_Float", fmt_str8(rfl_string8_from_enum(RB_FormatKind, desc->output_color_format)));
@@ -3187,18 +3187,18 @@ internal VkPipelineStageFlags2
 rb_vk_pipeline_stage_flags2_from_rb_stage(RB_StageFlags stage)
 {
   VkPipelineStageFlags2 flags = 0;
-  if(DOT_BITS_ANY(stage, RB_StageBit_Indirect))          flags |= VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT;
-  if(DOT_BITS_ANY(stage, RB_StageBit_IndexInput))        flags |= VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT;
-  if(DOT_BITS_ANY(stage, RB_StageBit_Vertex))            flags |= VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
-  if(DOT_BITS_ANY(stage, RB_StageBit_Task))              flags |= VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT;
-  if(DOT_BITS_ANY(stage, RB_StageBit_Mesh))              flags |= VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT;
-  if(DOT_BITS_ANY(stage, RB_StageBit_DepthStencilTests)) flags |= VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
-  if(DOT_BITS_ANY(stage, RB_StageBit_Fragment))          flags |= VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-  if(DOT_BITS_ANY(stage, RB_StageBit_ColorOutput))       flags |= VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-  if(DOT_BITS_ANY(stage, RB_StageBit_Compute))           flags |= VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-  if(DOT_BITS_ANY(stage, RB_StageBit_Transfer))          flags |= VK_PIPELINE_STAGE_2_COPY_BIT;
-  if(DOT_BITS_ANY(stage, RB_StageBit_Host))              flags |= VK_PIPELINE_STAGE_2_HOST_BIT;
-  if(DOT_BITS_ANY(stage, RB_StageBit_AllCommands))       flags |= VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+  if(BitMaskHasAny(stage, RB_StageBit_Indirect))          flags |= VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT;
+  if(BitMaskHasAny(stage, RB_StageBit_IndexInput))        flags |= VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT;
+  if(BitMaskHasAny(stage, RB_StageBit_Vertex))            flags |= VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
+  if(BitMaskHasAny(stage, RB_StageBit_Task))              flags |= VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT;
+  if(BitMaskHasAny(stage, RB_StageBit_Mesh))              flags |= VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT;
+  if(BitMaskHasAny(stage, RB_StageBit_DepthStencilTests)) flags |= VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+  if(BitMaskHasAny(stage, RB_StageBit_Fragment))          flags |= VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+  if(BitMaskHasAny(stage, RB_StageBit_ColorOutput))       flags |= VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+  if(BitMaskHasAny(stage, RB_StageBit_Compute))           flags |= VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+  if(BitMaskHasAny(stage, RB_StageBit_Transfer))          flags |= VK_PIPELINE_STAGE_2_COPY_BIT;
+  if(BitMaskHasAny(stage, RB_StageBit_Host))              flags |= VK_PIPELINE_STAGE_2_HOST_BIT;
+  if(BitMaskHasAny(stage, RB_StageBit_AllCommands))       flags |= VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
   return(flags);
 }
 
@@ -3206,17 +3206,17 @@ internal VkAccessFlags2
 rb_vk_access_flags_from_rb_access(RB_AccessFlags access)
 {
   VkAccessFlags2 flags = 0;
-  if(DOT_BITS_ANY(access, RB_AccessBit_TransferRead))      flags |= VK_ACCESS_2_TRANSFER_READ_BIT;
-  if(DOT_BITS_ANY(access, RB_AccessBit_TransferWrite))     flags |= VK_ACCESS_2_TRANSFER_WRITE_BIT;
-  if(DOT_BITS_ANY(access, RB_AccessBit_ShaderRead))        flags |= VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
-  if(DOT_BITS_ANY(access, RB_AccessBit_ShaderWrite))       flags |= VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-  if(DOT_BITS_ANY(access, RB_AccessBit_ColorRead))         flags |= VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT;
-  if(DOT_BITS_ANY(access, RB_AccessBit_ColorWrite))        flags |= VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-  if(DOT_BITS_ANY(access, RB_AccessBit_DepthStencilRead))  flags |= VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
-  if(DOT_BITS_ANY(access, RB_AccessBit_DepthStencilWrite)) flags |= VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-  if(DOT_BITS_ANY(access, RB_AccessBit_IndirectRead))      flags |= VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT;
-  if(DOT_BITS_ANY(access, RB_AccessBit_IndexRead))         flags |= VK_ACCESS_2_INDEX_READ_BIT;
-  if(DOT_BITS_ANY(access, RB_AccessBit_HostRead))          flags |= VK_ACCESS_2_HOST_READ_BIT;
+  if(BitMaskHasAny(access, RB_AccessBit_TransferRead))      flags |= VK_ACCESS_2_TRANSFER_READ_BIT;
+  if(BitMaskHasAny(access, RB_AccessBit_TransferWrite))     flags |= VK_ACCESS_2_TRANSFER_WRITE_BIT;
+  if(BitMaskHasAny(access, RB_AccessBit_ShaderRead))        flags |= VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+  if(BitMaskHasAny(access, RB_AccessBit_ShaderWrite))       flags |= VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+  if(BitMaskHasAny(access, RB_AccessBit_ColorRead))         flags |= VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT;
+  if(BitMaskHasAny(access, RB_AccessBit_ColorWrite))        flags |= VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+  if(BitMaskHasAny(access, RB_AccessBit_DepthStencilRead))  flags |= VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+  if(BitMaskHasAny(access, RB_AccessBit_DepthStencilWrite)) flags |= VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+  if(BitMaskHasAny(access, RB_AccessBit_IndirectRead))      flags |= VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT;
+  if(BitMaskHasAny(access, RB_AccessBit_IndexRead))         flags |= VK_ACCESS_2_INDEX_READ_BIT;
+  if(BitMaskHasAny(access, RB_AccessBit_HostRead))          flags |= VK_ACCESS_2_HOST_READ_BIT;
   return(flags);
 }
 
@@ -3317,8 +3317,8 @@ rb_vk_cmd_list_render_pass_begin(RB_CommandList cmd_list_h, RB_RenderingDesc *de
   VkCommandBuffer vk_cmd = cmd->vk_cmd;
   RB_VK_Procedures *vk   = &cmd->allocator->backend->procedures;
 
-  b32 resuming   = DOT_BITS_ANY(flags, RB_RenderingBit_Resuming);
-  b32 suspending = DOT_BITS_ANY(flags, RB_RenderingBit_Suspending);
+  b32 resuming   = BitMaskHasAny(flags, RB_RenderingBit_Resuming);
+  b32 suspending = BitMaskHasAny(flags, RB_RenderingBit_Suspending);
 
   VkRenderingAttachmentInfo color_infos[RB_IMAGE_OUTPUTS_MAX] = {0};
   u32 color_attachement_count = 0;
@@ -3934,16 +3934,16 @@ rb_vk_find_memory_type(RB_VK_BackendCtx *backend, u32 type_bits, RB_VK_GpuMemory
     }
     VkMemoryPropertyFlags flags = memory_properties.memoryTypes[i].propertyFlags;
 
-    if(DOT_BITS_ANY(flags, RB_VK_MEMORY_TYPE_ALWAYS_FORBIDDEN))
+    if(BitMaskHasAny(flags, RB_VK_MEMORY_TYPE_ALWAYS_FORBIDDEN))
       continue;
 
-    if(DOT_BITS_ANY(flags, properties.forbidden))
+    if(BitMaskHasAny(flags, properties.forbidden))
       continue;
 
-    if(!DOT_BITS_MATCH(flags, properties.required))
+    if(!BitMaskHasAll(flags, properties.required))
       continue;
 
-    if(properties.preferred && DOT_BITS_MATCH(flags, properties.preferred)){
+    if(properties.preferred && BitMaskHasAll(flags, properties.preferred)){
       u32 heap_idx = memory_properties.memoryTypes[i].heapIndex;
       VkDeviceSize available = memory_properties.memoryHeaps[heap_idx].size;
       if(backend->device.has_memory_budget){

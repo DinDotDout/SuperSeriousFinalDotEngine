@@ -25,7 +25,7 @@ enum
 
 typedef enum ArenaFlags
 {
-  ArenaFlags_LargePages = DOT_BIT(0),
+  ArenaFlags_LargePages = Bit(0),
 }ArenaFlags;
 
 struct Arena

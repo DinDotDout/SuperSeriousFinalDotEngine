@@ -80,22 +80,15 @@
 // Unused
 
 // Type checks expr without evaluating it
-#define NOOP(expr)  ((void)sizeof(expr))
-
-#define DOT_UNUSED(...) NOOP((__VA_ARGS__, 0))
-
-// Compile error (distinct pointer types) unless a and b point to the same type. Needs no typeof,
-// so it checks in every C version. Pointers, since C has no == for structs
-#define TYPE_EQUAL(a, b)    NOOP((a) = (b))
-#define IS_TYPE(T, x)       TYPE_EQUAL((T*)0, &(x))
+#define NoOp(expr)  ((void)sizeof(expr))
+#define Unused(...) NoOp((__VA_ARGS__, 0))
 
 // x, diagnosed (pointer type mismatch) unless it points to the same type as ref. Only x is evaluated,
-#define TYPE_CHECKED(ref, x) (1 ? (x) : (ref))
+#define TypeCheck(ref, x) (1 ? (x) : (ref))
 
 ////////////////////////////////////////////////////////////////
 //
 // Language level
-//
 
 #if defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
 # define DOT_HAS_C11 1
@@ -104,17 +97,13 @@
 #endif
 
 // __typeof__ works in every -std mode (C23 included) on GCC/Clang, on TinyCC and on MSVC 19.39+
-#if defined(DOT_NO_TYPEOF)
-# define DOT_HAS_TYPEOF 0
-#elif DOT_COMPILER_CLANG || DOT_COMPILER_GCC || defined(__TINYC__) || (DOT_COMPILER_MSVC && _MSC_VER >= 1939)
-# define DOT_HAS_TYPEOF 1
-# define SafeTypeOf(x)   __typeof__(x)
-#else
-# define DOT_HAS_TYPEOF 0
+// TypeOf is left undefined when the compiler has no typeof
+#if !defined(DOT_NO_TYPEOF) && (DOT_COMPILER_CLANG || DOT_COMPILER_GCC || defined(__TINYC__) || (DOT_COMPILER_MSVC && _MSC_VER >= 1939))
+# define TypeOf(x) __typeof__(x)
 #endif
 
-#if DOT_HAS_TYPEOF
-# define cast_typeof(x) (SafeTypeOf(x))
+#if defined(TypeOf)
+# define cast_typeof(x) (TypeOf(x))
 #else
 # define cast_typeof(x)
 #endif
@@ -125,17 +114,17 @@
 
 // (jd) StaticAssertExpression is used as a compile time assert expression. Can be composed with other expressions
 #if DOT_HAS_C11
-# define StaticAssert(cond, ...)         _Static_assert(cond, "" __VA_ARGS__)
-# define StaticAssertExpression(cond, ...)    (0 * sizeof(struct { StaticAssert(cond, __VA_ARGS__); char _dummy; }))
+# define StaticAssert(cond, ...)          _Static_assert(cond, "" __VA_ARGS__)
+# define StaticAssertExpression(cond, ...)(0 * sizeof(struct { StaticAssert(cond, __VA_ARGS__); char _dummy; }))
 #else
-# define StaticAssert(cond, ...)         typedef int DOT_CONCAT(StaticAssert, __COUNTER__) [(cond) ? 1 : -1]
-# define StaticAssertExpression(cond, ...)    (0 * sizeof(char[(cond) ? 1 : -1]))
+# define StaticAssert(cond, ...)          typedef int DOT_CONCAT(StaticAssert, __COUNTER__) [(cond) ? 1 : -1]
+# define StaticAssertExpression(cond, ...)(0 * sizeof(char[(cond) ? 1 : -1]))
 #endif
 
 // For struct bodies, where only _Static_assert is allowed. Carries its own ';' so the whole
 // statement compiles out before C11
 #if DOT_HAS_C11
-# define StaticAssertStructBody(cond, ...)   _Static_assert(cond, "" __VA_ARGS__);
+# define StaticAssertStructBody(cond, ...)_Static_assert(cond, "" __VA_ARGS__);
 #else
 # define StaticAssertStructBody(cond, ...)
 #endif
@@ -203,15 +192,18 @@
 // the data, otherwise we lose te ability to get warning out of
 // unhandled switch statement cases
 
-#define DOT_BIT(x)                  (1 << (x))
-#define DOT_BITS_MATCH(flags, mask) (((flags) & (mask)) == (mask))
-#define DOT_BITS_ANY(flags, mask)   (((flags) & (mask)) != 0)
-#define DOT_BITS_MULTIPLE(flags)    (((flags) & ((flags) - 1)) != 0)
+#define Bit(x)                    (1 << (x))
+#define BitMaskHasAll(mask, test) (((mask) & (test)) == (test))
+#define BitMaskHasAny(mask, test) (((mask) & (test)) != 0)
+#define BitMaskHasMultiple(mask)  (((mask) & ((mask) - 1)) != 0)
+#define BitMaskIsSet(mask, n)     ((((mask) >> (n)) & 1) != 0)
+#define BitMaskIsUnset(mask, n)   (!BitMaskIsSet(mask, n))
 
 // (jd) NOTE: Should probably use something for code gen but whatever
 #define DOT_X_ENUM_ARG(prefix, v)           prefix##_##v,
 #define DOT_X_ENUM_STR(prefix, v)           str8_lit(#v),
-#define DOT_X_ENUM_VAL_FROM_STR(prefix, v)  if(str8_equal(str8_from_##prefix[prefix##_##v], str)) { return prefix##_##v; }
+
+#define DOT_X_ENUM_VAL_FROM_STR(prefix, v) if(str8_equal(str8_from_##prefix[prefix##_##v], str)) { return prefix##_##v; }
 #define DOT_ENUM_REFLECT(enum_name, x_list) \
     typedef enum enum_name{x_list(DOT_X_ENUM_ARG) }enum_name; \
     static const String8 str8_from_##enum_name[] = { x_list(DOT_X_ENUM_STR) }; \
@@ -337,16 +329,16 @@
 // AlignOf / OffsetOf from an expression (ptr points at the struct) instead of a type name.
 // Without typeof: (1 ? 0 : ptr) is a null pointer of ptr's type, and the alignment of a size is at
 // most its lowest set bit, which over-aligns but never under-aligns
-#if DOT_HAS_TYPEOF
-# define ExprAlignOf(x)               AlignOf(SafeTypeOf(x))
-# define ExprOffsetOf(ptr, member)    OffsetOf(SafeTypeOf(*(ptr)), member)
+#if defined(TypeOf)
+# define ExprAlignOf(x)               AlignOf(TypeOf(x))
+# define ExprOffsetOf(ptr, member)    OffsetOf(TypeOf(*(ptr)), member)
 #else
 # if DOT_COMPILER_CLANG || DOT_COMPILER_GCC
-#   define ExprAlignOf(x)          __alignof__(x)
+#   define ExprAlignOf(x) __alignof__(x)
 # else
-#   define ExprAlignOf(x)          (sizeof(x) & (~sizeof(x) + 1))
+#   define ExprAlignOf(x) (sizeof(x) & (~sizeof(x) + 1))
 # endif
-# define ExprOffsetOf(ptr, member)   ((usize)&((1 ? 0 : (ptr))->member))
+# define ExprOffsetOf(ptr, member) ((usize)&((1 ? 0 : (ptr))->member))
 #endif
 
 #define DOT_CONTAINER_OF(ptr, type, member) ((type *)((u8 *)(ptr) - offsetof(type, member)))
@@ -482,14 +474,14 @@ u64_next_pow2(u64 x)
 
 #if DOT_OS_WINDOWS
 # define LINKER_SECTION_DECLARE(T) \
-        StaticAssert(sizeof(T) % 16 == 0, "T must be 16-byte sized for section iteration to stay aligned, add alignas(16) to T"); \
-        __pragma(data_seg(LINKER_SECTION_SUFIX(T, $a))) \
-        __pragma(data_seg(LINKER_SECTION_SUFIX(T, $m))) \
-        __pragma(data_seg(LINKER_SECTION_SUFIX(T, $z))) \
-        __pragma(data_seg()) \
-        __pragma(comment(linker, "/merge:" LINKER_SECTION_SUFIX(T, ) "=.data")) \
-        __declspec(selectany) __declspec(allocate(LINKER_SECTION_SUFIX(T, $a))) T DOT_CONCAT(dot_sec_begin_, T) = {0}; \
-        __declspec(selectany) __declspec(allocate(LINKER_SECTION_SUFIX(T, $z))) T DOT_CONCAT(dot_sec_end_,   T) = {0}
+  StaticAssert(sizeof(T) % 16 == 0, "T must be 16-byte sized for section iteration to stay aligned, add alignas(16) to T"); \
+  __pragma(data_seg(LINKER_SECTION_SUFIX(T, $a))) \
+  __pragma(data_seg(LINKER_SECTION_SUFIX(T, $m))) \
+  __pragma(data_seg(LINKER_SECTION_SUFIX(T, $z))) \
+  __pragma(data_seg()) \
+  __pragma(comment(linker, "/merge:" LINKER_SECTION_SUFIX(T, ) "=.data")) \
+  __declspec(selectany) __declspec(allocate(LINKER_SECTION_SUFIX(T, $a))) T DOT_CONCAT(dot_sec_begin_, T) = {0}; \
+  __declspec(selectany) __declspec(allocate(LINKER_SECTION_SUFIX(T, $z))) T DOT_CONCAT(dot_sec_end_,   T) = {0}
 
 # define LINKER_SECTION_BEGIN(T)  (&DOT_CONCAT(dot_sec_begin_, T) + 1)
 # define LINKER_SECTION_END(T)    (&DOT_CONCAT(dot_sec_end_, T))
@@ -501,8 +493,8 @@ u64_next_pow2(u64 x)
 # endif
 #else
 # define LINKER_SECTION_DECLARE(T) \
-        StaticAssert(sizeof(T) % 16 == 0, "T must be 16-byte sized for section iteration to stay aligned, add alignas(16) to T"); \
-        extern T DOT_CONCAT(__start_, LINKER_SECTION_NAME(T))[] __attribute__((weak)), DOT_CONCAT(__stop_, LINKER_SECTION_NAME(T))[] __attribute__((weak))
+    StaticAssert(sizeof(T) % 16 == 0, "T must be 16-byte sized for section iteration to stay aligned, add alignas(16) to T"); \
+    extern T DOT_CONCAT(__start_, LINKER_SECTION_NAME(T))[] __attribute__((weak)), DOT_CONCAT(__stop_, LINKER_SECTION_NAME(T))[] __attribute__((weak))
 
 # define LINKER_SECTION_BEGIN(T)  DOT_CONCAT(__start_, LINKER_SECTION_NAME(T))
 # define LINKER_SECTION_END(T)    DOT_CONCAT(__stop_,  LINKER_SECTION_NAME(T))

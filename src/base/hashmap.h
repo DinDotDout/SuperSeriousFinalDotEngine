@@ -176,23 +176,25 @@ internal void        *hm__get_or_create(Arena *arena, HashMapCtx *ctx, void *key
 internal void        *hm__iter_next(HashMapCtx *ctx, HashMapIter *it);
 internal HashMapNode *hm__remove(HashMapCtx *ctx, void *key);
 
-// key_size also checks that the hasheq's key type matches the map's (sizeof doesn't evaluate it)
-#define HM__LAYOUT(hm, typed_hasheq) \
+#define HM__LAYOUT(entry_ptr) \
 ((HashMapLayout){ \
- .entry_size   = sizeof(*(hm)->entry), \
- .entry_align  = ExprAlignOf(*(hm)->entry), \
- .key_offset   = ExprOffsetOf((hm)->entry, key), \
- .key_size     = sizeof(*TYPE_CHECKED(&(hm)->entry->key, (typed_hasheq).key_type)), \
- .value_offset = ExprOffsetOf((hm)->entry, value), \
- .value_size   = sizeof((hm)->entry->value), \
+ .entry_size   = sizeof(*(entry_ptr)), \
+ .entry_align  = ExprAlignOf(*(entry_ptr)), \
+ .key_size     = sizeof((entry_ptr)->key), \
+ .key_offset   = ExprOffsetOf(entry_ptr, key), \
+ .value_size   = sizeof((entry_ptr)->value), \
+ .value_offset = ExprOffsetOf(entry_ptr, value), \
 })
+
+// The hasheq function, diagnosed unless its key type matches the map's (sizeof doesn't evaluate it)
+#define HM__HASHEQ_FN(hm, typed_hasheq) \
+(NoOp(*TypeCheck(&(hm)->entry->key, (typed_hasheq).key_type)), (typed_hasheq).hasheq)
 
 // Typed value pointer with typeof, plain void* without it
 #define HM__CAST(hm) cast_typeof(&(hm)->entry->value)
 //
 #define HashMapHashEqOf(K) struct { HashMapHashEq *hasheq; K *key_type; }
 #define HM_HASHEQ(K, fn)  ((HashMapHashEqOf(K)){ .hasheq = (fn) })
-
 
 ////////////////////////////////////////////////////////////////
 /// HashMap API
@@ -203,7 +205,7 @@ internal HashMapNode *hm__remove(HashMapCtx *ctx, void *key);
 #define hm_hasheq_u64       HM_HASHEQ(u64, hm__hasheq_u64)
 
 #define hm_init(arena, hm, bucket_count, typed_hasheq) \
-  hm__init((arena), &(hm)->ctx, (bucket_count), HM__LAYOUT(hm, typed_hasheq), (typed_hasheq).hasheq)
+  hm__init((arena), &(hm)->ctx, (bucket_count), HM__LAYOUT((hm)->entry), HM__HASHEQ_FN(hm, typed_hasheq))
 
 #define hm_hash(hm, k)                  hm__hash(&(hm)->ctx, &(k))
 #define hm_get(hm, k)                   (HM__CAST(hm) hm__get(&(hm)->ctx, &(k)))

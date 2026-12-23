@@ -210,7 +210,7 @@ os_symbolizer_resolve(OS_Symbolizer *symbolizer, u64 address, OS_StacktraceFrame
 internal void
 os_symbolizer_end(OS_Symbolizer *symbolizer)
 {
-  DOT_UNUSED(symbolizer);
+  Unused(symbolizer);
   ReleaseSRWLockExclusive(&g_os->stacktrace_lock);
 }
 
@@ -252,7 +252,7 @@ os_commit_large(void *ptr, u64 size)
 internal void
 os_release(void *ptr, u64 size)
 {
-  DOT_UNUSED(size);
+  Unused(size);
   VirtualFree(ptr, 0, MEM_RELEASE);
 }
 

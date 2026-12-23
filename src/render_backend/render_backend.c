@@ -45,7 +45,7 @@ rb_handle_tag(RB_BackendKind kind, void *ptr)
 internal void
 rb_debug_message_default(RB_DebugMessage *msg, void *user_data)
 {
-  DOT_UNUSED(user_data);
+  Unused(user_data);
   if(msg->severity < RB_DebugSeverity_Warning){
     return;
   }
@@ -274,13 +274,13 @@ rb_texture_format_view_compatible(RB_FormatKind texture_format, RB_FormatKind vi
   RB_TextureFormatInfo texture_info = rb_texture_format_info_from_format(texture_format);
   RB_TextureFormatInfo view_info    = rb_texture_format_info_from_format(view_format);
   RB_TextureFormatFlags depth_stencil_flags = RB_TextureFormatBit_Depth | RB_TextureFormatBit_Stencil;
-  b32 has_depth_stencil = DOT_BITS_ANY(texture_info.format_flags, depth_stencil_flags) || DOT_BITS_ANY(view_info.format_flags, depth_stencil_flags);
+  b32 has_depth_stencil = BitMaskHasAny(texture_info.format_flags, depth_stencil_flags) || BitMaskHasAny(view_info.format_flags, depth_stencil_flags);
   if(has_depth_stencil){
     return(false);
   }
 
-  b32 is_texture_compressed = DOT_BITS_MATCH(texture_info.format_flags, RB_TextureFormatBit_Compressed);
-  b32 is_view_compressed    = DOT_BITS_MATCH(view_info.format_flags, RB_TextureFormatBit_Compressed);
+  b32 is_texture_compressed = BitMaskHasAll(texture_info.format_flags, RB_TextureFormatBit_Compressed);
+  b32 is_view_compressed    = BitMaskHasAll(view_info.format_flags, RB_TextureFormatBit_Compressed);
   if(!is_texture_compressed && !is_view_compressed){
     b32 has_same_texel_size = texture_info.block_size != 0 && texture_info.block_size == view_info.block_size;
     return(has_same_texel_size);
@@ -300,10 +300,10 @@ rb_texture_format_view_compatible(RB_FormatKind texture_format, RB_FormatKind vi
 internal RB_FormatKind
 rb_texture_format_from_info(RB_TextureFormatInfo info)
 {
-  if(info.channel_count == 0 || DOT_BITS_ANY(info.format_flags, RB_TextureFormatBit_Compressed | RB_TextureFormatBit_Depth | RB_TextureFormatBit_Stencil)){
+  if(info.channel_count == 0 || BitMaskHasAny(info.format_flags, RB_TextureFormatBit_Compressed | RB_TextureFormatBit_Depth | RB_TextureFormatBit_Stencil)){
     return RB_FormatKind_None;
   }
-  b32 srgb         = DOT_BITS_MATCH(info.format_flags, RB_TextureFormatBit_Srgb);
+  b32 srgb         = BitMaskHasAll(info.format_flags, RB_TextureFormatBit_Srgb);
   u8  channel_size = info.block_size / info.channel_count;
   if(channel_size == 4){
     switch(info.channel_count){

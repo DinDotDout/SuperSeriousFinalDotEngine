@@ -743,13 +743,13 @@ dot_texture_encode_record(DOT_ModelBakeCtx *ctx, u32 texture_index, String8 path
 {
   DOT_TextureEncodePSOs *psos = &ctx->texture_psos;
   DOT_ModelFileTexture  *texture   = &ctx->textures[texture_index];
-  if(DOT_BITS_MULTIPLE(use)){
+  if(BitMaskHasMultiple(use)){
     log_warning("Texture {} is used as more than one kind (use flags 0x{x}), baking it as the first of Color, Normal, Data", fmt_str8(path), fmt_uint(use));
   }
   RN_MipDownsampleKind mip_kind = RN_MipDownsampleKind_Unorm;
-  if(DOT_BITS_ANY(use, DOT_ModelBakeTextureUseBit_Color)){
+  if(BitMaskHasAny(use, DOT_ModelBakeTextureUseBit_Color)){
     mip_kind = RN_MipDownsampleKind_Srgb;
-  }else if(DOT_BITS_ANY(use, DOT_ModelBakeTextureUseBit_Normal)){
+  }else if(BitMaskHasAny(use, DOT_ModelBakeTextureUseBit_Normal)){
     mip_kind = RN_MipDownsampleKind_Normal;
   }
   TempArena temp = temp_arena_start(ctx->arena);

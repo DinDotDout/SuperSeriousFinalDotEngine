@@ -146,18 +146,18 @@ typedef u8 RB_TextureFormatFlags;
 enum
 {
     RB_TextureFormatBit_None         = 0,
-    RB_TextureFormatBit_Compressed   = DOT_BIT(0),
-    RB_TextureFormatBit_Srgb         = DOT_BIT(1),
-    RB_TextureFormatBit_Depth        = DOT_BIT(2),
-    RB_TextureFormatBit_Stencil      = DOT_BIT(3),
+    RB_TextureFormatBit_Compressed   = Bit(0),
+    RB_TextureFormatBit_Srgb         = Bit(1),
+    RB_TextureFormatBit_Depth        = Bit(2),
+    RB_TextureFormatBit_Stencil      = Bit(3),
 };
 
 typedef u8 RB_TextureUsageFlags;
 enum
 {
     RB_TextureUsageBit_Default       = 0,
-    RB_TextureUsageBit_RenderTarget  = DOT_BIT(0),
-    RB_TextureUsageBit_Compute       = DOT_BIT(1),
+    RB_TextureUsageBit_RenderTarget  = Bit(0),
+    RB_TextureUsageBit_Compute       = Bit(1),
 };
 
 typedef struct RB_TextureFormatInfo
@@ -407,10 +407,10 @@ typedef enum RB_BlendOpKind
 typedef u8 RB_ColorWriteFlags;
 enum
 {
-    RB_ColorWriteBit_Red   = DOT_BIT(0),
-    RB_ColorWriteBit_Green = DOT_BIT(1),
-    RB_ColorWriteBit_Blue  = DOT_BIT(2),
-    RB_ColorWriteBit_Alpha = DOT_BIT(3),
+    RB_ColorWriteBit_Red   = Bit(0),
+    RB_ColorWriteBit_Green = Bit(1),
+    RB_ColorWriteBit_Blue  = Bit(2),
+    RB_ColorWriteBit_Alpha = Bit(3),
     RB_ColorWriteBit_All = RB_ColorWriteBit_Red
         | RB_ColorWriteBit_Green
         | RB_ColorWriteBit_Blue
@@ -534,8 +534,8 @@ typedef u32 RB_RenderingFlags;
 enum
 {
     RB_RenderingBit_None       = 0,
-    RB_RenderingBit_Suspending = DOT_BIT(0),
-    RB_RenderingBit_Resuming   = DOT_BIT(1),
+    RB_RenderingBit_Suspending = Bit(0),
+    RB_RenderingBit_Resuming   = Bit(1),
 };
 
 typedef struct RB_Extent2D16
@@ -590,35 +590,35 @@ typedef u32 RB_StageFlags;
 enum
 {
     RB_StageBit_None              = 0,
-    RB_StageBit_Indirect          = DOT_BIT(0),
-    RB_StageBit_IndexInput        = DOT_BIT(1),
-    RB_StageBit_Vertex            = DOT_BIT(2),
-    RB_StageBit_Task              = DOT_BIT(3),
-    RB_StageBit_Mesh              = DOT_BIT(4),
-    RB_StageBit_DepthStencilTests = DOT_BIT(5),
-    RB_StageBit_Fragment          = DOT_BIT(6),
-    RB_StageBit_ColorOutput       = DOT_BIT(7),
-    RB_StageBit_Compute           = DOT_BIT(8),
-    RB_StageBit_Transfer          = DOT_BIT(9),
-    RB_StageBit_Host              = DOT_BIT(10),
-    RB_StageBit_AllCommands       = DOT_BIT(11),
+    RB_StageBit_Indirect          = Bit(0),
+    RB_StageBit_IndexInput        = Bit(1),
+    RB_StageBit_Vertex            = Bit(2),
+    RB_StageBit_Task              = Bit(3),
+    RB_StageBit_Mesh              = Bit(4),
+    RB_StageBit_DepthStencilTests = Bit(5),
+    RB_StageBit_Fragment          = Bit(6),
+    RB_StageBit_ColorOutput       = Bit(7),
+    RB_StageBit_Compute           = Bit(8),
+    RB_StageBit_Transfer          = Bit(9),
+    RB_StageBit_Host              = Bit(10),
+    RB_StageBit_AllCommands       = Bit(11),
 };
 
 typedef u32 RB_AccessFlags;
 enum
 {
     RB_AccessBit_None              = 0,
-    RB_AccessBit_TransferRead      = DOT_BIT(0),
-    RB_AccessBit_TransferWrite     = DOT_BIT(1),
-    RB_AccessBit_ShaderRead        = DOT_BIT(2),
-    RB_AccessBit_ShaderWrite       = DOT_BIT(3),
-    RB_AccessBit_ColorRead         = DOT_BIT(4),
-    RB_AccessBit_ColorWrite        = DOT_BIT(5),
-    RB_AccessBit_DepthStencilRead  = DOT_BIT(6),
-    RB_AccessBit_DepthStencilWrite = DOT_BIT(7),
-    RB_AccessBit_IndirectRead      = DOT_BIT(8),
-    RB_AccessBit_IndexRead         = DOT_BIT(9),
-    RB_AccessBit_HostRead          = DOT_BIT(10),
+    RB_AccessBit_TransferRead      = Bit(0),
+    RB_AccessBit_TransferWrite     = Bit(1),
+    RB_AccessBit_ShaderRead        = Bit(2),
+    RB_AccessBit_ShaderWrite       = Bit(3),
+    RB_AccessBit_ColorRead         = Bit(4),
+    RB_AccessBit_ColorWrite        = Bit(5),
+    RB_AccessBit_DepthStencilRead  = Bit(6),
+    RB_AccessBit_DepthStencilWrite = Bit(7),
+    RB_AccessBit_IndirectRead      = Bit(8),
+    RB_AccessBit_IndexRead         = Bit(9),
+    RB_AccessBit_HostRead          = Bit(10),
 };
 
 ////////////////////////////////////////////////////////////////
