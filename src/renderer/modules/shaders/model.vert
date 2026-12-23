@@ -18,9 +18,16 @@ VSOutput main(uint vertex_index : SV_VertexID)
   float3 *normals   = pc->normals;
   float2 *texcoords = pc->texcoords;
 
+  float3x3 linear_part = (float3x3)pc->world_from_model;
+  float3x3 cofactor    = float3x3(
+    cross(linear_part[1], linear_part[2]),
+    cross(linear_part[2], linear_part[0]),
+    cross(linear_part[0], linear_part[1]));
+  float determinant_sign = dot(linear_part[0], cofactor[0]) < 0.0 ? -1.0 : 1.0;
+
   VSOutput out;
   out.sv_position = mul(pc->clip_from_model, float4(positions[idx], 1.0));
-  out.normal      = mul(pc->world_from_model, float4(normals[idx], 0.0)).xyz;
+  out.normal      = normalize(mul(cofactor, normals[idx]) * determinant_sign);
   out.texcoord    = texcoords[idx];
   out.world_pos   = mul(pc->world_from_model, float4(positions[idx], 1.0)).xyz;
   return out;

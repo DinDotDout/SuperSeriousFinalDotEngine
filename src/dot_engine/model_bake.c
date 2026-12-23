@@ -999,9 +999,16 @@ dot_model_import(DOT_ModelImporter *importer, DOT_ModelStore *store, String8 glt
     header.mesh_count += cast(u32)gltf_data->meshes[m].primitives_count;
   }
   cgltf_scene *scene = gltf_data->scene;
+  Array(cgltf_node*) scene_nodes = arr_create(s.arena, cgltf_node*, cast(i64)gltf_data->nodes_count);
   for(cgltf_size n = 0; n < scene->nodes_count; ++n){
-    cgltf_mesh *mesh = scene->nodes[n]->mesh;
-    header.submesh_count += mesh ? cast(u32)mesh->primitives_count : 0;
+    arr_push_copy(scene_nodes, scene->nodes[n]);
+  }
+  for EachIn(n, scene_nodes){
+    cgltf_node *node = arr_get(scene_nodes, n);
+    header.submesh_count += node->mesh ? cast(u32)node->mesh->primitives_count : 0;
+    for(cgltf_size c = 0; c < node->children_count; ++c){
+      arr_push_copy(scene_nodes, node->children[c]);
+    }
   }
   header.material_count = cast(u32)gltf_data->materials_count + 1;
   header.texture_count  = cast(u32)gltf_data->images_count;
@@ -1091,8 +1098,8 @@ dot_model_import(DOT_ModelImporter *importer, DOT_ModelStore *store, String8 glt
   materials[default_material] = dot_model_file_material_from_cgltf_material(gltf_data, textures, NULL);
 
   u32 submesh_count = 0;
-  for(cgltf_size n = 0; n < scene->nodes_count; ++n){
-    cgltf_node *node = scene->nodes[n];
+  for EachIn(n, scene_nodes){
+    cgltf_node *node = arr_get(scene_nodes, n);
     if(!node->mesh){
       continue;
     }

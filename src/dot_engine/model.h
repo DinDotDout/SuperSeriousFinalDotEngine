@@ -8,7 +8,7 @@
 
 enum
 {
-  DOT_MODEL_FILE_VERSION     = 6,
+  DOT_MODEL_FILE_VERSION     = 7,
   DOT_MODEL_FILE_NONE        = 0,
 
   DOT_MODEL_FILE_ALIGN       = 256,

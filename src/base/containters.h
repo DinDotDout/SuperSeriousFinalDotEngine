@@ -254,7 +254,7 @@ _linear_search_find(void *base, i64 count, u64 elem_size, void *element)
 internal force_inline b32
 _swap_remove_at(void *base, i64 *count, u64 elem_size, i64 idx)
 {
-  if(idx < 0 || idx > *count){
+  if(idx < 0 || idx >= *count){
     Assert(false, "Swap remove index {} out of range", fmt_int(idx));
     return false;
   }

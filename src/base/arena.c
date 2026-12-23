@@ -120,11 +120,11 @@ _arena_push(Arena *arena, u64 alloc_size, u64 alignment, b32 should_zero, Source
     }
     arena->committed += commit_size;
   }
-  ASAN_UNPOISON(mem_offset, required_padded);
+  ASAN_UNPOISON(mem_offset, alloc_size);
 
   // New pages are zeroed out + we could incurr writting into non mapped regions
   if(should_zero){
-    MemoryZero(mem_offset, required_padded);
+    MemoryZero(mem_offset, alloc_size);
   }
   return mem_offset;
 }

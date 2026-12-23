@@ -131,7 +131,7 @@ lightmarch_simple_sdf(RN_CloudsRoot *r, float3 p, SunData sun_data)
   for(uint i = 0; i < r->data.max_steps_lights; i++){
     float step_size = lerp(r->data.light_step_short, r->data.light_step_long, float(i) / float(r->data.max_steps_lights));
     total_density += simple_sdf(r, p) * step_size;
-    p += sun_data.light_dir * step_size * float(i);
+    p += sun_data.light_dir * step_size;
   }
   return light_scattering(r, total_density, sun_data);
 }
@@ -143,7 +143,7 @@ lightmarch(RN_CloudsRoot *r, float3 p, SunData sun_data)
   for(uint i = 0; i < r->data.max_steps_lights; i++){
     float step_size = lerp(r->data.light_step_short, r->data.light_step_long, float(i) / float(r->data.max_steps_lights));
     total_density += scene_sdf(r, p) * step_size;
-    p += sun_data.light_dir * step_size * float(i);
+    p += sun_data.light_dir * step_size;
   }
   total_density += scene_sdf(r, p + sun_data.light_dir * 1000.0) * 1000.0;
   return light_scattering(r, total_density, sun_data);
